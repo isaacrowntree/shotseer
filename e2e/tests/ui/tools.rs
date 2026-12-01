@@ -44,9 +44,7 @@ async fn tools_panel_from_schema(c: &mut Ctx) {
     for _ in 0..3 {
         s.press("Escape").await;
     }
-    s.click("#libraries li:first-child button").await;
-    s.wait_js("document.querySelectorAll('.day-card').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
-    s.click(".day-card:last-of-type").await;
+    open_last_day(s).await;
     s.wait_js("document.querySelectorAll('#main .tile').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
     s.wait_js("!document.querySelector('#main .toolbar').textContent.includes('Analysing')", 30, TRUE).await;
     s.press_on("#main .tile", "Enter").await;
@@ -198,14 +196,8 @@ async fn tool_cant_run_here(c: &mut Ctx) {
 /// folder, recorded against both clips, under "Made from this"); the photo tools aren't offered.
 async fn tool_timeline_of_picked_clips(c: &mut Ctx) {
     let s = &c.s;
-    let clip = walk_files(&s.run().join("Videos"))
-        .into_iter()
-        .find(|p| p.file_name().is_some_and(|n| n == "C2039.MP4"))
-        .expect("C2039.MP4 imported");
-    let day = clip.parent().unwrap().to_path_buf();
-    let rel: Vec<String> = day.strip_prefix(s.run()).unwrap().components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
-    let rel: Vec<&str> = rel.iter().map(String::as_str).collect();
-    s.js(&format!("window.__TAURI__.event.emit('open-path', {}); return 1", json!(s.app(&rel)))).await;
+    let day = lib_path(s, "C2039.MP4").parent().unwrap().to_path_buf();
+    s.open(&lib_file(s, "C2039.MP4"), "grid").await;
     s.wait_js("document.querySelectorAll('#main .tile .video-mark').length", 20, |v| v.as_u64().unwrap_or(0) >= 2).await;
     // Pick the first two clips.
     let tiles = "[...document.querySelectorAll('#main .tile')].filter(t => t.querySelector('.video-mark'))";

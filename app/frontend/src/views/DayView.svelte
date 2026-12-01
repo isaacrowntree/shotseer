@@ -93,6 +93,9 @@
     const by = new Map(old.map((s) => [s.id, s]));
     return fresh.map((f) => { const o = by.get(f.id); return o && JSON.stringify($state.snapshot(o)) === JSON.stringify(f) ? o : f; });
   }
+  // A link to this day while it's on screen: read the folder again.
+  let reloads = untrack(() => app.dayReload);
+  $effect(() => { const r = app.dayReload; if (r !== reloads) { reloads = r; untrack(() => load()); } });
   async function load() {
     const seq = ++loadSeq;
     try {

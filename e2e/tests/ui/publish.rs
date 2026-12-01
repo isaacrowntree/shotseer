@@ -28,9 +28,7 @@ async fn publish_sign_in(c: &mut Ctx) {
     for _ in 0..3 {
         s.press("Escape").await;
     }
-    s.click("#libraries li:first-child button").await;
-    s.wait_js("document.querySelectorAll('.day-card').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
-    s.click(".day-card:last-of-type").await;
+    open_last_day(s).await;
     s.wait_js("document.querySelectorAll('#main .tile').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
     s.press_on("#main .tile", "Mod+a").await;
     s.wait_js("document.querySelectorAll('#main .tile.selected').length", 5, |v| v.as_u64().unwrap_or(0) > 2).await;

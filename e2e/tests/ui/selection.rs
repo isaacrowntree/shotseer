@@ -22,9 +22,7 @@ pub(super) async fn steps(mut c: &mut Ctx) {
 /// does nothing there after a click; the step records where focus went.
 async fn click_selects_then_p(c: &mut Ctx) {
     let s = &c.s;
-    s.click("#libraries li:first-child button").await;
-    s.wait_js("document.querySelectorAll('.day-card').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
-    s.click(".day-card:last-of-type").await;
+    open_last_day(s).await;
     s.wait_js("document.querySelectorAll('#main .tile img.loaded').length", 20, |v| v.as_u64().unwrap_or(0) >= 4).await;
     // The selection steps that follow count and index the day's tiles: they start once its analysis is
     // in, as a burst found later collapses under All and the tiles change under them.

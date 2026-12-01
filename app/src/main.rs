@@ -78,7 +78,7 @@ pub(crate) struct AppState {
     pub(crate) progress: Mutex<Option<Arc<Progress>>>,
     pub(crate) merge_plan: Mutex<Option<(siftshot::merge::MergePlan, siftshot::merge::MergeOptions, Option<PathBuf>)>>,
     /// A file/folder asked to be opened (Explorer menu, siftshot:// link) before the UI was ready.
-    pub(crate) pending_open: Mutex<Option<String>>,
+    pub(crate) pending_open: Mutex<Option<open::OpenRequest>>,
     pub(crate) cull_cache: Mutex<Option<siftshot::cull::Cache>>,
     /// Main library: the pairing code window and the Bonjour advertisement (kept alive while main).
     pub(crate) pair: Arc<Mutex<siftshot::sync::PairWindow>>,
@@ -185,7 +185,7 @@ fn main() {
             // Checking a path touches the disk (a sleeping drive takes seconds): off the main thread.
             let app = app.clone();
             std::thread::spawn(move || match args.iter().find_map(|a| resolve_open(a)) {
-                Some(p) => request_open(&app, p),
+                Some((p, v)) => request_open(&app, p, v),
                 None if !had_link => show_main(&app),
                 None => {}
             });
@@ -300,8 +300,8 @@ fn main() {
             if !args.is_empty() {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
-                    if let Some(p) = args.iter().find_map(|a| resolve_open(a)) {
-                        request_open(&handle, p);
+                    if let Some((p, v)) = args.iter().find_map(|a| resolve_open(a)) {
+                        request_open(&handle, p, v);
                     }
                 });
             }
@@ -315,8 +315,8 @@ fn main() {
                     // Checking the path touches the disk: off the main thread.
                     let (handle, urls) = (handle.clone(), e.urls().iter().map(|u| u.to_string()).collect::<Vec<_>>());
                     std::thread::spawn(move || {
-                        if let Some(p) = urls.iter().find_map(|u| resolve_open(u)) {
-                            request_open(&handle, p);
+                        if let Some((p, v)) = urls.iter().find_map(|u| resolve_open(u)) {
+                            request_open(&handle, p, v);
                         }
                     });
                 });
@@ -381,8 +381,8 @@ fn main() {
                     .collect();
                 let app = _app.clone();
                 std::thread::spawn(move || {
-                    if let Some(p) = paths.iter().find_map(|a| resolve_open(a)) {
-                        request_open(&app, p);
+                    if let Some((p, v)) = paths.iter().find_map(|a| resolve_open(a)) {
+                        request_open(&app, p, v);
                     }
                 });
             }

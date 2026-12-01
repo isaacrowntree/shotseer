@@ -95,6 +95,7 @@ impl Session {
             Platform::Mac => {
                 macos::check_accessibility();
                 macos::stop_test_apps(&route.dir); // left over from a run that was killed outright
+                macos::clear_test_web_data(); // a fresh start: no page state from the run before
                 let token = token();
                 let port_file = route.run.join("bridge-port");
                 // Through LaunchServices (`open`), as Finder starts an app: macOS only lets an app that was
@@ -269,6 +270,41 @@ impl Session {
             }
         }
         tokio::time::sleep(Duration::from_millis(40)).await;
+    }
+
+    // ---------- deep links ----------
+
+    /// Go straight to a screen, as `siftshot://open?path=…&view=…` does (the "open-path" event the link
+    /// becomes): `app_path` (as the app sees it, `s.app(…)` or a path the page named) and `view`:
+    /// "grid" (the file's day, or a folder's), "loupe", "edit". Returns once that screen is up (in
+    /// Edit: the photo's settings loaded). A step that tests a screen starts here, not by clicking its way there.
+    pub async fn open(&self, app_path: &str, view: &str) {
+        assert!(matches!(view, "grid" | "loupe" | "edit"), "open: view is grid, loupe or edit, not {view}");
+        let req = json!({ "path": app_path, "view": view });
+        self.js(&format!("window.__TAURI__.event.emit('open-path', {req}); return 1")).await;
+        let name = app_path.rsplit(['/', '\\']).next().unwrap_or(app_path);
+        let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
+        let file = name.contains('.');
+        let ready = match view {
+            // A day: its tiles, every one from that folder (not the day that was on screen before).
+            "grid" if !file => format!(
+                "(() => {{ const t = [...document.querySelectorAll('#main .tile')], d = {}; return !document.querySelector('#viewer') && t.length > 0 && t.every(e => (e.dataset.key ?? '').toLowerCase().replaceAll('\\\\', '/').startsWith(d)); }})()",
+                json!(app_path.to_lowercase().replace('\\', "/"))
+            ),
+            "grid" => format!(
+                "!document.querySelector('#viewer') && [...document.querySelectorAll('#main .tile .name')].some(e => e.textContent === {})",
+                json!(stem)
+            ),
+            "loupe" => format!(
+                "!!document.querySelector('#viewer') && !document.querySelector('.develop') && (document.querySelector('#viewer-title')?.textContent ?? '').startsWith({})",
+                json!(stem)
+            ),
+            _ => format!(
+                "(document.querySelector('#viewer-title')?.textContent ?? '').startsWith({}) && !!document.querySelector('.develop') && !document.querySelector('.develop').inert",
+                json!(stem)
+            ),
+        };
+        self.wait_js(&ready, 20, |v| v == &json!(true)).await;
     }
 
     // ---------- paths ----------

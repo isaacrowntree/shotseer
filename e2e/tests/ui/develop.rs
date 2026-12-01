@@ -31,6 +31,7 @@ pub(super) async fn steps(mut c: &mut Ctx) {
 /// D opens the develop panel; exposure re-renders the preview on the GPU (WebGL2).
 async fn develop_open(c: &mut Ctx) {
     let s = &c.s;
+    loupe_photo(s, 2).await;
     s.press("d").await;
     s.wait_js("!!document.querySelector('.develop')", 10, TRUE).await;
     s.js("const r = document.querySelector('#slider-exposure'); r.value = '0.7'; r.dispatchEvent(new Event('input', {bubbles: true})); return 1").await;
@@ -47,6 +48,7 @@ async fn develop_open(c: &mut Ctx) {
 /// Esc); after a drag too (the slider lets go of focus on pointerup).
 async fn slider_focus_keeps_shortcuts(c: &mut Ctx) {
     let s = &c.s;
+    edit_photo(s, 2).await;
     let exposure = tag(s, "document.querySelector('#slider-exposure')", "exposure").await;
     let get = format!("return document.querySelector('{exposure}').value");
     let value = || s.js(&get);
@@ -65,16 +67,31 @@ async fn slider_focus_keeps_shortcuts(c: &mut Ctx) {
     s.wait_js("!!document.querySelector('#viewer-before')", 3, TRUE).await;
     s.press("\\").await;
     s.wait_js("!document.querySelector('#viewer-before')", 3, TRUE).await;
-    // Esc after the drag leaves Edit (Esc order: zoom, then crop or Edit, then the loupe); D brings it back.
+    // Esc after the drag leaves Edit (Esc order: zoom, then crop or Edit, then the loupe).
     s.press("Escape").await;
     s.wait_js("!document.querySelector('.develop') && !!document.querySelector('#viewer')", 3, TRUE).await;
-    s.press("d").await;
-    s.wait_js("!!document.querySelector('.develop')", 5, TRUE).await;
 }
 
 /// The photo the Edit panel is on (its `view`, as the app passes it to commands).
 async fn dev_path(s: &Session) -> Value {
     s.wait_js("document.querySelector('#viewer-canvas')?.dataset.path ?? null", 10, |v| v.is_string()).await
+}
+
+/// The photo this area edits (the last day's third, tile `k` = 2; others for their own steps),
+/// straight in Edit by a deep link: its path as the app passes it to commands. Each step starts here
+/// instead of from whatever the step before left on screen (its saved edit carries on, by design).
+async fn edit_photo(s: &Session, k: usize) -> Value {
+    open_last_day(s).await;
+    s.wait_js(ANALYSED, 30, TRUE).await; // a burst found late collapses tiles: indexes hold once it's in
+    open_tile(s, k, "edit").await;
+    dev_path(s).await
+}
+
+/// The same photo in the loupe (Edit off).
+async fn loupe_photo(s: &Session, k: usize) {
+    open_last_day(s).await;
+    s.wait_js(ANALYSED, 30, TRUE).await;
+    open_tile(s, k, "loupe").await;
 }
 
 /// The saved edit of `path` (`get_edit`).
@@ -86,7 +103,7 @@ async fn saved_edit(s: &Session, path: &Value) -> Value {
 /// undo step; Ctrl/⌘+Z goes back to where the drag began, redo to where it ended.
 async fn drag_is_one_undo_step(c: &mut Ctx) {
     let s = &c.s;
-    let path = dev_path(s).await;
+    let path = edit_photo(s, 2).await;
     let exposure = tag(s, "document.querySelector('#slider-exposure')", "exposure-undo").await;
     let start = saved_edit(s, &path).await["exposure"].as_f64().unwrap();
     s.drag_paced(&exposure, (0.5, 0.5), (64.0, 0.0), Duration::from_millis(600)).await;
@@ -120,6 +137,7 @@ async fn drag_is_one_undo_step(c: &mut Ctx) {
 /// Export from the Edit panel opens the Export sheet; Full size writes a JPEG with the camera's metadata.
 async fn develop_export(c: &mut Ctx) {
     let s = &c.s;
+    edit_photo(s, 2).await;
     s.click("#develop-export").await;
     s.wait_js("!!document.querySelector('dialog#export[open]')", 10, TRUE).await;
     s.shot("07e-export-sheet").await;
@@ -140,6 +158,7 @@ async fn develop_export(c: &mut Ctx) {
 /// R opens the crop frame; 1:1, the straighten tool, then R again gives a square, straightened preview.
 async fn crop_and_straighten(c: &mut Ctx) {
     let s = &c.s;
+    edit_photo(s, 2).await;
     s.press("r").await;
     s.wait_js("!!document.querySelector('.overlay .frame')", 10, TRUE).await;
     let square =
@@ -160,6 +179,7 @@ async fn crop_and_straighten(c: &mut Ctx) {
 /// The GPU preview matches the Rust renderer that exports use (straighten + crop + exposure); E closes develop.
 async fn gpu_matches_export(c: &mut Ctx) {
     let s = &c.s;
+    edit_photo(s, 2).await;
     // The straightened, square edit is saved (the parity check reads it back).
     s.wait_js("(async () => { const path = document.querySelector('#viewer-canvas').dataset.path; const e = await window.__TAURI__.core.invoke('get_edit', {path}); return e.angle < -2.9; })()", 10, TRUE).await;
     // ...and the preview shows it: the step before ends once the undo of its 9:16 crop is stored,
@@ -196,7 +216,7 @@ async fn gpu_matches_export(c: &mut Ctx) {
 /// frame between landscape and portrait; the whole crop is one undo step.
 async fn crop_esc_cancels_enter_keeps(c: &mut Ctx) {
     let s = &c.s;
-    let path = dev_path(s).await;
+    let path = edit_photo(s, 2).await;
     // The square crop from the step before (saved a moment after R).
     let before = s
         .wait_js(&format!("(async () => (await window.__TAURI__.core.invoke('get_edit', {{path: {path}}})).crop)()"), 10, |v| !v.is_null())
@@ -242,7 +262,7 @@ async fn crop_esc_cancels_enter_keeps(c: &mut Ctx) {
 /// zoom function), at the overlay's centre.
 async fn crop_pinch_zoom(c: &mut Ctx) {
     let s = &c.s;
-    let path = dev_path(s).await;
+    let path = edit_photo(s, 2).await;
     let before = saved_edit(s, &path).await["crop"].clone();
     s.press("r").await;
     s.wait_js("!!document.querySelector('.overlay .frame')", 10, TRUE).await;
@@ -298,7 +318,7 @@ async fn parity(s: &Session) -> Value {
 /// export renderer turned, and undo turns it back.
 async fn rotate_quarter_turns(c: &mut Ctx) {
     let s = &c.s;
-    let path = dev_path(s).await;
+    let path = edit_photo(s, 2).await;
     s.press("Mod+Alt+]").await;
     s.wait_js(&format!("(async () => (await window.__TAURI__.core.invoke('get_edit', {{path: {path}}})).quarter ?? 0)()"), 10, |v| {
         v == &json!(1)
@@ -318,7 +338,7 @@ async fn rotate_quarter_turns(c: &mut Ctx) {
 /// turns the frame to portrait (2:3) and the ratio with it; Esc leaves the saved crop as it was. Real mouse.
 async fn crop_corner_turns_portrait(c: &mut Ctx) {
     let s = &c.s;
-    let path = dev_path(s).await;
+    let path = edit_photo(s, 2).await;
     let before = saved_edit(s, &path).await["crop"].clone();
     s.press("r").await;
     s.wait_js("!!document.querySelector('.overlay .frame')", 10, TRUE).await;
@@ -335,19 +355,13 @@ async fn crop_corner_turns_portrait(c: &mut Ctx) {
     s.wait_js("!document.querySelector('.overlay')", 5, TRUE).await;
     tokio::time::sleep(Duration::from_millis(600)).await;
     assert_eq!(saved_edit(s, &path).await["crop"], before, "Esc kept the crop as it was");
-    // D toggles Edit: out to the loupe, and in again.
-    s.press("d").await;
-    s.wait_js("!document.querySelector('.develop') && !!document.querySelector('#viewer')", 5, TRUE).await;
-    s.press("d").await;
-    s.wait_js("!!document.querySelector('.develop')", 5, TRUE).await;
 }
 
 /// J5-01: every export preset gives the right pixel size for a cropped and straightened photo: the
 /// size applies to the crop (a square, −3°, of a 3000 × 2000 photo), never to the photo before it.
 async fn export_sheet_sizes(c: &mut Ctx) {
     let s = &c.s;
-    s.press("d").await;
-    let path = dev_path(s).await;
+    let path = edit_photo(s, 2).await;
     let edit = saved_edit(s, &path).await;
     assert!(edit["angle"].as_f64().unwrap() < -2.9, "the photo is straightened: {edit}");
     let crop: Vec<f64> = edit["crop"].as_array().expect("the photo is cropped").iter().map(|v| v.as_f64().unwrap()).collect();
@@ -401,8 +415,7 @@ async fn export_sheet_sizes(c: &mut Ctx) {
 /// remembered choice off for later steps); every pixel that differs sits in the bottom-right corner.
 async fn text_watermark_in_its_corner(c: &mut Ctx) {
     let s = &c.s;
-    s.press("d").await;
-    s.wait_js("!document.querySelector('.develop').inert", 10, TRUE).await;
+    edit_photo(s, 2).await;
     s.click("#develop-export").await;
     s.wait_js("!!document.querySelector('dialog#export[open]')", 10, TRUE).await;
     s.click("#export-what-current").await;
@@ -477,8 +490,7 @@ async fn saved_watermarks_from_settings(c: &mut Ctx) {
     s.click("#settings button[value=save]").await;
     s.wait_js("!document.querySelector('#settings')", 5, TRUE).await;
 
-    s.press("d").await;
-    s.wait_js("!document.querySelector('.develop').inert", 10, TRUE).await;
+    edit_photo(s, 2).await;
     s.click("#develop-export").await;
     s.wait_js("!!document.querySelector('dialog#export[open]')", 10, TRUE).await;
     s.click("#export-what-current").await;
@@ -535,8 +547,7 @@ async fn saved_watermarks_from_settings(c: &mut Ctx) {
 /// (3:2) and unlike an unedited neighbour, which stays as shot.
 async fn edited_thumbnail_in_the_grid(c: &mut Ctx) {
     let s = &c.s;
-    s.press("Escape").await;
-    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+    open_last_day(s).await;
     let r = s
         .wait_js(
             "(() => { const t = [...document.querySelectorAll('#main .tile img')], i = t[2]; \
@@ -557,16 +568,13 @@ async fn edited_thumbnail_in_the_grid(c: &mut Ctx) {
         .await;
     assert!((plain.as_f64().unwrap() - 1.5).abs() < 0.05, "the original is 3:2: {plain}");
     s.shot("07h-edited-tile").await;
-    // Back in the loupe on that photo, as the next step expects.
-    let tile = tag(s, "document.querySelectorAll('#main .tile')[2]", "edited-tile").await;
-    s.double_click(&tile).await;
-    s.wait_js("!!document.querySelector('#viewer')", 5, TRUE).await;
 }
 
 /// A click zooms to 1:1 on the photo as edited (stream DESKUI: this one's straightened square crop at
 /// full size, never the uncropped camera picture); Esc back to fit, Esc again to the grid (focus returns).
 async fn zoom_and_back(c: &mut Ctx) {
     let s = &c.s;
+    loupe_photo(s, 2).await;
     let full = "(() => { const i = document.querySelector('.viewer-stage.zoomed:not(.loading) img'); return i && i.complete && i.naturalWidth && i.src.includes('w=8192') ? {w: i.naturalWidth, h: i.naturalHeight, edited: i.src.includes('&e=')} : null; })()";
     s.click("#viewer-img").await;
     let z = s.wait_js(full, 30, Value::is_object).await;
@@ -595,6 +603,7 @@ async fn zoom_and_back(c: &mut Ctx) {
 /// colour, lens and straighten go, the crop stays each photo's own; one undo takes the paste back.
 async fn paste_to_selection(c: &mut Ctx) {
     let s = &c.s;
+    open_last_day(s).await;
     let src = tag(s, "document.querySelectorAll('#main .tile')[2]", "paste-src").await;
     let far = tag(s, "document.querySelectorAll('#main .tile')[4]", "paste-far").await;
     let keys = s.js("return [...document.querySelectorAll('#main .tile')].slice(2, 5).map(t => t.dataset.key)").await;
@@ -669,9 +678,7 @@ async fn wait_spots(s: &Session, path: &Value, ok: impl Fn(&[Value]) -> bool, wh
 /// lens); the count is said and shown; axe finds nothing on the tool in either theme.
 async fn spot_tool_places_a_spot(c: &mut Ctx) {
     let s = &c.s;
-    let tile = tag(s, "document.querySelectorAll('#main .tile')[2]", "spot-tile").await;
-    s.double_click(&tile).await;
-    s.wait_js("!!document.querySelector('#viewer')", 5, TRUE).await;
+    loupe_photo(s, 2).await;
     s.press("q").await;
     s.wait_js("!!document.querySelector('.develop') && !document.querySelector('.develop').inert && document.querySelector('#develop-spot-tool')?.getAttribute('aria-pressed') === 'true'", 10, TRUE).await;
     let path = dev_path(s).await;
@@ -846,9 +853,7 @@ async fn exports_folder_from_settings(c: &mut Ctx) {
     s.wait_js("!!document.querySelector('#set-exports-default')", 5, TRUE).await;
     s.click("#settings button[value=save]").await;
     s.wait_js("!document.querySelector('#settings')", 5, TRUE).await;
-    let tile = tag(s, "document.querySelectorAll('#main .tile')[3]", "exports-tile").await;
-    s.double_click(&tile).await;
-    s.wait_js("!!document.querySelector('#viewer')", 5, TRUE).await;
+    loupe_photo(s, 3).await;
     s.press("Mod+Shift+e").await;
     s.wait_js("!!document.querySelector('dialog#export[open]')", 10, TRUE).await;
     s.click("#export-what-current").await;
@@ -885,13 +890,8 @@ async fn exports_folder_from_settings(c: &mut Ctx) {
 /// time moved on to the frame; the day shows it.
 async fn save_frame_beside_the_clip(c: &mut Ctx) {
     let s = &c.s;
-    let clip = walk_files(&s.run().join("Videos"))
-        .into_iter()
-        .find(|p| p.file_name().is_some_and(|n| n == "C2039.MP4"))
-        .expect("C2039.MP4 imported");
-    let rel: Vec<String> = clip.strip_prefix(s.run()).unwrap().components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
-    let rel: Vec<&str> = rel.iter().map(String::as_str).collect();
-    s.js(&format!("window.__TAURI__.event.emit('open-path', {}); return 1", json!(s.app(&rel)))).await;
+    let clip = lib_path(s, "C2039.MP4");
+    s.open(&lib_file(s, "C2039.MP4"), "loupe").await;
     s.wait_js("!!document.querySelector('#viewer .player video') && document.querySelector('.player video').readyState >= 1", 30, TRUE)
         .await;
     // Ten frames on (the player's `.` key), paused: the frame at 0.4 s.
@@ -935,9 +935,7 @@ async fn save_frame_beside_the_clip(c: &mut Ctx) {
         ))
         .await;
     assert!(listed.as_array().is_some_and(|l| l.iter().any(|n| n.as_str() == Some(&name))), "the day lists {name}: {listed}");
-    s.press("g").await;
-    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
-    // The library's day as the next areas expect it: without the frame.
+    // The library's day without the frame again (other areas count its clips' days).
     std::fs::remove_file(&frames[0]).unwrap();
 }
 
@@ -958,10 +956,7 @@ const PLAIN: &str = "(u) => /[?&]w=\\d+/.test(u) && !/[?&]e=/.test(u) && !/[?&]d
 async fn zoom_shows_the_edit_as_rendered(c: &mut Ctx) {
     let s = &c.s;
     // Turn photo 6 right and crop it with the frame swapped (a landscape 3:2 inside the turned portrait).
-    let t = tag(s, "document.querySelectorAll('#main .tile')[5]", "zoom-tile").await;
-    s.double_click(&t).await;
-    s.wait_js("!!document.querySelector('#viewer')", 5, TRUE).await;
-    s.press("d").await;
+    edit_photo(s, 5).await;
     s.wait_js(
         "(() => { const v = document.querySelector('#viewer-canvas'); return !!v && !v.classList.contains('under') && v.width > 0; })()",
         20,
@@ -1045,11 +1040,22 @@ async fn zoom_shows_the_edit_as_rendered(c: &mut Ctx) {
     println!("  zoomed part vs the render there: {cmp}");
     assert!(cmp["diff"].as_f64().is_some_and(|d| d < 8.0), "the zoomed view shows the render's part of the photo: {cmp}");
     s.shot("07i-zoom-edit-1to1").await;
-    // Ctrl/⌘ + = and −: a level up (2:1) and back.
-    s.press("Mod+=").await;
-    s.wait_js("document.querySelector('#viewer-zoom').value", 5, |v| v == &json!("2")).await;
-    s.press("Mod+-").await;
-    s.wait_js("document.querySelector('#viewer-zoom').value", 5, |v| v == &json!("1")).await;
+    // Ctrl/⌘ + = and −: a level at a time up to 2:1 and back to 1:1. Fill sits between them when the
+    // view is bigger than the picture at 1:1 (a Retina Mac: 2000 px in a 2280 px view), not on 1× screens.
+    let zoom = "document.querySelector('#viewer-zoom').value";
+    let fill_between = s
+        .js("const st = document.querySelector('.viewer-stage'), i = st.querySelector('img'), d = devicePixelRatio; const k = Math.max(st.clientWidth * d / i.naturalWidth, st.clientHeight * d / i.naturalHeight); return k > 1.01 && k < 1.98")
+        .await
+        == json!(true);
+    let ups: &[&str] = if fill_between { &["fill", "2"] } else { &["2"] };
+    for want in ups {
+        s.press("Mod+=").await;
+        s.wait_js(zoom, 5, |v| v == &json!(want)).await;
+    }
+    for want in ups.iter().rev().skip(1).chain(&["1"]) {
+        s.press("Mod+-").await;
+        s.wait_js(zoom, 5, |v| v == &json!(want)).await;
+    }
     s.press("Escape").await;
     s.wait_js("!document.querySelector('.viewer-stage').classList.contains('zoomed')", 5, TRUE).await;
 

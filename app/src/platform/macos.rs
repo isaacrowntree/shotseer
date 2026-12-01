@@ -391,7 +391,7 @@ define_class!(
                 .collect();
             if let (Some(app), Some(p)) = (APP.get().cloned(), paths.into_iter().next()) {
                 // Checking the path touches the disk: off the main thread.
-                std::thread::spawn(move || request_open(&app, p));
+                std::thread::spawn(move || request_open(&app, p, None));
             }
         }
 

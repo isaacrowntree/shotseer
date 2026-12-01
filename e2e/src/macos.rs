@@ -499,6 +499,20 @@ fn front_app() -> String {
         .unwrap_or_default()
 }
 
+/// The test bundle's own web data and caches (WKWebView keeps them under the real home, by bundle id, not
+/// the run's HOME): emptied before each run so nothing a page remembers (the export sheet's watermark,
+/// Edit on or off, the zoom level) carries over from the run before. Only `io.github.siftshot.e2e`'s,
+/// never the real app's.
+pub fn clear_test_web_data() {
+    let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) else { return };
+    for d in ["Library/WebKit/io.github.siftshot.e2e", "Library/Caches/io.github.siftshot.e2e"] {
+        let p = home.join(d);
+        if p.is_dir() {
+            std::fs::remove_dir_all(&p).unwrap_or_else(|e| panic!("clear {}: {e}", p.display()));
+        }
+    }
+}
+
 /// Stop the test app instances under `dir` (the test bundle and the bare binary older runs used): only
 /// processes whose executable is there, never /Applications/Siftshot.app or anything else. Waits for them.
 pub fn stop_test_apps(dir: &Path) {

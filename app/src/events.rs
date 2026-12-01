@@ -37,8 +37,9 @@ events! {
     "phone-reach" => PhoneReachEvent(crate::mobile::PhoneReach);
     /// A message to show briefly (Mac menu actions).
     "toast" => ToastEvent(String);
-    /// A file or folder to open (Explorer menu, siftshot:// link, Finder): answer with `ack_open`.
-    "open-path" => OpenPathEvent(String);
+    /// A file or folder to open (Explorer menu, siftshot:// link, Finder), and the view a link asked
+    /// for: answer with `ack_open`.
+    "open-path" => OpenPathEvent(crate::open::OpenRequest);
     /// A tool run (or install) moved on: photos done of how many, the stage, download bytes.
     /// Stream UICLUB: "Apply a look" to a selection moved on (a photo done, or the run ended).
     "looks-progress" => LooksProgressEvent(crate::looks::LooksProgress);

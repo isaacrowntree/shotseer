@@ -1,5 +1,6 @@
 // App-wide state (Svelte 5 runes) and the actions that change it.
 import { commands, events } from "./bindings";
+import type { OpenRequest, OpenView } from "./bindings";
 import { clone, fmtBytes, fmtN, store } from "./format";
 import { SyncFeature } from "./sync.svelte";
 import { TidyFeature } from "./tidy.svelte";
@@ -162,7 +163,7 @@ export class AppState {
     events.lightroomFailed.listen(({ payload: [p, why] }) => this.showToast(`Lightroom won't see this change to ${p.split(/[\\/]/).pop()}: its sidecar couldn't be saved (${why}). It's kept in Siftshot.`, true)); // SAFE-DATA: J6-03
     // A file/folder/link opened from outside: each one is acted on once, whether it arrives as this
     // event or is waiting at startup (take_pending_open).
-    events.openPath.listen(({ payload: p }) => { commands.ackOpen(p).catch(() => {}); this.openOnce(p); });
+    events.openPath.listen(({ payload: r }) => { commands.ackOpen(r.path).catch(() => {}); this.openOnce(r); });
     events.firstClose.listen(({ payload: hint }) => (this.stillRunning = hint));
     events.aiProgress.listen(({ payload: p }) => { this.ai.progress = p[1] ? p : null; if (!p[1]) this.refreshAi(); });
     // stream ONBOARD (J12-09): an unreachable library is read again when the window comes back to the
@@ -379,14 +380,21 @@ export class AppState {
 
   // Open a file or folder from Explorer or a siftshot:// link: its day, then the photo in the loupe.
   private lastOpen = { path: "", at: 0 };
+  /** Bumped when a link opens the day already on screen: the day reads its folder again (a file
+   *  added or a suggestion made outside shows), as a visit from the Library would. */
+  dayReload = $state(0);
+  /** Where an open link asked to land, for the loupe to take (null: as it was). */
+  openView = $state<"loupe" | "edit" | null>(null);
   /** Open a path from outside, ignoring the same path arriving twice within a second (event + pending). */
-  private openOnce(path: string) {
+  private openOnce(r: OpenRequest) {
     const now = Date.now();
-    if (path === this.lastOpen.path && now - this.lastOpen.at < 1000) return;
-    this.lastOpen = { path, at: now };
-    this.openPath(path);
+    const key = `${r.path}\n${r.view ?? ""}`;
+    if (key === this.lastOpen.path && now - this.lastOpen.at < 1000) return;
+    this.lastOpen = { path: key, at: now };
+    this.openPath(r.path, r.view);
   }
-  async openPath(path: string) {
+  /** A file opens in the loupe (`view` "edit": in Edit; "grid": its day, the photo selected), a folder as its day. */
+  async openPath(path: string, view: OpenView | null = null) {
     const isFile = /\.[A-Za-z0-9]{2,5}$/.test(path);
     const dir = isFile ? path.replace(/[\\/][^\\/]+$/, "") : path;
     const norm = (p: string) => p.replace(/[\\/]+$/, "").toLowerCase();
@@ -398,12 +406,18 @@ export class AppState {
       if (d) { stream = st; day = d; break; }
     }
     if (!day) day = { name: dir.split(/[\\/]/).pop() || dir, path: dir, rel: "", year: "", shots: 0, cover: null, outside: true };
+    const cur = this.view;
+    const here = cur.kind === "library" && "day" in cur && !!cur.day && norm(cur.day.path) === norm(day.path);
     this.showDay(stream, day);
+    if (here) { this.dayCache.delete(day.path); this.dayReload++; }
     if (isFile) {
       let shots = this.dayCache.get(day.path);
       if (!shots) try { shots = await this.loadDay(day.path); } catch { return; } // the day view says why
       const i = shots.findIndex((s) => s.files.some((f) => norm(f.path) === norm(path)));
-      if (i >= 0) this.viewer = { list: shots, index: i };
+      if (i >= 0 && view !== "grid") {
+        this.openView = view === "edit" ? "edit" : view === "loupe" ? "loupe" : null;
+        this.viewer = { list: shots, index: i };
+      }
     }
   }
 

@@ -88,6 +88,12 @@ runs the areas in order (a new area is one line there). Use only `Session`:
 
 - input: `click(css)`, `double_click(css)`, `click_with("Shift", css)` (also `"Mod"`), `press("p")`, `press("Mod+z")` (Ctrl, or ⌘ on macOS),
   `press_on(css, "ArrowRight")` (focus, then the key), `drag(css, (0.5, 0.5), (24.0, 0.0))`, `hover(css, (0.5, 0.5))`;
+- getting there: `open(path, "grid" | "loupe" | "edit")` is the deep link `siftshot://open?path=…&view=…`
+  (a file's day, the photo in the loupe, the photo in Edit; a folder's day with "grid") and returns once that
+  screen is up. A step starts by going straight to what it tests (`open_last_day`, `open_photo_day`,
+  `open_tile(k, view)`, `lib_file(name)` in `tests/ui/main.rs`); it doesn't click through the Library, day cards
+  and tiles to get there, and doesn't put the screen back for the next step. Click your way somewhere only
+  when the way there is what the step tests (the Library page, a day card, D, Enter);
 - queries: `js("return …")`, `wait_js(expr, secs, |v| …)`, `shot(name)`, `axe("#main")` (axe-core from
   `app/frontend/node_modules`, offline);
 - paths: `s.app(&["Photos"])` is a run-folder path as the app sees it; `s.run()` the same folder here.

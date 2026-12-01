@@ -216,6 +216,53 @@ fn walk_files(root: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// The photo library's days as the Library lists them (`library_days`; its last card is the last).
+async fn photo_days(s: &Session) -> Vec<Value> {
+    let root = s.app(&["Photos"]);
+    let days = s.js(&format!("return await window.__TAURI__.core.invoke('library_days', {{root: {}}})", json!(root))).await;
+    days.as_array().cloned().unwrap_or_else(|| panic!("library_days: {days}"))
+}
+
+/// Open a photo day's grid straight from a deep link (no Library page, no day card): `pick` chooses it
+/// from the days as listed. Returns its folder as the app sees it.
+async fn open_photo_day(s: &Session, pick: impl Fn(&[Value]) -> Option<&Value>) -> String {
+    let days = photo_days(s).await;
+    let d = pick(&days).unwrap_or_else(|| panic!("no such day among {} days", days.len()));
+    let path = d["path"].as_str().unwrap().to_string();
+    s.open(&path, "grid").await;
+    path
+}
+
+/// The last day in the photo library (the Library's last card), its grid open.
+async fn open_last_day(s: &Session) -> String {
+    open_photo_day(s, |d| d.last()).await
+}
+
+/// Tile `k` of the day on screen, opened straight in `view` ("loupe", "edit") by its file: no
+/// double-click, no D. Returns its path as the app sees it.
+async fn open_tile(s: &Session, k: usize, view: &str) -> String {
+    let p = s.js(&format!("return document.querySelectorAll('#main .tile')[{k}]?.dataset.key ?? null")).await;
+    let p = p.as_str().unwrap_or_else(|| panic!("no tile {k}")).to_string();
+    s.open(&p, view).await;
+    p
+}
+
+/// An imported file in the run's libraries (Photos, then Videos) by its file name, here.
+fn lib_path(s: &Session, name: &str) -> PathBuf {
+    ["Photos", "Videos"]
+        .iter()
+        .flat_map(|l| walk_files(&s.run().join(l)))
+        .find(|p| p.file_name().is_some_and(|n| n == name) && !p.components().any(|c| c.as_os_str() == ".siftshot"))
+        .unwrap_or_else(|| panic!("{name} imported"))
+}
+
+/// The same file as the app sees it: what a deep link (`s.open(…)`) takes.
+fn lib_file(s: &Session, name: &str) -> String {
+    let f = lib_path(s, name);
+    let rel: Vec<String> = f.strip_prefix(s.run()).unwrap().components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+    s.app(&rel.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
 /// A grid tile by its name (the shot's file stem), as a page expression.
 fn cull_tile(name: &str) -> String {
     format!("[...document.querySelectorAll('#main .tile')].find(e => e.querySelector('.name')?.textContent === {})", json!(name))

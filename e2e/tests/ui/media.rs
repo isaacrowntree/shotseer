@@ -9,7 +9,9 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, video_digits_rate_the_clip);
 }
 
-/// Opening a library file (Explorer/Finder menu, siftshot:// link) lands on its day, in the loupe; G to the grid.
+/// Opening a library file (Explorer/Finder menu, siftshot:// link) lands on its day, in the loupe; G to
+/// the grid. A link's `view` lands in Edit, or on the day with the loupe closed, and Edit off again
+/// when a later link asks for the loupe (Edit is otherwise remembered).
 async fn deep_link(c: &mut Ctx) {
     let s = &c.s;
     let target = s.js("return document.querySelector('#libraries li:first-child .sub').textContent").await;
@@ -25,14 +27,12 @@ async fn deep_link(c: &mut Ctx) {
         .unwrap();
     let app_file =
         siftshot_e2e::route::join_app(s.route.platform, &photos_root, &[&c.year, &want.file_name().unwrap().to_string_lossy(), &file]);
-    s.js(&format!("window.__TAURI__.event.emit('open-path', {}); return 1", json!(app_file))).await;
-    let stem = file.trim_end_matches(".ARW").to_string();
-    s.wait_js("!!document.querySelector('#viewer') && document.querySelector('#viewer-title').textContent", 20, |v| {
-        v.as_str().is_some_and(|s| s.starts_with(&stem))
-    })
-    .await;
+    s.open(&app_file, "loupe").await;
     s.press("g").await;
     s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+    s.open(&app_file, "edit").await;
+    s.open(&app_file, "loupe").await;
+    s.open(&app_file, "grid").await;
 }
 
 /// An H.264 clip plays natively; Sony-style 10-bit 4:2:2 HEVC through the live preview stream (ffmpeg →
@@ -100,7 +100,7 @@ async fn video(c: &mut Ctx) {
 /// played past 1 s. Not on the source alone: the preview stream sets it before its stream starts, and the
 /// button makes way for the spinner while that first segment loads.
 async fn open_and_play(s: &Session, app_path: &str, clip: &str) -> f64 {
-    s.js(&format!("window.__TAURI__.event.emit('open-path', {}); return 1", json!(app_path))).await;
+    s.open(app_path, "loupe").await;
     s.wait_js("!!document.querySelector('#viewer .player video')", 20, TRUE).await;
     s.js(PLAYER_LOG).await;
     s.wait_js("document.querySelector('.player video').readyState >= 1 && !!document.querySelector('.player .big')", 30, TRUE).await;
@@ -113,13 +113,7 @@ async fn open_and_play(s: &Session, app_path: &str, clip: &str) -> f64 {
 /// Home/End: no digits, so Shift+0–5 stay "rate and go on").
 async fn video_digits_rate_the_clip(c: &mut Ctx) {
     let s = &c.s;
-    let clip = walk_files(&s.run().join("Videos"))
-        .into_iter()
-        .find(|p| p.file_name().is_some_and(|n| n == "C2039.MP4"))
-        .expect("C2039.MP4 imported");
-    let rel: Vec<String> = clip.strip_prefix(s.run()).unwrap().components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
-    let rel: Vec<&str> = rel.iter().map(String::as_str).collect();
-    s.js(&format!("window.__TAURI__.event.emit('open-path', {}); return 1", json!(s.app(&rel)))).await;
+    s.open(&lib_file(s, "C2039.MP4"), "loupe").await;
     s.wait_js("!!document.querySelector('#viewer .player video') && document.querySelector('.player video').duration > 0", 20, TRUE).await;
     let state = s.run().join("Videos").join(".siftshot");
     s.press_on(".player", "3").await;

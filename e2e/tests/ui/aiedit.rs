@@ -12,45 +12,15 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, suggested_edit_badge_apply_dismiss_undo);
 }
 
-/// The day these steps use (index among the photo library's day cards), chosen once: the first, from
-/// the last card back, with at least five photos (the library also has short days other areas made).
-static DAY_CARD: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(-1);
-
 const PHOTO_TILES: &str = "[...document.querySelectorAll('#main .tile')].filter(t => !t.querySelector('.video-mark'))";
 
-/// The photo library's day in the grid, read again (a suggestion made outside shows its badge).
+/// The photo library's day these steps use, read again (a suggestion made outside shows its badge):
+/// the last day with at least five photos (the library also has short days other areas made), by a
+/// deep link to its folder.
 async fn day_again(s: &Session) {
-    for _ in 0..4 {
-        if s.js("return !!document.querySelector('#viewer')").await != json!(true) {
-            break;
-        }
-        s.press("Escape").await;
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    }
-    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
-    s.click("#libraries li:first-child button").await;
-    let n = s.wait_js("document.querySelectorAll('.day-card').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await.as_i64().unwrap();
-    let open = |i: i64| async move {
-        let card = tag(s, &format!("document.querySelectorAll('.day-card')[{i}]"), "aiedit-day").await;
-        s.click(&card).await;
-        s.wait_js("document.querySelectorAll('#main .tile').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
-        s.js(&format!("return {PHOTO_TILES}.length")).await.as_u64().unwrap_or(0)
-    };
-    let mut k = DAY_CARD.load(std::sync::atomic::Ordering::SeqCst);
-    if k < 0 {
-        for i in (0..n).rev() {
-            if open(i).await >= 5 {
-                k = i;
-                break;
-            }
-            s.click("#libraries li:first-child button").await;
-            s.wait_js("document.querySelectorAll('.day-card').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
-        }
-        assert!(k >= 0, "a day with five photos");
-        DAY_CARD.store(k, std::sync::atomic::Ordering::SeqCst);
-    } else {
-        open(k).await;
-    }
+    open_photo_day(s, |d| d.iter().rev().find(|d| d["shots"].as_u64().unwrap_or(0) >= 5)).await;
+    let n = s.js(&format!("return {PHOTO_TILES}.length")).await;
+    assert!(n.as_u64().unwrap_or(0) >= 5, "a day with five photos: {n}");
     s.wait_js(&format!("{PHOTO_TILES}.slice(0, 5).every(t => t.querySelector('img.loaded'))"), 20, TRUE).await;
 }
 
@@ -59,14 +29,10 @@ async fn photo_tile(s: &Session, k: usize, name: &str) -> String {
     tag(s, &format!("{PHOTO_TILES}[{k}]"), name).await
 }
 
-/// Open a tile in Edit; its path as the app passes it to commands.
+/// Open a tile in Edit (a deep link to its file); its path as the app passes it to commands.
 async fn edit_tile(s: &Session, tile: &str) -> Value {
-    s.double_click(tile).await;
-    s.wait_js("!!document.querySelector('#viewer')", 5, TRUE).await;
-    if s.js("return !!document.querySelector('.develop')").await != json!(true) {
-        s.press("d").await;
-    }
-    s.wait_js("!!document.querySelector('.develop') && !document.querySelector('.develop').inert", 10, TRUE).await;
+    let p = s.js(&format!("return document.querySelector({}).dataset.key", json!(tile))).await;
+    s.open(p.as_str().unwrap(), "edit").await;
     s.wait_js("document.querySelector('#viewer-canvas')?.dataset.path ?? null", 10, |v| v.is_string()).await
 }
 

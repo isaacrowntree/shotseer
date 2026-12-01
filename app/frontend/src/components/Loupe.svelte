@@ -696,6 +696,12 @@
     if (developing !== on) toggleDevelop();
   }
   const clipNote = () => app.showToast("Clips can't be edited here: Edit, crop and export are for photos.");
+  // A link's view (siftshot://open?path=…&view=edit|loupe): Edit on or off for the photo it opened.
+  $effect(() => {
+    const v = app.openView;
+    if (!v) return;
+    untrack(() => { app.openView = null; if (v === "edit") setDevelop(true); else if (developing) toggleDevelop(); });
+  });
   function setAspect(a: string) {
     if (!cropping) toggleCrop();
     if (aspect !== a && a !== "free" && a !== "custom") { const fa = frameAspect(); portrait = !!fa && fa < 1; }
@@ -957,12 +963,20 @@
     return zoomSize ? fractionAt(a, [stage.scrollLeft, stage.scrollTop], zoomSize, v) : [0.5, 0.5];
   }
   /** Scroll the zoomed picture so its point `f` is under `at` (the middle without one). */
+  /** Where the last zoom aimed (the picture's fractions, under that point of the view) and the scroll it
+   *  ended at: while the scroll is still there (nobody moved the view), the full-size picture arriving
+   *  re-aims at the same place. Measuring instead would keep a scroll the browser clamped while the
+   *  zoomed picture was still its estimated size (off the middle by a few dozen pixels). */
+  let aim: { f: [number, number]; at?: [number, number]; left: number; top: number } | null = null;
   function place(f: [number, number], at?: [number, number]) {
     if (!zoomSize || !stage) return;
     const v = viewSize();
     const [x, y] = scrollFor(f, at ?? [v.w / 2, v.h / 2], zoomSize, v);
     stage.scrollLeft = x; stage.scrollTop = y;
+    aim = { f, at, left: stage.scrollLeft, top: stage.scrollTop };
   }
+  /** Is the view still where the last zoom put it? */
+  const unmoved = () => !!aim && !!stage && Math.abs(stage.scrollLeft - aim.left) < 1 && Math.abs(stage.scrollTop - aim.top) < 1;
   /** The fractions of the fit picture under a point on screen, and that point in the stage. */
   function fitPoint(x: number, y: number): { f: [number, number]; at: [number, number] } {
     const sr = stage.getBoundingClientRect();
@@ -1041,11 +1055,13 @@
     im.src = url;
     im.decode().then(() => {
       if (shot !== s) return;
-      const was = zoomed && zoomSize ? fractionsNow() : null;
+      const again = zoomed && zoomSize && unmoved() ? aim : null;
+      const was = zoomed && zoomSize && !again ? fractionsNow() : null;
       full = { w: im.naturalWidth, h: im.naturalHeight };
       fullRatio = Math.max(1, Math.max(full.w, full.h) / 2560);
       zoomSrc = url; loadingFull = false;
-      if (was) { flushSync(); place(was); }
+      if (again) { flushSync(); place(again.f, again.at); }
+      else if (was) { flushSync(); place(was); }
     }, () => { if (shot === s) loadingFull = false; });
   }
   const shown = $derived(zoomed && !developing ? zoomSrc ?? src : src);

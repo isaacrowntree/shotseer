@@ -13,9 +13,7 @@ pub(super) async fn steps(mut c: &mut Ctx) {
 /// library's records follow it.
 async fn rename_day(c: &mut Ctx) {
     let s = &c.s;
-    s.click("#libraries li:first-child button").await;
-    s.wait_js("document.querySelectorAll('.day-card').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
-    s.click(".day-card:last-of-type").await;
+    open_last_day(s).await;
     s.click("#day-rename-btn").await;
     s.wait_js("document.activeElement?.id", 5, |v| v == &json!("day-rename-input")).await;
     for k in ["b", "e", "a", "c", "h"] {

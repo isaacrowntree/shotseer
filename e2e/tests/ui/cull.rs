@@ -511,16 +511,8 @@ async fn cull_show_latest_while_tethering(c: &mut Ctx) {
 /// J11-02: on the Videos day, the picked clips go to a folder for the editor, with their sidecars.
 async fn cull_picked_clips_for_the_editor(c: &mut Ctx) {
     let s = &c.s;
-    let clip = walk_files(&s.run().join("Videos"))
-        .into_iter()
-        .find(|p| p.file_name().is_some_and(|n| n == "C2039.MP4"))
-        .expect("C2039.MP4 imported");
-    let rel: Vec<String> = clip.strip_prefix(s.run()).unwrap().components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
-    let rel: Vec<&str> = rel.iter().map(String::as_str).collect();
-    s.js(&format!("window.__TAURI__.event.emit('open-path', {}); return 1", json!(s.app(&rel)))).await;
-    s.wait_js("!!document.querySelector('#viewer .player video')", 20, TRUE).await;
-    s.press("g").await;
-    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+    let clip = lib_path(s, "C2039.MP4");
+    s.open(&lib_file(s, "C2039.MP4"), "grid").await;
     let t = tag(s, "[...document.querySelectorAll('#main .tile')].find(e => e.dataset.key?.endsWith('C2039.MP4'))", "c2039").await;
     s.press_on(&t, "p").await;
     s.wait_js("document.querySelector('#picked-clips-btn')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("Picked clips 1")))

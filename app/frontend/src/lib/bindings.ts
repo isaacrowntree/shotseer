@@ -187,7 +187,7 @@ export const commands = {
 	setRating: (path: string, stars: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_rating", { path, stars }, options),
 	/**  A Lightroom colour label ("Red" … "Purple") or none. Runs on the writer thread. */
 	setLabel: (path: string, label: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_label", { path, label }, options),
-	takePendingOpen: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("take_pending_open", undefined, options),
+	takePendingOpen: (options?: InvokeOptions) => __TAURI_INVOKE<OpenRequest_Serialize | null>("take_pending_open", undefined, options),
 	/**  The UI opened `path` from an "open-path" event: it's no longer pending. */
 	ackOpen: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("ack_open", { path }, options),
 	/**  The editors installed on this computer (the photo menu offers "Open in …" for each). */
@@ -547,7 +547,7 @@ export const events = {
 	mergeDone: makeEvent<MergeDoneEvent_Serialize, MergeDoneEvent_Deserialize>("merge-done"),
 	mergeProgress: makeEvent<MergeProgressEvent, MergeProgressEvent>("merge-progress"),
 	mobileStatus: makeEvent<MobileStatusEvent_Serialize, MobileStatusEvent_Deserialize>("mobile-status"),
-	openPath: makeEvent<OpenPathEvent, OpenPathEvent>("open-path"),
+	openPath: makeEvent<OpenPathEvent_Serialize, OpenPathEvent_Deserialize>("open-path"),
 	peopleChanged: makeEvent<PeopleChangedEvent, PeopleChangedEvent>("people-changed"),
 	peopleProgress: makeEvent<PeopleProgressEvent, PeopleProgressEvent>("people-progress"),
 	phoneReach: makeEvent<PhoneReachEvent_Serialize, PhoneReachEvent_Deserialize>("phone-reach"),
@@ -3720,8 +3720,44 @@ export type OldImports_Serialize = {
 	merges: MergeLog_Serialize[],
 };
 
-/**  A file or folder to open (Explorer menu, siftshot:// link, Finder): answer with `ack_open`. */
-export type OpenPathEvent = string;
+/**
+ *  A file or folder to open (Explorer menu, siftshot:// link, Finder), and the view a link asked
+ *  for: answer with `ack_open`.
+ */
+export type OpenPathEvent = OpenPathEvent_Serialize | OpenPathEvent_Deserialize;
+
+/**
+ *  A file or folder to open (Explorer menu, siftshot:// link, Finder), and the view a link asked
+ *  for: answer with `ack_open`.
+ */
+export type OpenPathEvent_Deserialize = OpenRequest_Deserialize;
+
+/**
+ *  A file or folder to open (Explorer menu, siftshot:// link, Finder), and the view a link asked
+ *  for: answer with `ack_open`.
+ */
+export type OpenPathEvent_Serialize = OpenRequest_Serialize;
+
+/**  A path to open from outside, and where to land (None: a file in the loupe, a folder as its day). */
+export type OpenRequest = OpenRequest_Serialize | OpenRequest_Deserialize;
+
+/**  A path to open from outside, and where to land (None: a file in the loupe, a folder as its day). */
+export type OpenRequest_Deserialize = {
+	path: string,
+	view?: OpenView | null,
+};
+
+/**  A path to open from outside, and where to land (None: a file in the loupe, a folder as its day). */
+export type OpenRequest_Serialize = {
+	path: string,
+	view: OpenView | null,
+};
+
+/**
+ *  Where a link lands: the photo's day (the grid), the photo in the loupe (a file's default), or the
+ *  photo in Edit. `siftshot://open?path=…&view=edit`: an agent or a test goes straight to the screen.
+ */
+export type OpenView = "grid" | "loupe" | "edit";
 
 /**  Everything about one export. */
 export type Options = Options_Serialize | Options_Deserialize;

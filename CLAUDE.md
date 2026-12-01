@@ -117,6 +117,9 @@ cargo xtask e2e [card-dir] # the UI test, real input, on this machine: the Windo
                            #   synthetic card (examples/fixture_card.rs, src/testkit.rs) by default, a real card's folder
                            #   adds the checks that need real photos (AI search finds portraits)
 cargo xtask e2e --linux    # the same steps on Linux (WebKitGTK) in an OrbStack/Docker container (e2e/linux/Dockerfile)
+                           #   Agents: use --linux. The macOS route makes the test app the active app (keys only
+                           #   reach the front app), taking focus from whatever the owner is doing: run it only
+                           #   when the owner asks, and say so first.
 cargo xtask package [ver]  # installers + update feed (Velopack; DMG on macOS)
 cargo xtask art            # re-render app/installer/*.png from their .html (headless Edge/Chrome)
 cargo xtask gen            # regenerate every generated file (bindings, CLI docs, shortcuts page, notices): after a merge
@@ -141,7 +144,8 @@ cargo test                 # quick: library, import e2e, sync over localhost (te
   `$TMPDIR/siftshot-e2e-linux`), the app runs with `SIFTSHOT_TEST_INSTANCE=1`, and only the test card is mounted
   (S: by `subst`, a FAT32 image at `/Volumes/SONY_E2E`, a folder). **One run at a time**: `cargo xtask e2e` holds
   `<fixture folder>/.lock` and a second run waits. Steps use real input only (`click`, `press("Mod+z")`, `press_on`,
-  `drag`); known bugs run as `xfail!(…, "R13", …)` and a passing one fails the run until its mark is removed.
+  `drag`), and start with a deep link to the screen they test (`s.open(path, "grid"|"loupe"|"edit")`, i.e.
+  `siftshot://open?path=…&view=…`), never a click-through to it or a tidy-up for the next step; known bugs run as `xfail!(…, "R13", …)` and a passing one fails the run until its mark is removed.
   `SIFTSHOT_E2E_STEPS=a,b,c` runs only those steps, `SIFTSHOT_E2E_REPEAT=step:n` repeats one (loop a flaky step cheaply). Linux route: `WEBKIT_GST_DISABLE_GL_SINK=1`
   (GStreamer 1.26 + software GL intermittently fails to map a decoded frame, WebKit bug 309438).
   Test hooks: `SIFTSHOT_TEST_CULL_DELAY_MS`, `SIFTSHOT_TEST_IMPORT_PAUSE=<file>` (each landed file waits the ms written in it, while it exists), `SIFTSHOT_TEST_TETHER=<port>:<user>:<password>` (port and login used until Settings has its own; the phone receiver then takes a port the OS picks, on loopback, never advertised), `SIFTSHOT_TEST_NETWORK=1`, `SIFTSHOT_TEST_COMPONENTS=<feed.json>` (the components list from a local fake site, `testkit::downloads`: fast, slow, stalling, offline rows; never the network), `SIFTSHOT_COMPONENTS=<dir>`, `SIFTSHOT_TEST_STALL_SECS`, `SIFTSHOT_TEST_FAIL_BOOT=<file>` (while it exists, starting fails: the couldn't-start screen), `SIFTSHOT_TEST_TOOLS=<tools.json>` (the fake tool through `siftshot-cli tools fake`), `SIFTSHOT_TEST_NEXXARA=<url>` (the fake Nexxara; sign-ins are checked every 200 ms and the address that would open in the browser is written to `publish-opened` beside the settings), `SIFTSHOT_TEST_EDITORS=<dir>` (the editors for Open in are `<dir>/lightroom` and `<dir>/lightcraft` programs, nothing else is looked for), `SIFTSHOT_TEST_CLIP_FRAMES=1` (clips indexed with `ml::ColourFrames`: red frames read as the tag "sunset"), `SIFTSHOT_TEST_DRAG=<file>` (a drag out writes the files it would carry there, no OS drag), `SIFTSHOT_TEST_DNS_BROKER=<loopback url>` (the phone library's DNS broker; a test instance without it never calls one, and `mobile::lan_ips` is loopback only), `SIFTSHOT_TEST_KEYCHAIN=<file>` (secrets in that file, never the OS keychain; under `SIFTSHOT_TEST_INSTANCE` without it, `test-secrets.json` beside the settings); the login item and the first-close answer are scratch files beside the test settings.

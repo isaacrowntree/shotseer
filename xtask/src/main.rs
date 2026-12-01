@@ -198,6 +198,12 @@ fn output(cmd: &mut Command) -> Result<String> {
 fn cargo() -> Command {
     let mut c = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
     c.current_dir(root());
+    // One deployment target for every build on a Mac (the app needs 14.0): crates with C in them (ring,
+    // libsqlite3-sys) rebuild when it changes, and everything above them, so a CLI build without it and an
+    // app build with it undid each other's work every `e2e` run (about 2½ minutes each time).
+    if cfg!(target_os = "macos") {
+        c.env("MACOSX_DEPLOYMENT_TARGET", "14.0");
+    }
     c
 }
 
@@ -256,17 +262,30 @@ fn vpk() -> Result<Command> {
 /// The frontend → app/dist. pnpm when installed, else node + the local Vite (this WSL has no pnpm).
 fn ui() -> Result<()> {
     let fe = root().join("app/frontend");
+    // Built already from these sources? A rebuild rewrites app/dist and app/dist-phone, which the app
+    // embeds: the app crate then compiles again (a minute and more) for nothing.
+    let stamp = root().join("app/dist/.built");
+    let newest_source = newest_mtime(&fe);
+    let built = std::fs::metadata(&stamp).and_then(|m| m.modified()).ok();
+    if built.is_some_and(|b| newest_source.is_some_and(|s| s <= b)) && root().join("app/dist-phone/index.html").is_file() {
+        eprintln!("xtask: app/dist is up to date with app/frontend (no frontend build)");
+        return Ok(());
+    }
     if let Some(pnpm) = which("pnpm") {
         if !fe.join("node_modules").is_dir() {
             run(Command::new(&pnpm).current_dir(&fe).args(["install", "--frozen-lockfile"]))?;
         }
-        return run(Command::new(pnpm).current_dir(&fe).arg("build"));
+        run(Command::new(pnpm).current_dir(&fe).arg("build"))?;
+        let _ = std::fs::write(&stamp, "");
+        return Ok(());
     }
     match which("node") {
         Some(node) if fe.join("node_modules").is_dir() => {
             run(Command::new(&node).current_dir(&fe).args(["node_modules/vite/bin/vite.js", "build"]))?;
             // The phone library's web app (ADR 0024) → app/dist-phone.
-            run(Command::new(node).current_dir(&fe).args(["node_modules/vite/bin/vite.js", "build", "--config", "vite.phone.config.ts"]))
+            run(Command::new(node).current_dir(&fe).args(["node_modules/vite/bin/vite.js", "build", "--config", "vite.phone.config.ts"]))?;
+            let _ = std::fs::write(&stamp, "");
+            Ok(())
         }
         _ if root().join("app/dist/index.html").is_file() => {
             eprintln!("xtask: no node/pnpm here; using the existing app/dist (built elsewhere)");
@@ -274,6 +293,27 @@ fn ui() -> Result<()> {
         }
         _ => bail!("no node/pnpm to build the frontend, and no app/dist"),
     }
+}
+
+/// The newest modification time of any file under `dir` (node_modules left out: its own lockfile is
+/// in `dir`), or None when there's none.
+fn newest_mtime(dir: &Path) -> Option<std::time::SystemTime> {
+    let mut newest = None;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.file_name().is_some_and(|n| n == "node_modules") {
+                continue;
+            }
+            if p.is_dir() {
+                stack.push(p);
+            } else if let Ok(m) = e.metadata().and_then(|m| m.modified()) {
+                newest = newest.max(Some(m));
+            }
+        }
+    }
+    newest
 }
 
 /// Generated from the Rust source by tests, committed, and checked for drift by `check` and CI:

@@ -79,15 +79,9 @@ async fn axe_main_views(c: &mut Ctx) {
     assert!(bad.is_empty(), "accessibility violations:\n{}", bad.join("\n"));
 }
 
-/// The last day in the library, analysed (its tiles no longer change).
+/// The last day in the library (a deep link to its folder), analysed (its tiles no longer change).
 async fn open_day(s: &Session) {
-    if s.js("return !!document.querySelector('#main .tile')").await != json!(true) {
-        s.click("#libraries li:first-child button").await;
-        s.wait_js("document.querySelectorAll('.day-card').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
-        s.click(".day-card:last-of-type").await;
-    } else if s.js("return !!document.querySelector('.day-card')").await == json!(true) {
-        s.click(".day-card:last-of-type").await;
-    }
+    open_last_day(s).await;
     s.wait_js("document.querySelectorAll('#main .tile img.loaded').length", 20, |v| v.as_u64().unwrap_or(0) >= 4).await;
     s.wait_js(ANALYSED, 30, TRUE).await;
 }

@@ -75,9 +75,7 @@ async fn people_opt_in(c: &mut Ctx) {
     s.click("#settings button[value=save]").await;
     wait_for(10, || saved()["people"]["enabled"] == json!(false)).await;
     s.wait_js("!document.querySelector('#settings')?.open", 5, TRUE).await; // the sheet is gone before the sidebar is clicked
-    s.click("#libraries li:first-child button").await;
-    s.wait_js("document.querySelectorAll('.day-card').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
-    s.click(".day-card:last-of-type").await;
+    open_last_day(s).await;
     s.wait_js("document.querySelectorAll('#main .tile').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
     assert_eq!(s.js("return !!document.querySelector('[data-people-filter]')").await, json!(false), "no person filter while People is off");
 }
