@@ -12,10 +12,10 @@
 //!
 //! [`Correction`] folds the model, the auto-fill zoom (no empty corners after barrel correction) and
 //! vignetting into [`KNOTS`] entries of (m_r, m_g, m_b, gain) over the output radius 0…1. The export
-//! renderer (`super::correct`) and the WebGL preview (`app/frontend/src/lib/glens.ts`) interpolate
+//! renderer (`super::correct`) and the WebGL preview (`src/develop/gpu/shaders/lens.wgsl`) interpolate
 //! that same table linearly, so they agree by construction.
 
-/// Entries in the lookup table (a uniform array in the WebGL shader: keep in step with glens.ts).
+/// Entries in the lookup table (a uniform array in the GPU preview: keep in step with lens.wgsl).
 pub const KNOTS: usize = 64;
 
 /// A curve sampled at increasing radii, linear in between, held flat outside (as darktable does).
@@ -58,6 +58,10 @@ pub struct Radial {
     pub dist: Option<Curve<3>>,
     /// Gain at a source radius. None: no vignetting correction.
     pub vig: Option<Curve<1>>,
+    /// The distortion carries its own framing (a file's warp, written for the frame it keeps): no
+    /// auto-fill zoom while that frame fits. Models of the lens alone (Sony's parameters, lens
+    /// profiles, lensfun) are framed by the auto-fill.
+    pub framed: bool,
 }
 
 impl Radial {
@@ -110,7 +114,7 @@ impl Correction {
                 })
             })
         };
-        let scale = if p.dist.is_none() || fits(1.0) && !fits(0.999) {
+        let scale = if p.dist.is_none() || fits(1.0) && (p.framed || !fits(0.999)) {
             1.0
         } else {
             let (mut lo, mut hi) = (0.8, 1.6);
@@ -247,11 +251,12 @@ impl SonyParams {
                 })
                 .collect(),
         });
-        Radial { center: [0.5, 0.5], dist: d, vig: v }
+        Radial { center: [0.5, 0.5], dist: d, vig: v, framed: false }
     }
 }
 
-/// DNG opcodes (DNG spec 1.4+, chapter 7): WarpRectilinear (id 1) and FixVignetteRadial (id 3).
+/// DNG opcodes (DNG spec 1.4+, chapter 7): WarpRectilinear (id 1) and FixVignetteRadial (id 3), as
+/// craft-raw reads them, laid on the camera's crop (`exif::file_opcodes`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DngOpcodes {
     /// Per plane (1 = all colours, 3 = R, G, B): kr0…kr3 (tangential terms are not applied).
@@ -294,53 +299,8 @@ impl DngOpcodes {
             })
         });
         let center = if d.is_some() { self.warp_center } else { self.vignette_center };
-        Radial { center, dist: d, vig: v }
-    }
-}
-
-/// Parse a DNG OpcodeList (always big-endian) for the two lens opcodes. Others are ignored.
-pub fn parse_opcodes(b: &[u8], into: &mut DngOpcodes) {
-    let u32_at = |o: usize| b.get(o..o + 4).and_then(|s| s.try_into().ok()).map(u32::from_be_bytes);
-    let f64_at = |o: usize| b.get(o..o + 8).and_then(|s| s.try_into().ok()).map(f64::from_be_bytes).filter(|v| v.is_finite());
-    let Some(count) = u32_at(0) else { return };
-    let mut at = 4usize;
-    for _ in 0..count.min(256) {
-        let (Some(id), Some(len)) = (u32_at(at), u32_at(at + 12)) else { return };
-        let p = at + 16;
-        let len = len as usize;
-        if p + len > b.len() {
-            return;
-        }
-        match id {
-            1 => {
-                let planes = u32_at(p).unwrap_or(0) as usize;
-                if (planes == 1 || planes == 3) && len >= 4 + planes * 48 + 16 {
-                    let mut warp = vec![];
-                    for i in 0..planes {
-                        let o = p + 4 + i * 48;
-                        let k: Option<Vec<f64>> = (0..4).map(|j| f64_at(o + j * 8)).collect();
-                        match k {
-                            Some(k) => warp.push([k[0], k[1], k[2], k[3]]),
-                            None => return,
-                        }
-                    }
-                    let c = p + 4 + planes * 48;
-                    if let (Some(cx), Some(cy)) = (f64_at(c), f64_at(c + 8)) {
-                        into.warp = warp;
-                        into.warp_center = [cx.clamp(0.0, 1.0), cy.clamp(0.0, 1.0)];
-                    }
-                }
-            }
-            3 if len >= 56 => {
-                let k: Option<Vec<f64>> = (0..7).map(|j| f64_at(p + j * 8)).collect();
-                if let Some(k) = k {
-                    into.vignette = Some([k[0], k[1], k[2], k[3], k[4]]);
-                    into.vignette_center = [k[5].clamp(0.0, 1.0), k[6].clamp(0.0, 1.0)];
-                }
-            }
-            _ => {}
-        }
-        at = p + len;
+        let framed = d.is_some();
+        Radial { center, dist: d, vig: v, framed }
     }
 }
 

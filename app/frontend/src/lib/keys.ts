@@ -109,6 +109,7 @@ export const SHORTCUTS: Shortcut[] = [
 
   // ---- Subjects and suggested edits (stream AIEDIT; [ ] and Delete are the Spot tool's, acting on marks while Subjects is on) ----
   { id: "subject-tool", scope: "develop", label: "Subjects: click the photo to mark a subject, drag to size it, drag a mark to move it (again: off)", hint: "subjects", combos: [{ key: "o" }] },
+  { id: "hdr", scope: "develop", label: "HDR: show the photo's light above white on an HDR screen (again: as SDR)", hint: "hdr", combos: [{ key: "h", shift: true }] },
   { id: "suggestion-show", scope: "develop", label: "Suggested edit: show it (again: back to the photo's edit)", hint: "suggestion", combos: [{ key: "y" }] },
   { id: "suggestion-apply", scope: "develop", label: "Suggested edit: apply it (one undo step; your crop stays)", hint: "apply", combos: [{ key: "y", shift: true }] },
 

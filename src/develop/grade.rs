@@ -1,7 +1,7 @@
 //! Process 2's grading tools (ADR 0019 addendum, stream AIEDIT): the subject mask, Blacks, Highlight
 //! roll-off, purple/magenta saturation and luminance, skin luminance. The maths is the prototype the
 //! owner approved on real frames (docs/research/aiedit/prototype-grade.py), per pixel, mirrored in
-//! `app/frontend/src/lib/gldevelop.ts`:
+//! `src/develop/gpu` (the Edit view's shaders):
 //!
 //! - in linear light, after exposure and white balance: the mask darkens outside the subjects
 //!   (`2^(−ev·m)`, `m` a smoothstep from the ellipse's feathered inside to its edge, the least of all
@@ -60,7 +60,7 @@ pub(crate) fn wrap_deg(a: f32) -> f32 {
 /// Keep-outs live in `keepouts`, in the **upright photo** (before the edit's quarter turns,
 /// straighten and crop: centre as fractions of its width and height, radii as shares of its long
 /// edge, `angle` clockwise), so a later turn or crop never moves them off the faces; every render
-/// maps them into its output (`keepout::resolve`, mirrored in gldevelop.ts). `faces` are keep-outs in
+/// maps them into its output (`keepout::resolve`, mirrored in the GPU preview's uniforms, lib/gpu/geometry.ts). `faces` are keep-outs in
 /// the cropped output's coordinates, as edits before stream AUTOFACE stored them (and as an agent may
 /// still send them: `suggest` moves them into `keepouts` for the geometry they were made in); they
 /// render where they are, and become `keepouts` when the edit is read (`keepout::migrate`).
@@ -231,7 +231,7 @@ fn outside(ells: &[Ellipse], x: f32, y: f32, w: f32, h: f32) -> f32 {
 }
 
 /// How much a display-space colour (0…1) reads as skin: the orange hue band with some saturation, as
-/// Skin luminance uses it (mirrored in gldevelop.ts, `skinW`). With the colour's HSV saturation.
+/// Skin luminance uses it (mirrored in develop::gpu's shaders, `skinW`). With the colour's HSV saturation.
 pub fn skin_weight(c: [f32; 3]) -> (f32, f32) {
     let mx = c[0].max(c[1]).max(c[2]);
     let mn = c[0].min(c[1]).min(c[2]);
@@ -285,7 +285,15 @@ impl Grade {
 
     /// Linear light, at output pixel centre (`x`, `y`): mask, blacks, roll-off.
     #[inline]
-    pub fn linear(&self, mut c: [f32; 3], x: f32, y: f32) -> [f32; 3] {
+    pub fn linear(&self, c: [f32; 3], x: f32, y: f32) -> [f32; 3] {
+        self.linear_in(c, x, y, 1.0)
+    }
+
+    /// [`Grade::linear`] for a rendition whose white is `room` times SDR white (the HDR rendition,
+    /// ADR 0029: `rawdev::fit::HDR_STOPS`): the roll-off eases lights into that range instead of under
+    /// SDR white (its knee and its reach scale with it); 1 is the SDR rendition.
+    #[inline]
+    pub fn linear_in(&self, mut c: [f32; 3], x: f32, y: f32, room: f32) -> [f32; 3] {
         if let Some(m) = &self.mask {
             let k = (-m.darkening(x, y, self.w, self.h)).exp2();
             c = c.map(|v| v * k);
@@ -296,7 +304,7 @@ impl Grade {
             c = c.map(|v| v * k);
         }
         if self.rolloff != 0.0 {
-            let (knee, k) = (self.knee, self.rolloff * 3.0 / (1.0 - self.knee));
+            let (knee, k) = (self.knee * room, self.rolloff * 3.0 / ((1.0 - self.knee) * room));
             c = c.map(|v| if v > knee { knee + (v - knee) / (1.0 + k * (v - knee)) } else { v });
         }
         c
@@ -313,7 +321,7 @@ impl Grade {
 }
 
 /// The prototype's HSV step with the hue held: a channel is `v − v·s·k` with `k` fixed by the hue,
-/// so the new one is `v' − (v'·s')/(v·s)·(v − c)`. Mirrored in gldevelop.ts (`hsvAdjust`).
+/// so the new one is `v' − (v'·s')/(v·s)·(v − c)`. Mirrored in develop::gpu's shaders (`hsvAdjust`).
 pub fn hsv_adjust(c: [f32; 3], psat: f32, plum: f32, slum: f32) -> [f32; 3] {
     let mx = c[0].max(c[1]).max(c[2]);
     let mn = c[0].min(c[1]).min(c[2]);

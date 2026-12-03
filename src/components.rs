@@ -664,14 +664,12 @@ fn kind_of(e: &anyhow::Error) -> &'static str {
         }
     }
     let s = format!("{e:#}").to_ascii_lowercase();
-    if s.contains("checksum") || s.contains("cut short") {
-        "damaged"
-    } else if ["dns", "lookup", "connection", "network", "timed out", "unreachable"].iter().any(|w| s.contains(w)) {
-        "offline"
-    } else {
-        "other"
-    }
+    MESSAGE_CLASSES.iter().find(|(_, words)| words.iter().any(|w| s.contains(w))).map_or("other", |(class, _)| class)
 }
+
+/// A failure's class by the words of its message, when no error kind said: first row that matches.
+const MESSAGE_CLASSES: &[(&str, &[&str])] =
+    &[("damaged", &["checksum", "cut short"]), ("offline", &["dns", "lookup", "connection", "network", "timed out", "unreachable"])];
 
 fn io_kind(io: &std::io::Error) -> Option<&'static str> {
     use std::io::ErrorKind as K;
@@ -737,37 +735,35 @@ fn satisfies(v: &str, spec: &str) -> bool {
     spec.split(',').map(str::trim).filter(|s| !s.is_empty()).all(|s| {
         let after = |op: &str| s.strip_prefix(op).map(str::trim);
         if let Some(x) = after("===") {
-            vs == x
-        } else if let Some(x) = after("~=") {
+            return vs == x;
+        }
+        if let Some(x) = after("~=") {
             let x = vparse(x);
             let mut hi = x[..x.len().saturating_sub(1).max(1)].to_vec();
             if let Some(l) = hi.last_mut() {
                 *l += 1;
             }
-            vcmp(&v, &x) != Less && vcmp(&v, &hi) == Less
-        } else if let Some(x) = after("==") {
-            match x.strip_suffix(".*") {
-                Some(p) => prefix(p), // ==12.8.* : any 12.8.x
-                None => vcmp(&v, &vparse(x)) == Equal,
-            }
-        } else if let Some(x) = after("!=") {
-            match x.strip_suffix(".*") {
-                Some(p) => !prefix(p),
-                None => vcmp(&v, &vparse(x)) != Equal,
-            }
-        } else if let Some(x) = after(">=") {
-            vcmp(&v, &vparse(x)) != Less
-        } else if let Some(x) = after("<=") {
-            vcmp(&v, &vparse(x)) != Greater
-        } else if let Some(x) = after("<") {
-            vcmp(&v, &vparse(x)) == Less
-        } else if let Some(x) = after(">") {
-            vcmp(&v, &vparse(x)) == Greater
-        } else {
-            true
+            return vcmp(&v, &x) != Less && vcmp(&v, &hi) == Less;
         }
+        // == and != (with `.*`: any release under that prefix, ==12.8.* any 12.8.x).
+        for (op, negate) in [("==", false), ("!=", true)] {
+            if let Some(x) = after(op) {
+                let hit = x.strip_suffix(".*").map_or_else(|| vcmp(&v, &vparse(x)) == Equal, prefix);
+                return hit != negate;
+            }
+        }
+        ORDERED.iter().find_map(|(op, ok)| after(op).map(|x| ok.contains(&vcmp(&v, &vparse(x))))).unwrap_or(true)
     })
 }
+
+/// The ordered comparisons and the orderings that satisfy each (two-character operators first, so
+/// `<=` isn't read as `<`).
+const ORDERED: &[(&str, &[std::cmp::Ordering])] = &[
+    (">=", &[std::cmp::Ordering::Greater, std::cmp::Ordering::Equal]),
+    ("<=", &[std::cmp::Ordering::Less, std::cmp::Ordering::Equal]),
+    ("<", &[std::cmp::Ordering::Less]),
+    (">", &[std::cmp::Ordering::Greater]),
+];
 
 // ---------- requirements and environment markers (PEP 508) ----------
 
@@ -2663,6 +2659,14 @@ mod tests {
         assert!(!satisfies("8.9", "~=9.0"));
         assert!(satisfies("12.9.1.4", ">=12.0,<13"));
         assert!(satisfies("1.32.0", ""));
+        // Every operator, and the ones a shorter operator is a prefix of.
+        assert!(satisfies("12.8.3", "==12.8.*") && !satisfies("12.9", "==12.8.*"));
+        assert!(satisfies("2.0.0", "==2.0") && !satisfies("2.0.1", "==2.0"));
+        assert!(satisfies("2.1", "!=2.0") && !satisfies("2.0", "!=2.0") && !satisfies("12.8.1", "!=12.8.*"));
+        assert!(satisfies("1.0", "===1.0") && !satisfies("1.0.0", "===1.0"));
+        assert!(satisfies("13", "<=13") && !satisfies("13.0.1", "<=13"));
+        assert!(satisfies("13.0.1", ">13") && !satisfies("13", ">13"));
+        assert!(!satisfies("13", "<13") && satisfies("13", ">=13"));
     }
 }
 

@@ -14,6 +14,7 @@ fn main() {
             [g * (1.0 + 0.002 * r * r), g, g * (1.0 - 0.002 * r * r)]
         })),
         vig: Some(Curve::sample(256, 1.6, |r| [1.0 / (1.0 - 0.35 * r * r)])),
+        framed: false,
     };
     let t = Instant::now();
     let c = Correction::new(&lens, w as f64 / h as f64, 1);
@@ -21,7 +22,7 @@ fn main() {
     let e = siftshot::develop::Edit { angle: 2.0, ..Default::default() };
     for _ in 0..2 {
         let t = Instant::now();
-        let out = siftshot::lens::correct(&img, &c);
+        let out = siftshot::lens::correct(&img, &c, siftshot::preview::Layer::Light);
         let lens_ms = t.elapsed().as_secs_f64() * 1e3;
         let t = Instant::now();
         let g = siftshot::develop::geometry(&out, &e);
@@ -35,7 +36,7 @@ fn main() {
     let small = image::imageops::thumbnail(&img, 1600, 1067);
     let t = Instant::now();
     for _ in 0..10 {
-        std::hint::black_box(siftshot::lens::correct(&small, &c));
+        std::hint::black_box(siftshot::lens::correct(&small, &c, siftshot::preview::Layer::Light));
     }
     println!("1600×1067 (Rust preview fallback): {:.1} ms", t.elapsed().as_secs_f64() * 1e2);
 }

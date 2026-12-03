@@ -6,7 +6,7 @@
   // other files (a timeline, a .cube) are listed with Show in folder, and "Made from this" lists
   // everything tools made from the photo or clip in view.
   import { app } from "../lib/state.svelte";
-  import { commands, events, type ToolInfo, type ToolProgress, type ToolParam, type ToolMade, type ToolOutputInfo } from "../lib/bindings";
+  import { commands, events, MEDIA_FORMATS, type ToolInfo, type ToolProgress, type ToolParam, type ToolMade, type ToolOutputInfo } from "../lib/bindings";
   import { fmtBytes, plural, store } from "../lib/format";
   import type { Shot } from "../lib/types";
   import { onMount } from "svelte";
@@ -83,8 +83,10 @@
     try { const m = await commands.toolMadeFrom(s.view); if (seq === madeSeq) madeFrom = m; } catch { if (seq === madeSeq) madeFrom = []; }
   }
 
-  const PHOTO = ["jpg", "jpeg", "png", "tif", "tiff", "heic", "heif", "hif", "dng", "arw", "cr3", "nef", "raf"];
-  const CLIP = ["mp4", "mov", "m4v", "mkv", "mts", "mxf"];
+  // From Rust's one format table: what the library files as a photo or a clip.
+  const extsOf = (kinds: string[]): string[] => MEDIA_FORMATS.filter((f) => kinds.includes(f.kind)).flatMap((f) => [...f.exts]);
+  const PHOTO = extsOf(["raw", "jpeg", "rendered"]);
+  const CLIP = extsOf(["video"]);
   const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
   /** What an output is, from its extension: photos and clips join the library, other files don't. */
   const outKind = (p: string) => (PHOTO.includes(ext(p)) ? "photo" : CLIP.includes(ext(p)) ? "clip" : "file");

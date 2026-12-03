@@ -1,8 +1,10 @@
-// Dust spots in the WebGL preview: the same maths as src/dust/remove.rs (`place`, `correct`), which
-// renders exports. Spots are stored in sensor coordinates; the preview's image is upright.
-// Keep the two identical: scripts/gldust-check.mjs pins placement to Rust's values and
-// scripts/glparity renders an edit through both and compares (see docs/research/dust/README.md).
-import type { Spot_Serialize as Spot } from "./bindings";
+// Dust spots in the GPU preview: where they go on the upright source (the shader's maths is
+// src/develop/gpu/shaders/spots.wgsl, as src/dust/remove.rs `place`, `correct` renders exports).
+// Spots are stored in sensor coordinates; the preview's image is upright. scripts/gldust-check.mjs pins
+// placement to Rust's values and scripts/glparity.mjs renders edits through both renderers and compares
+// (see docs/research/dust/README.md).
+import type { Spot_Serialize as Spot } from "../bindings";
+import { fillScale } from "./geometry";
 
 export const MAX_SPOTS = 256;
 
@@ -87,59 +89,6 @@ export function spotTexels(spots: readonly Spot[], w: number, h: number, orienta
   return { data: new Float32Array(out.map(f32)), count: out.length / 16 };
 }
 
-/** GLSL: `vec3 spots(vec3 srgbColour, vec2 sourcePx)` and `vec3 vizView(vec2 sourcePx)`; needs lin(),
- *  lin3(), srgb3(), LUM, `src`, `size`. */
-export const SPOTS_FS = `
-uniform highp sampler2D spotTex;
-uniform int nSpots;
-float prof(float rho, float hard) { return exp(-0.6931472 * pow(rho, 2.0 * hard)); }
-vec3 spots(vec3 c, vec2 s) {
-  if (nSpots == 0) return c;
-  vec3 l = lin3(c);
-  float f = 1.0;
-  for (int i = 0; i < nSpots; i++) {
-    vec4 a = texelFetch(spotTex, ivec2(0, i), 0), b = texelFetch(spotTex, ivec2(1, i), 0);
-    float rho = distance(s, a.xy) / a.z;
-    if (rho < b.y) f *= exp(a.w * prof(rho, b.x));
-  }
-  vec3 o = l * f;
-  for (int i = 0; i < nSpots; i++) {
-    vec4 a = texelFetch(spotTex, ivec2(0, i), 0), b = texelFetch(spotTex, ivec2(1, i), 0);
-    if (b.z <= 0.0) continue;
-    vec2 d = s - a.xy;
-    float rho = length(d) / a.z;
-    if (rho >= 1.5 * b.z) continue;
-    vec4 g = texelFetch(spotTex, ivec2(2, i), 0), k = texelFetch(spotTex, ivec2(3, i), 0);
-    float m = 1.0 - smoothstep(b.z, 1.5 * b.z, rho);
-    vec3 from = lin3(texture(src, (s + g.xy) / size).rgb);
-    float slope = dot(g.zw, d) / a.z;
-    o = mix(o, from * exp(k.rgb + slope), m);
-  }
-  return srgb3(o);
-}
-// "Visualize spots": the dust-corrected source as a high-contrast ratio to its surroundings (a dip
-// of 3 % shows clearly), with rings round the day's specks (yellow: confirmed in this photo, cyan:
-// predicted from the day's map).
-uniform int viz;
-uniform int nMarks;
-uniform vec4 marks[64];
-vec3 vizView(vec2 s) {
-  float l = dot(lin3(spots(texture(src, s / size).rgb, s)), LUM);
-  float rad = max(size.x, size.y) * 0.006, m = 0.0;
-  for (int i = 0; i < 16; i++) {
-    float t = float(i) * 0.3926991, rr = rad * (1.0 + float(i % 2));
-    m += dot(lin3(texture(src, (s + rr * vec2(cos(t), sin(t))) / size).rgb), LUM);
-  }
-  float v = clamp(0.5 + 8.0 * log(max(l, 1e-4) / max(m / 16.0, 1e-4)), 0.0, 1.0);
-  vec3 g = vec3(v);
-  float px = max(1.0, max(size.x, size.y) / 1600.0);
-  for (int i = 0; i < nMarks; i++) {
-    vec4 k = marks[i];
-    if (abs(distance(s, k.xy) - (2.0 * k.z + 4.0 * px)) < px) g = k.w > 0.5 ? vec3(1.0, 0.85, 0.1) : vec3(0.2, 0.85, 1.0);
-  }
-  return g;
-}`;
-
 /** A speck to ring in the "Visualize spots" view (upright fractions, radius of the long edge). */
 export type Mark = { x: number; y: number; r: number; seen: boolean };
 
@@ -153,11 +102,6 @@ export function markVecs(marks: readonly Mark[], w: number, h: number) {
 
 // ---------- placing spots by hand (J5-11): the view's pixels ⇄ the sensor ----------
 
-/** Scale that makes a W×H image rotated by `deg` still fill a W×H frame (develop::fill_scale). */
-export function fillScale(w: number, h: number, deg: number) {
-  const t = (Math.abs(deg) * Math.PI) / 180, c = Math.cos(t), s = Math.sin(t);
-  return Math.max((w * c + h * s) / w, (w * s + h * c) / h);
-}
 
 /** What the develop view draws, for placing spots: the upright source (any w × h of its shape),
  *  its EXIF orientation, the straighten angle, the crop shown (null: the whole frame, as while
@@ -170,7 +114,7 @@ export type SpotView = {
   lens: { lut: readonly (readonly number[])[]; center: readonly number[] } | null;
 };
 
-/** The lens's magnification (green) at a corrected point `off` px from the centre (glens.ts `lensSample`). */
+/** The lens's magnification (green) at a corrected point `off` px from the centre (lens.wgsl `lensAt`). */
 function lensM(v: SpotView, off: number) {
   const L = v.lens!, cx = L.center[0] * v.w, cy = L.center[1] * v.h;
   const far = Math.hypot(Math.max(cx, v.w - cx), Math.max(cy, v.h - cy));

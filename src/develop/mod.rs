@@ -3,6 +3,7 @@
 //! highlights/shadows, white balance and colour, then export as JPEG with the
 //! camera metadata carried over. The same code renders the live preview and the export.
 
+use crate::preview::{Buf, Px};
 use anyhow::{Context, Result};
 use image::RgbImage;
 use rayon::prelude::*;
@@ -12,6 +13,8 @@ use std::path::{Path, PathBuf};
 
 pub mod autoface;
 pub mod export;
+pub mod frame;
+pub mod gpu;
 pub mod grade;
 pub mod halation;
 pub mod history;
@@ -77,6 +80,7 @@ pub const SLIDERS: &[Slider] = &[
     slider("shadows", "Shadows", "Light", 100.0, 1.0, 0, ""),
     slider("blacks", "Blacks", "Light", 100.0, 1.0, 0, ""),
     range("rolloff", "Highlight roll-off", "Light", 0.0, 100.0, 1.0, ""),
+    slider("hdr", "HDR", "Light", 100.0, 1.0, 0, ""),
     range("pop", "Pop", "Presence", 0.0, 100.0, 1.0, ""),
     range("sheen", "Sheen", "Presence", 0.0, 100.0, 1.0, ""),
     range("mist", "Mist", "Presence", 0.0, 100.0, 1.0, ""),
@@ -384,6 +388,12 @@ pub struct Edit {
     #[serde(skip_serializing_if = "is_zero")]
     #[specta(optional)]
     pub halation: f32,
+    /// How much of the light above white an HDR rendition shows (ADR 0029), −100…100: 0 the default
+    /// ([`hdr_stops`]), −100 none (SDR only), 100 twice the stops, up to [`HDR_MAX_STOPS`]. Never changes
+    /// the SDR picture, so it needs no process version.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[specta(optional)]
+    pub hdr: f32,
     /// The base rendering the tools start from (stream UICLUB, ADR 0028): a raw developed from its
     /// sensor data and matched to the camera (the default), or the camera's own JPEG.
     #[serde(skip_serializing_if = "Profile::is_matched")]
@@ -454,6 +464,7 @@ impl Default for Edit {
             sheen: 0.0,
             mist: 0.0,
             halation: 0.0,
+            hdr: 0.0,
             profile: Profile::Matched,
         }
     }
@@ -496,6 +507,7 @@ impl Edit {
             "sheen" => self.sheen,
             "mist" => self.mist,
             "halation" => self.halation,
+            "hdr" => self.hdr,
             _ => return None,
         })
     }
@@ -520,6 +532,7 @@ impl Edit {
             "sheen" => &mut self.sheen,
             "mist" => &mut self.mist,
             "halation" => &mut self.halation,
+            "hdr" => &mut self.hdr,
             _ => return None,
         })
     }
@@ -658,8 +671,8 @@ pub(crate) fn fill_scale(w: f32, h: f32, deg: f32) -> f32 {
     ((w * c + h * s) / w).max((w * s + h * c) / h)
 }
 
-/// Straighten + crop, by inverse mapping each output pixel (bilinear).
-pub fn geometry(src: &RgbImage, e: &Edit) -> RgbImage {
+/// Straighten + crop, by inverse mapping each output pixel (bilinear). Any layout ([`Px`]).
+pub fn geometry<P: Px>(src: &Buf<P>, e: &Edit) -> Buf<P> {
     let (w, h) = (src.width() as f32, src.height() as f32);
     let e = &e.sanitize();
     if e.angle == 0.0 && e.crop.is_none() {
@@ -669,8 +682,9 @@ pub fn geometry(src: &RgbImage, e: &Edit) -> RgbImage {
     let [cx, cy, cw, ch] = e.crop.unwrap_or([0.0, 0.0, 1.0, 1.0]);
     let (ow, oh) = ((w * cw).round().max(1.0) as u32, (h * ch).round().max(1.0) as u32);
     let (sin, cos) = (-e.angle).to_radians().sin_cos();
-    let mut out = RgbImage::new(ow, oh);
-    let row_len = ow as usize * 3;
+    let n = P::CHANNEL_COUNT as usize;
+    let mut out = Buf::<P>::new(ow, oh);
+    let row_len = ow as usize * n;
     out.par_chunks_mut(row_len).enumerate().for_each(|(y, row)| {
         for x in 0..ow as usize {
             // Output pixel → frame coords (0..w, 0..h) → centred → un-zoom → un-rotate → source.
@@ -679,30 +693,28 @@ pub fn geometry(src: &RgbImage, e: &Edit) -> RgbImage {
             let (fx, fy) = (fx / k, fy / k);
             let sx = fx * cos - fy * sin + w / 2.0 - 0.5;
             let sy = fx * sin + fy * cos + h / 2.0 - 0.5;
-            let px = bilinear(src, sx, sy);
-            row[x * 3..x * 3 + 3].copy_from_slice(&px);
+            bilinear(src, sx, sy, &mut row[x * n..x * n + n]);
         }
     });
     out
 }
 
-fn bilinear(img: &RgbImage, x: f32, y: f32) -> [u8; 3] {
+fn bilinear<P: Px>(img: &Buf<P>, x: f32, y: f32, o: &mut [u8]) {
+    let n = P::CHANNEL_COUNT as usize;
     let (w, h) = (img.width() as i32, img.height() as i32);
     let raw = img.as_raw();
     let (x0, y0) = (x.floor() as i32, y.floor() as i32);
     let (fx, fy) = (x - x0 as f32, y - y0 as f32);
     let (xa, xb) = (x0.clamp(0, w - 1) as usize, (x0 + 1).clamp(0, w - 1) as usize);
     let (ya, yb) = (y0.clamp(0, h - 1) as usize, (y0 + 1).clamp(0, h - 1) as usize);
-    let stride = w as usize * 3;
+    let stride = w as usize * n;
     let (ra, rb) = (&raw[ya * stride..], &raw[yb * stride..]);
-    let mut o = [0u8; 3];
-    for i in 0..3 {
-        let (a, b, c, d) = (ra[xa * 3 + i] as f32, ra[xb * 3 + i] as f32, rb[xa * 3 + i] as f32, rb[xb * 3 + i] as f32);
+    for (i, o) in o.iter_mut().enumerate() {
+        let (a, b, c, d) = (ra[xa * n + i] as f32, ra[xb * n + i] as f32, rb[xa * n + i] as f32, rb[xb * n + i] as f32);
         let top = a + (b - a) * fx;
         let bot = c + (d - c) * fx;
-        o[i] = (top + (bot - top) * fy).round().clamp(0.0, 255.0) as u8;
+        *o = (top + (bot - top) * fy).round().clamp(0.0, 255.0) as u8;
     }
-    o
 }
 
 /// Tone and colour, per pixel, with the edit's process version. Works in linear light for
@@ -763,6 +775,45 @@ fn tpdf(x: u32, y: u32, c: u32) -> f32 {
 /// step, where the frame's gradients are made; Mist and Halation after it keep those codes wherever
 /// they leave a pixel as it was (the blacks, the mid-tones away from the lights).
 pub fn tone_quantised(img: &mut RgbImage, e: &Edit, p: &Process, q: Quantise) {
+    tone_hdr(img, e, p, q, None);
+}
+
+/// The offset HDR gain maps add to both renditions' linear light (`(HDR + o) / (SDR + o)`): the
+/// Ultra HDR / ISO 21496-1 default, so black pixels need no gain.
+pub const HDR_OFFSET: f32 = 1.0 / 64.0;
+
+/// The HDR rendition's white over SDR white: where its highlights end (`rawdev::fit::HDR_STOPS`).
+pub const HDR_ROOM: f32 = 5.656_854;
+/// The most an HDR rendition rises above SDR white at any HDR amount, in stops (Edit's HDR at +100 on
+/// the brightest lights; the screens that show more are rare, and past this lights glare).
+pub const HDR_MAX_STOPS: f32 = 4.0;
+
+/// The HDR gain a pixel gets with the edit's HDR amount: the rendition's own `gain` (≥ 1) in stops,
+/// times 1 + `hdr`/100, at most [`HDR_MAX_STOPS`]. 1 at −100.
+pub fn hdr_gain(e: &Edit, gain: f32) -> f32 {
+    let w = 1.0 + e.hdr.clamp(-100.0, 100.0) / 100.0;
+    (gain.max(1.0).log2() * w).clamp(0.0, HDR_MAX_STOPS).exp2()
+} // 2^2.5
+
+/// [`tone_quantised`], and with the source's HDR gain plane (`plane`, the image's size: `rawdev`'s
+/// codes, mapped through the same geometry) the HDR rendition's gain over the SDR one per output
+/// pixel (ADR 0029): `(Y_hdr + o) / (Y_sdr + o)` in linear light ([`HDR_OFFSET`]), where the HDR
+/// rendition is the same edit (exposure, white balance, the grade's linear steps, highlights and
+/// shadows, contrast) on the source brightened by its plane and not clipped at white, and the SDR one
+/// the same up to contrast, clipped. What comes after (Pop and Sheen, purple and skin, saturation,
+/// Mist, Halation) is drawn into the SDR picture and carried into HDR by the gain. The SDR codes are
+/// exactly [`tone_quantised`]'s. Mirrored in `gldevelop.ts` (mode 2).
+pub fn tone_hdr(img: &mut RgbImage, e: &Edit, p: &Process, q: Quantise, plane: Option<&image::GrayImage>) -> Option<Vec<f32>> {
+    let mut gains = tone_hdr_full(img, e, p, q, plane)?;
+    if e.hdr != 0.0 {
+        gains.par_iter_mut().for_each(|g| *g = hdr_gain(e, *g));
+    }
+    Some(gains)
+}
+
+/// [`tone_hdr`] at the default HDR amount.
+fn tone_hdr_full(img: &mut RgbImage, e: &Edit, p: &Process, q: Quantise, plane: Option<&image::GrayImage>) -> Option<Vec<f32>> {
+    let plane = plane.filter(|g| g.dimensions() == img.dimensions());
     let graded = p.grade && e.uses_grade();
     let presence = p.pop_radius > 0.0 && e.uses_presence();
     let misted = p.mist_glow > 0.0 && e.mist > 0.0;
@@ -779,13 +830,14 @@ pub fn tone_quantised(img: &mut RgbImage, e: &Edit, p: &Process, q: Quantise) {
         && !presence
     {
         // Mist or Halation alone: the developed picture is the photo as it is.
+        let gains = plane.map(|g| plain_gains(img, g));
         if misted {
             mist::apply(img, e.mist, p);
         }
         if halated {
             halation::apply(img, e.halation, p);
         }
-        return;
+        return gains;
     }
     let gp = graded.then(|| grade::Grade::new(e, p, img.width(), img.height()));
     // A 3×256 → output LUT isn't enough (channels interact), so do it per pixel; it's cheap.
@@ -816,17 +868,21 @@ pub fn tone_quantised(img: &mut RgbImage, e: &Edit, p: &Process, q: Quantise) {
         }
     };
     let dec = |v: f32| lookup(&dec_t, v.clamp(0.0, 1.0));
-    // Everything up to contrast, display space (the luminance Pop and Sheen work against).
-    let base = |p: [u8; 3], x: f32, y: f32| -> [f32; 3] {
-        let mut r = lin[p[0] as usize] * gain * wr;
-        let mut g = lin[p[1] as usize] * gain * wg;
-        let mut b = lin[p[2] as usize] * gain * wb;
+    // Everything up to contrast, display space (the luminance Pop and Sheen work against); `hdr` the
+    // HDR rendition with the source's gain there (None: the SDR rendition, as it always was).
+    let base_g = |p: [u8; 3], x: f32, y: f32, hdr: Option<f32>| -> [f32; 3] {
+        let boost = hdr.unwrap_or(1.0);
+        let mut r = lin[p[0] as usize] * gain * wr * boost;
+        let mut g = lin[p[1] as usize] * gain * wg * boost;
+        let mut b = lin[p[2] as usize] * gain * wb * boost;
         // Process 2's grading in linear light: the subject mask, blacks, highlight roll-off.
         if let Some(gr) = &gp {
-            [r, g, b] = gr.linear([r, g, b], x, y);
+            [r, g, b] = gr.linear_in([r, g, b], x, y, if hdr.is_some() { HDR_ROOM } else { 1.0 });
         }
-        // Highlights / shadows on luminance (in display space), applied as a ratio to keep hue.
+        // Highlights / shadows on luminance (in display space), applied as a ratio to keep hue. Above
+        // white (HDR) the ratio at white: the light over it moves with white.
         let l = (0.2126 * r + 0.7152 * g + 0.0722 * b).max(1e-6);
+        let l = if hdr.is_some() { l.min(1.0) } else { l };
         let ld = enc(l);
         let ws = (1.0 - ld / 0.5).clamp(0.0, 1.0).powi(2);
         let wh = ((ld - 0.5) / 0.5).clamp(0.0, 1.0).powi(2);
@@ -844,6 +900,23 @@ pub fn tone_quantised(img: &mut RgbImage, e: &Edit, p: &Process, q: Quantise) {
         }
         c
     };
+    let base = |p: [u8; 3], x: f32, y: f32| base_g(p, x, y, None);
+    let rolls = graded && e.rolloff != 0.0;
+    // The HDR gain at one pixel: the rendition on the brightened source (plane code `code`) against
+    // the SDR one (`sdr`, clipped at white), luminance in linear light.
+    let hdr_gain = |p: [u8; 3], x: f32, y: f32, code: u8, sdr: [f32; 3]| -> f32 {
+        // Below the camera's knee and inside white the renditions differ only by the roll-off.
+        let over = sdr.iter().any(|&v| v > 1.0);
+        if code == 0 && !over && !rolls {
+            return 1.0;
+        }
+        // sRGB decoding past white: a display value above 1 is light above SDR white.
+        let lum = |c: [f32; 3]| 0.2126 * srgb_to_lin(c[0]) + 0.7152 * srgb_to_lin(c[1]) + 0.0722 * srgb_to_lin(c[2]);
+        let ys = lum(sdr.map(|v| v.clamp(0.0, 1.0)));
+        let h = base_g(p, x, y, Some(crate::rawdev::gain_of(code)));
+        ((lum(h.map(|v| v.max(0.0))) + HDR_OFFSET) / (ys + HDR_OFFSET)).max(1.0)
+    };
+    let mut gains = plane.map(|_| vec![1f32; (img.width() * img.height()) as usize]);
     // Process 3: Pop and Sheen need the frame's blurred luminance first (`presence`).
     let row_len = img.width() as usize * 3;
     let pres = if presence {
@@ -854,10 +927,18 @@ pub fn tone_quantised(img: &mut RgbImage, e: &Edit, p: &Process, q: Quantise) {
     } else {
         None
     };
-    img.par_chunks_mut(row_len.max(3)).enumerate().for_each(|(row, chunk)| {
+    let width = img.width() as usize;
+    let mut gain_rows: Vec<Option<&mut [f32]>> = match gains.as_mut() {
+        Some(g) => g.chunks_mut(width.max(1)).map(Some).collect(),
+        None => (0..img.height()).map(|_| None).collect(),
+    };
+    img.par_chunks_mut(row_len.max(3)).zip(gain_rows.par_iter_mut()).enumerate().for_each(|(row, (chunk, grow))| {
         for (x, p) in chunk.as_chunks_mut::<3>().0.iter_mut().enumerate() {
             let (fx, fy) = (x as f32 + 0.5, row as f32 + 0.5);
             let mut c = base(*p, fx, fy);
+            if let (Some(pl), Some(grow)) = (plane, grow.as_deref_mut()) {
+                grow[x] = hdr_gain(*p, fx, fy, pl.as_raw()[row * width + x], c);
+            }
             // Process 3: local contrast on luminance through the subject mask, hue kept.
             if let Some(pr) = &pres {
                 c = pr.apply(c, fx, fy);
@@ -885,12 +966,29 @@ pub fn tone_quantised(img: &mut RgbImage, e: &Edit, p: &Process, q: Quantise) {
     if halated {
         halation::apply(img, e.halation, p);
     }
+    gains
 }
 
-fn srgb_to_lin(v: f32) -> f32 {
+/// The HDR gains of an unedited picture: each pixel's plane gain on its luminance in linear light.
+fn plain_gains(img: &RgbImage, plane: &image::GrayImage) -> Vec<f32> {
+    img.pixels()
+        .zip(plane.as_raw())
+        .map(|(p, &code)| {
+            if code == 0 {
+                return 1.0;
+            }
+            let y = 0.2126 * srgb_to_lin(p[0] as f32 / 255.0)
+                + 0.7152 * srgb_to_lin(p[1] as f32 / 255.0)
+                + 0.0722 * srgb_to_lin(p[2] as f32 / 255.0);
+            ((y * crate::rawdev::gain_of(code) + HDR_OFFSET) / (y + HDR_OFFSET)).max(1.0)
+        })
+        .collect()
+}
+
+pub(crate) fn srgb_to_lin(v: f32) -> f32 {
     if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
 }
-fn lin_to_srgb(v: f32) -> f32 {
+pub(crate) fn lin_to_srgb(v: f32) -> f32 {
     let v = v.max(0.0);
     if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }
 }
@@ -954,6 +1052,8 @@ pub struct Decoded {
     pub image: RgbImage,
     pub orientation: u16,
     pub developed: bool,
+    /// The raw develop's HDR gain plane (ADR 0029), the image's size; None for other pictures.
+    pub gain: Option<image::GrayImage>,
 }
 
 /// Render an edit on a photo at most `max` px on the long edge.
@@ -976,51 +1076,59 @@ pub fn decode_for_render(path: &Path, max: u32) -> Option<Decoded> {
 /// [`decode_for_render`] from a chosen [`Base`]: a raw's sensor data developed (falling back to the
 /// camera's picture when it can't be), or the camera's picture.
 pub fn decode_base(path: &Path, max: u32, base: Base) -> Option<Decoded> {
+    // An HDR HEIF (Sony's HLG stills) brings its own gain plane, as a raw develop does (`heif`).
+    if crate::preview::is_heif(path)
+        && let Some(h) = crate::heif::decode(path, max)
+    {
+        return Some(Decoded { image: h.image, orientation: 1, developed: false, gain: h.gain });
+    }
     if base == Base::Best
-        && let Some(image) = crate::rawdev::develop(path, max)
+        && let Some((image, gain)) = crate::rawdev::develop_planes(path, max)
     {
         let orientation = crate::media::read_meta(path).map(|m| m.orientation).unwrap_or(1);
-        return Some(Decoded { image, orientation, developed: true });
+        return Some(Decoded { image, orientation, developed: true, gain: Some(gain) });
     }
     let (image, orientation) = crate::preview::decode_unoriented(&pixels_for(path, Base::Camera), max, max)?;
-    Some(Decoded { image, orientation, developed: false })
+    Some(Decoded { image, orientation, developed: false, gain: None })
 }
 
 /// [`render`] from already decoded pixels: the one render path, so the Edit preview and exports
 /// can't drift apart.
 pub fn render_decoded(path: &Path, d: Decoded, e: &Edit) -> RgbImage {
-    render_decoded_to(path, d, e, None)
+    render_decoded_to(path, d, e, None, false).0
+}
+
+/// An SDR render and, when its source had one, the HDR rendition's gain over it per pixel (ADR 0029:
+/// [`tone_hdr`]), the picture's size.
+pub struct Hdr {
+    pub image: RgbImage,
+    pub gain: Option<Vec<f32>>,
 }
 
 /// [`render_decoded`], brought to an output `(size, quantise)` before it is developed: the develop's
 /// float → 8-bit step is then the last one, so its dither ([`Quantise::Dither`]) reaches the file
 /// (resizing after it would average the dither away and round again). Mist, Halation, Pop and Sheen
 /// are sized as shares of the output's long edge, so where the resize happens doesn't change them.
-fn render_decoded_to(path: &Path, d: Decoded, e: &Edit, to: Option<(&export::Size, Quantise)>) -> RgbImage {
+fn render_decoded_to(path: &Path, d: Decoded, e: &Edit, to: Option<(&export::Size, Quantise)>, hdr: bool) -> (RgbImage, Option<Vec<f32>>) {
     // Face keep-outs kept in the upright photo, and a people mask's matte, mapped into this render's
     // output (`keepout`, `matte`).
     let (sw, sh) = d.image.dimensions();
     let upright = if (5..=8).contains(&d.orientation) { sh as f32 / sw.max(1) as f32 } else { sw as f32 / sh.max(1) as f32 };
     let e = &matte::resolve(path, &keepout::resolve(e, upright), upright);
     let o = crate::preview::turn(d.orientation, e.quarter % 4);
-    let mut src = crate::preview::orient(d.image, o);
-    // Dust first, on the sensor's own pixels (spots are in sensor coordinates), then the lens, then
-    // straighten and crop act on the corrected frame.
-    spots(&mut src, e, o);
-    let src = crate::lens::apply(path, e.lens, src, d.developed);
-    // No straighten or crop: the corrected image is the output (no full-size copy).
+    let at = frame::Placement { path, orientation: o, edit: e, developed: d.developed };
+    // The HDR gain plane only for a sized render that asks for it (ADR 0029).
+    let layers = frame::Layers { picture: d.image, gain: d.gain.filter(|_| hdr && to.is_some()) }.place(&at);
     let g = e.sanitize();
-    let mut out = if g.angle == 0.0 && g.crop.is_none() { src } else { geometry(&src, e) };
     let Some((size, q)) = to else {
+        let mut out = layers.picture;
         tone(&mut out, e);
-        return out;
+        return (out, None);
     };
-    let (w, h) = size.fit(out.width(), out.height());
-    if (w, h) != out.dimensions() {
-        out = crate::preview::resize(&out, w, h, fast_image_resize::FilterType::Lanczos3);
-    }
-    tone_quantised(&mut out, &g, process(g.process), q);
-    out
+    let (w, h) = size.fit(layers.picture.width(), layers.picture.height());
+    let frame::Layers { picture: mut out, gain } = layers.resize(w, h);
+    let gains = tone_hdr(&mut out, &g, process(g.process), q, gain.as_ref());
+    (out, gains)
 }
 
 /// The largest image [`render`] is asked for (a full-size export).
@@ -1043,7 +1151,16 @@ pub fn render_sized_from(path: &Path, e: &Edit, size: &export::Size, base: Base)
 fn render_sized_as(path: &Path, e: &Edit, size: &export::Size, base: Base, q: Quantise) -> Option<RgbImage> {
     let g = e.sanitize();
     let d = decode_base(path, decode_size(&g, size), g.profile.base(base))?;
-    Some(render_decoded_to(path, d, &g, Some((size, q))))
+    Some(render_decoded_to(path, d, &g, Some((size, q)), false).0)
+}
+
+/// [`render_sized`] with the HDR rendition's gain (ADR 0029): None in [`Hdr::gain`] when the photo
+/// isn't developed from its raw (the camera's picture holds nothing above white).
+pub fn render_sized_hdr(path: &Path, e: &Edit, size: &export::Size) -> Option<Hdr> {
+    let g = e.sanitize();
+    let d = decode_base(path, decode_size(&g, size), g.profile.base(Base::Best))?;
+    let (image, gain) = render_decoded_to(path, d, &g, Some((size, Quantise::Dither)), true);
+    Some(Hdr { image, gain })
 }
 
 /// How large [`render_sized`] decodes the source for an edit at an export size: enough that the
@@ -1620,3 +1737,6 @@ mod tests {
         assert_eq!(approximate_note(EditSource::Siftshot, &["x".into()]), None);
     }
 }
+
+#[cfg(test)]
+mod hdr_tests;

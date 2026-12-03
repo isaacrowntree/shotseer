@@ -359,6 +359,24 @@ pub(crate) fn open_privacy_settings() -> Res<()> {
         .map(|_| ())
 }
 
+/// The main screen's HDR headroom (ADR 0029): EDR's potential maximum (what it reaches once HDR
+/// content asks; the current value is 1 until then), else the current one; None without a screen.
+/// AppKit wants the main thread: asked there, answered here.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn display_headroom(app: AppHandle) -> Option<f32> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let h = MainThreadMarker::new().and_then(objc2_app_kit::NSScreen::mainScreen).map(|s| {
+            let potential = s.maximumPotentialExtendedDynamicRangeColorComponentValue();
+            potential.max(s.maximumExtendedDynamicRangeColorComponentValue()) as f32
+        });
+        let _ = tx.send(h);
+    })
+    .ok()?;
+    rx.recv_timeout(Duration::from_secs(2)).ok().flatten().filter(|h| h.is_finite() && *h >= 1.0)
+}
+
 /// Wait for a card to come or go (DiskArbitration), at most `limit` (the poll).
 pub(crate) fn wait_for_cards(seen: &mut u64, limit: Duration) {
     siftshot::apple::volumes::wait(seen, limit);

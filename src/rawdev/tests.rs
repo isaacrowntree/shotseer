@@ -87,8 +87,64 @@ fn arw(dir: &std::path::Path, name: &str, orientation: u16) -> std::path::PathBu
     arw_at(dir, name, orientation, (CROP.0, CROP.1))
 }
 
-/// [`arw`] with the default crop's origin at `origin` (an odd one shifts the CFA's phase in the crop).
+/// [`sensor`] with the default crop's origin at `origin` (an odd one shifts the CFA's phase in the crop).
 fn arw_at(dir: &std::path::Path, name: &str, orientation: u16, origin: (usize, usize)) -> std::path::PathBuf {
+    arw_coded(dir, name, orientation, origin, false)
+}
+
+/// Sony's compressed ARW2 tone curve thresholds (0x7010) as written by its bodies.
+const ARW2_CURVE: [u32; 4] = [8000, 10400, 12900, 14100];
+
+/// The 14-bit value of each 11-bit ARW2 code under [`ARW2_CURVE`] (slope 1, 2, 4, 8, 16 between
+/// the thresholds, as Sony's curve and craft-raw read it).
+fn arw2_values() -> Vec<u16> {
+    let bp: Vec<usize> = std::iter::once(0).chain(ARW2_CURVE.iter().map(|&v| (v >> 2) as usize)).chain([4095]).collect();
+    let mut lut = vec![0u32; 4096];
+    let mut seg = 0;
+    for i in 1..4096 {
+        while seg < 4 && i > bp[seg + 1] {
+            seg += 1;
+        }
+        lut[i] = lut[i - 1] + (1 << seg);
+    }
+    (0..2048).map(|c| lut[2 * c].min(16383) as u16).collect()
+}
+
+/// Rows of 14-bit samples as ARW2: per row, pairs of 16-byte blocks for 32 columns (the even
+/// columns, then the odd ones), each an 11-bit max and min, their places and 14 seven-bit deltas
+/// shifted by the block's range (lossy above 127 codes of range, as the camera's is).
+fn arw2_encode(samples: &[u16], w: usize) -> Vec<u8> {
+    let values = arw2_values();
+    let code = |v: u16| values.partition_point(|&x| x < v).min(2047) as u16;
+    let mut out = vec![];
+    for row in samples.chunks(w) {
+        for x0 in (0..w).step_by(32) {
+            for half in 0..2 {
+                let px: Vec<u16> = (0..16).map(|i| code(row[x0 + half + 2 * i])).collect();
+                let imax = (0..16).max_by_key(|&i| px[i]).unwrap();
+                let imin = (0..16).filter(|&i| i != imax).min_by_key(|&i| px[i]).unwrap();
+                let (max, min) = (px[imax], px[imin]);
+                let mut sh = 0;
+                while sh < 4 && ((max - min) >> sh) > 127 {
+                    sh += 1;
+                }
+                let mut b: u128 = max as u128 | (min as u128) << 11 | (imax as u128) << 22 | (imin as u128) << 26;
+                let mut bit = 30;
+                for (i, &v) in px.iter().enumerate() {
+                    if i != imax && i != imin {
+                        b |= ((((v - min) >> sh).min(127)) as u128) << bit;
+                        bit += 7;
+                    }
+                }
+                out.extend(b.to_le_bytes());
+            }
+        }
+    }
+    out
+}
+
+/// [`arw_at`], its mosaic stored uncompressed or (`arw2`) as Sony's compressed ARW2.
+fn arw_coded(dir: &std::path::Path, name: &str, orientation: u16, origin: (usize, usize), arw2: bool) -> std::path::PathBuf {
     let (ox, oy) = origin;
     let (cw, ch) = (CROP.2, CROP.3);
     let wb = [2.0f32, 1.0, 1.5];
@@ -107,14 +163,21 @@ fn arw_at(dir: &std::path::Path, name: &str, orientation: u16, origin: (usize, u
         image::Rgb(scene(x as f32 + 0.5, y as f32 + 0.5).map(|v| (srgb((v * 1.5).min(1.0)) * 255.0).round() as u8))
     });
     let jpeg = crate::preview::encode_jpeg(&pic, 97).unwrap();
+    let mosaic = if arw2 {
+        let samples: Vec<u16> = mosaic.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
+        arw2_encode(&samples, RAW.0)
+    } else {
+        mosaic
+    };
+    let (compression, bps) = if arw2 { (32767, 8) } else { (1, 16) };
     let mut t = Tiff::new();
     let mosaic_at = t.blob(&mosaic);
     let jpeg_at = t.blob(&jpeg);
-    let sub = t.ifd(vec![
+    let mut fields = vec![
         (0x0100, 4, vec![RAW.0 as u32]),
         (0x0101, 4, vec![RAW.1 as u32]),
-        (0x0102, 3, vec![16]),
-        (0x0103, 3, vec![1]),
+        (0x0102, 3, vec![bps]),
+        (0x0103, 3, vec![compression]),
         (0x0106, 3, vec![32803]),
         (0x0111, 4, vec![mosaic_at as u32]),
         (0x0115, 3, vec![1]),
@@ -126,7 +189,11 @@ fn arw_at(dir: &std::path::Path, name: &str, orientation: u16, origin: (usize, u
         (0xC61D, 3, vec![16383]),
         (0xC61F, 3, vec![ox as u32, oy as u32]),
         (0xC620, 3, vec![cw as u32, ch as u32]),
-    ]);
+    ];
+    if arw2 {
+        fields.push((0x7010, 3, ARW2_CURVE.to_vec()));
+    }
+    let sub = t.ifd(fields);
     let ascii = |s: &str| s.bytes().chain([0]).map(u32::from).collect::<Vec<_>>();
     let ifd0 = t.ifd(vec![
         (0x010F, 2, ascii("SONY")),
@@ -166,8 +233,8 @@ fn dot_near(img: &image::RgbImage, x0: f32, y0: f32) -> (f32, f32) {
 fn an_uncompressed_arw_is_read() {
     let d = tempfile::tempdir().unwrap();
     let p = arw(d.path(), "DSC00001.ARW", 1);
-    assert!(arw::readable(&p));
-    let m = arw::read(&p).unwrap();
+    assert!(sensor::readable(&p));
+    let m = sensor::read(&p).unwrap();
     assert_eq!((m.ox, m.oy, m.w, m.h), CROP);
     assert_eq!((m.black, m.white, m.cfa), ([[512.0; 2]; 2], 16383.0, [[0, 1], [1, 2]]));
     assert_eq!(m.wb, [2.0, 1.0, 1.5]);
@@ -194,13 +261,13 @@ fn a_raw_develop_lands_on_the_camera_pictures_features() {
     ];
     for (k, &(orientation, origin, max, tol)) in cases.iter().enumerate() {
         let p = arw_at(d.path(), &format!("DSC0010{k}.ARW"), orientation, origin);
-        let dev = develop_with(&p, max, Some(Route::Arw)).expect("developed");
+        let dev = develop_with(&p, max, Some(Route::CraftRaw)).expect("developed");
         assert!(dev.model.fit_de < 3.0, "camera match ΔE {}", dev.model.fit_de);
         let (dw, dh) = dev.image.dimensions();
         if max == half {
             assert_eq!((dw, dh), (CROP.2 as u32 / 2, CROP.3 as u32 / 2), "half size is the frame at half scale");
         }
-        let raw = render_decoded(&p, Decoded { image: dev.image, orientation, developed: true }, &edit);
+        let raw = render_decoded(&p, Decoded { image: dev.image, orientation, developed: true, gain: None }, &edit);
         let cam = render_decoded(&p, decode_base(&p, max, Base::Camera).unwrap(), &edit);
         let case = format!("orientation {orientation}, origin {origin:?}, {dw}x{dh}");
         assert_eq!(raw.dimensions(), cam.dimensions(), "{case}");
@@ -266,7 +333,7 @@ fn what_cannot_be_developed_falls_back() {
     assert!(!can_develop(&jpg));
     let fake = d.path().join("DSC00009.ARW");
     std::fs::write(&fake, crate::testkit::raw_bytes("2026:11:29 22:00:00", None, b"not sensor data")).unwrap();
-    assert!(develop_with(&fake, 1024, Some(Route::Arw)).is_none());
+    assert!(develop_with(&fake, 1024, Some(Route::CraftRaw)).is_none());
     assert!(!decode_base(&jpg, 1024, Base::Best).unwrap().developed);
 }
 
@@ -276,7 +343,7 @@ fn what_cannot_be_developed_falls_back() {
 fn applying_many_pixels_is_applying_each() {
     let d = tempfile::tempdir().unwrap();
     let p = arw(d.path(), "DSC00011.ARW", 1);
-    let model = develop_with(&p, 64, Some(Route::Arw)).unwrap().model;
+    let model = develop_with(&p, 64, Some(Route::CraftRaw)).unwrap().model;
     assert!(!model.cube.is_empty());
     let px: Vec<[f32; 3]> = (0..20_000)
         .map(|i| {
@@ -291,4 +358,80 @@ fn applying_many_pixels_is_applying_each() {
     for (p, m) in px.iter().zip(&many) {
         assert_eq!(model.apply(*p).map(f32::to_bits), m.map(f32::to_bits), "{p:?}");
     }
+}
+
+/// The HDR gain plane comes with every develop, the image's size, lifting only what was above the
+/// camera's knee (the bright dots, the brightest end of the ramp); a half-size develop read back from
+/// the disk cache brings the same plane.
+#[test]
+fn the_gain_plane_lifts_the_lights_and_survives_the_cache() {
+    let d = tempfile::tempdir().unwrap();
+    let p = arw(d.path(), "DSC00200.ARW", 1);
+    let half = (CROP.2.max(CROP.3) / 2) as u32;
+    let first = develop_with(&p, half, Some(Route::CraftRaw)).expect("developed");
+    assert_eq!(first.gain.dimensions(), first.image.dimensions());
+    let (w, h) = first.gain.dimensions();
+    let code = |x: f32, y: f32| first.gain.get_pixel((x * w as f32 / CROP.2 as f32) as u32, (y * h as f32 / CROP.3 as f32) as u32)[0];
+    eprintln!(
+        "knee {} white {}; dot {} ramp end {} dark {}",
+        first.model.knee,
+        first.model.white,
+        code(180.0, 50.0),
+        code(238.0, 150.0),
+        code(10.0, 80.0)
+    );
+    assert!(code(180.0, 50.0) > 0, "a dot gains");
+    assert_eq!(code(10.0, 80.0), 0, "the dark end doesn't");
+    let lifted = first.gain.pixels().filter(|p| p[0] > 0).count() as f32 / (w * h) as f32;
+    assert!(lifted < 0.25, "only the lights: {lifted}");
+    let again = develop_with(&p, half, Some(Route::CraftRaw)).expect("from the cache");
+    assert!(again.image == first.image && again.gain == first.gain, "the cache keeps the plane");
+}
+
+/// Sony's compressed ARW2 (older bodies' "Compressed RAW") reads through craft-raw at the same
+/// frame and levels, and develops onto the camera picture's features like the uncompressed file.
+#[test]
+fn a_compressed_arw2_lands_on_the_camera_pictures_features() {
+    let d = tempfile::tempdir().unwrap();
+    let plain = arw_at(d.path(), "DSC00300.ARW", 1, (CROP.0, CROP.1));
+    let p = arw_coded(d.path(), "DSC00301.ARW", 1, (CROP.0, CROP.1), true);
+    assert!(sensor::readable(&p));
+    let (a, b) = (sensor::read(&plain).unwrap(), sensor::read(&p).unwrap());
+    assert_eq!((b.ox, b.oy, b.w, b.h), CROP);
+    assert_eq!((b.black, b.white, b.cfa, b.wb), (a.black, a.white, a.cfa, a.wb));
+    // Every sample within the ARW2 coding's step there (codes are 11-bit, the curve up to 16 a code,
+    // a block's deltas shifted by up to 4 bits).
+    for y in 0..b.h {
+        for x in 0..b.w {
+            let (u, v) = (a.data[(a.oy + y) * a.stride + a.ox + x], b.data[(b.oy + y) * b.stride + b.ox + x]);
+            assert!(u.abs_diff(v) <= u / 16 + 34, "({x}, {y}): {u} vs {v}");
+        }
+    }
+    let edit = Edit::default();
+    let dev = develop_with(&p, crate::develop::FULL, Some(Route::CraftRaw)).expect("developed");
+    let raw = render_decoded(&p, Decoded { image: dev.image, orientation: 1, developed: true, gain: None }, &edit);
+    let cam = render_decoded(&p, decode_base(&p, crate::develop::FULL, Base::Camera).unwrap(), &edit);
+    assert_eq!(raw.dimensions(), cam.dimensions());
+    for (sx, sy) in [(60.0, 40.0), (180.0, 50.0), (120.0, 120.0)] {
+        let (cx, cy) = dot_near(&cam, sx, sy);
+        let (rx, ry) = dot_near(&raw, cx, cy);
+        assert!((rx - cx).abs() < 0.35 && (ry - cy).abs() < 0.35, "raw dot ({rx}, {ry}) vs camera ({cx}, {cy})");
+    }
+}
+
+/// A file probed as a raw this route reads but whose data it can't decode is remembered: the next
+/// header check says no without probing again (so a Mac goes straight to Core Image).
+#[test]
+fn a_raw_that_fails_to_read_is_remembered() {
+    let d = tempfile::tempdir().unwrap();
+    let p = arw(d.path(), "DSC00400.ARW", 1);
+    let mut b = std::fs::read(&p).unwrap();
+    // The strip's offset past the end of the file: the headers still say ARW.
+    let entry = [0x11u8, 0x01, 4, 0, 1, 0, 0, 0];
+    let at = b.windows(8).position(|w| w == entry).unwrap() + 8;
+    b[at..at + 4].copy_from_slice(&0x7fff_0000u32.to_le_bytes());
+    std::fs::write(&p, &b).unwrap();
+    assert!(sensor::readable(&p), "the headers are an ARW's");
+    assert!(sensor::read(&p).is_none());
+    assert!(!sensor::readable(&p), "remembered");
 }

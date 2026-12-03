@@ -33,6 +33,16 @@ pub fn has_camera_dcim(root: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// Card makers by what their DCIM folder names contain, or a folder of their own at the card's root:
+/// the first row that matches names the card. Sony is told apart first by its own layout ([`is_sony_card`]).
+const BRANDS: &[(&str, &[&str], &[&str])] = &[
+    ("DJI", &["DJI"], &["MISC/THM"]),
+    ("GoPro", &["GOPRO"], &[]),
+    ("Canon", &["CANON"], &[]),
+    ("Nikon", &["NIKON", "NCZ_"], &[]),
+    ("iPhone", &["APPLE"], &[]),
+];
+
 /// What made this card, for labels: "Sony", "DJI", "GoPro"… or "Camera".
 pub fn card_brand(root: &Path) -> &'static str {
     if is_sony_card(root) {
@@ -41,20 +51,10 @@ pub fn card_brand(root: &Path) -> &'static str {
     let names: Vec<String> = std::fs::read_dir(root.join("DCIM"))
         .map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().to_ascii_uppercase()).collect())
         .unwrap_or_default();
-    let has = |s: &str| names.iter().any(|n| n.contains(s));
-    if has("DJI") || root.join("MISC").join("THM").is_dir() {
-        "DJI"
-    } else if has("GOPRO") {
-        "GoPro"
-    } else if has("CANON") {
-        "Canon"
-    } else if has("NIKON") || has("NCZ_") {
-        "Nikon"
-    } else if has("APPLE") {
-        "iPhone"
-    } else {
-        "Camera"
-    }
+    BRANDS
+        .iter()
+        .find(|(_, marks, dirs)| marks.iter().any(|m| names.iter().any(|n| n.contains(m))) || dirs.iter().any(|d| root.join(d).is_dir()))
+        .map_or("Camera", |(brand, _, _)| brand)
 }
 
 /// Every camera card currently mounted (Sony, DJI, GoPro, phones in mass-storage mode…).
@@ -435,6 +435,25 @@ pub fn leftovers(root: &Path, imported: &std::collections::HashSet<PathBuf>) -> 
 mod safe_card_tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn a_card_is_named_by_its_folders() {
+        let t = tempfile::tempdir().unwrap();
+        let card = |name: &str, dirs: &[&str]| {
+            let root = t.path().join(name);
+            for d in dirs {
+                std::fs::create_dir_all(root.join(d)).unwrap();
+            }
+            card_brand(&root)
+        };
+        assert_eq!(card("a", &["DCIM/DJI_001"]), "DJI");
+        assert_eq!(card("b", &["DCIM/100MEDIA", "MISC/THM"]), "DJI");
+        assert_eq!(card("c", &["DCIM/100GOPRO"]), "GoPro");
+        assert_eq!(card("d", &["DCIM/100CANON"]), "Canon");
+        assert_eq!(card("e", &["DCIM/100NCZ_6"]), "Nikon");
+        assert_eq!(card("f", &["DCIM/100APPLE"]), "iPhone");
+        assert_eq!(card("g", &["DCIM/100MEDIA"]), "Camera");
+    }
 
     #[test]
     fn a_card_is_known_by_its_volume_not_its_path() {

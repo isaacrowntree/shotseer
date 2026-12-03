@@ -59,7 +59,9 @@ under [docs/research](docs/research/README.md). Ideas and help are welcome: see 
 - Not planned: controlling the camera from the computer (Sony Camera Remote SDK, libgphoto2). siftshot receives shots; the camera stays in charge.
 
 ## Bigger items, later
-- [ ] True raw develop for Sony ARW (edits/exports now use the embedded JPEG).
+- [x] True raw develop for Sony ARW (ADR 0023: every Sony mode read by craft-raw, matched to the camera's picture).
+- [ ] **HDR merge of brackets**: a bracket stack (`stacks`, kind bracket) merged into one photo from the frames' raw mosaics: aligned, weighted by exposure in linear light, ghosts taken from one frame; stacked with its originals as a tool output, edited and exported like any raw (HDR export with gain map included).
+- [ ] **Publish HDR** (ADR 0029): needs Nexxara to serve a display-size HDR rendition untouched to HDR browsers (Cloudflare Image Resizing drops gain maps; contract v1.4: Siftshot uploads it beside the original, watermarks drawn in); then `publish … --hdr` and a tick in the Publish sheet. Test with `examples/hdrchart.rs`.
 - [x] Search by any phrase (SigLIP 2 text encoder; ONNX on Windows, MLX on Mac). Stream LIB, with find similar, near-duplicates, smart collections, keywords/IPTC and offline browsing.
 - [ ] HLG/HDR video previews tone-mapped.
 - [ ] Phone/GoPro clip times in DST.

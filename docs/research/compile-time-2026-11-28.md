@@ -52,7 +52,7 @@ Lines are from `src/` (64k total). Heavy dependencies follow modules closely:
 |---|---|---|---|
 | `siftshot-core` | `relpath`, `config`, `media`, `card`, `library`, `records`, `photo_state`, `plan`, `segments`, `trash`, `storage`, `util`, `api` types | chrono, blake3, walkdir, serde | ~6k |
 | `siftshot-xmp` | `xmp`, `lightroom`, `merge`, `exports`, `adopt` | quick-xml, rusqlite | ~4k |
-| `siftshot-image` | `preview`, `dng`, `ljpeg`, `develop`, `lens`, `horizon`, `dust`, `thumbs`, `video` | image, jxl-oxide, little_exif, fast_image_resize, jpeg-* | ~10k |
+| `siftshot-image` | `preview`, `dng`, `develop`, `lens`, `horizon`, `dust`, `thumbs`, `video` | image, jxl-oxide, little_exif, fast_image_resize, jpeg-* | ~10k |
 | `siftshot-ml` | `ml`, `mlx_siglip`, `faces`, `people`, `cull`, `collections`, `catalog` | ort, mlx-rs (MLX), objc2-vision, rusqlite | ~8k |
 | `siftshot-net` | `sync`, `tether`, `components`, `awake` | tokio, libunftp, mdns-sd, spake2, ureq, zip, objc2 ImageCaptureCore, windows WPD | ~7.5k |
 | `siftshot` | `browse`, `apple` glue, re-exports, the CLI | everything above | ~4k |

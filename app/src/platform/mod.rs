@@ -7,6 +7,7 @@ macro_rules! platform_commands {
     ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
         $next!($end [$($done)*
             platform::open_privacy_settings,
+            platform::display_headroom,
         ] $($rest)*)
     };
 }
@@ -128,6 +129,14 @@ pub(crate) fn wait_for_cards(_seen: &mut u64, limit: Duration) {
 #[specta::specta]
 pub(crate) fn open_privacy_settings() -> Res<()> {
     Ok(())
+}
+/// The screen's HDR headroom (ADR 0029): how far above SDR white it can show, as a factor (1: SDR),
+/// or None where it can't be read. Only macOS reports it; elsewhere the preview stays SDR.
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn display_headroom() -> Option<f32> {
+    None
 }
 /// "Start with Windows": the autostart plugin's Run key.
 #[cfg(not(target_os = "macos"))]

@@ -2356,6 +2356,8 @@
       <dd>Start from the camera's own JPEG instead of developing the raw's sensor data (to compare; Settings `develop_from_raw` sets the default)</dd>
       <dt><code>--check</code></dt>
       <dd>Also check the face keep-outs (always with --suggested)</dd>
+      <dt><code>--hdr</code></dt>
+      <dd>Write an HDR JPEG (ADR 0029): the SDR picture with a gain map, so HDR screens show the raw's lights above white (at the edit's HDR amount). A photo with nothing above white, or not developed from its raw, stays a plain JPEG</dd>
       <dt><code>--json</code></dt>
       <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>

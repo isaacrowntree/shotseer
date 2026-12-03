@@ -4,12 +4,16 @@
 //! a dark frame turns into crunch. The grid, culling and thumbnails keep the embedded previews.
 //!
 //! 1. **Scene-linear RGB** (sRGB primaries, white balanced as shot, the camera's default crop, as
-//!    stored): Core Image's RAW engine on a Mac ([`crate::apple::rawfilter`]), else the in-house
-//!    decoder for Sony ARW ([`arw`] + [`demosaic`]). Clean: no sharpening, gentle noise reduction.
+//!    stored): the sensor data read by `craft-raw` ([`sensor`]: Sony, Nikon, Canon, Fujifilm Bayer,
+//!    Panasonic, Olympus, Pentax, Samsung) and demosaiced in-house ([`demosaic`]), else Core Image's
+//!    RAW engine on a Mac ([`crate::apple::rawfilter`]). Clean: no sharpening, gentle noise reduction.
 //! 2. **The camera match** ([`fit`]): a matrix and a tone curve fitted per photo against the
 //!    camera's own JPEG of the same frame, so tone and colour, skin above all, are as shot and the
 //!    edits tuned on that JPEG keep their look.
-//! 3. 8-bit sRGB, the size asked for, oriented later like every other picture.
+//! 3. 8-bit sRGB, the size asked for, oriented later like every other picture, and beside it the
+//!    **HDR gain plane** (ADR 0029): per pixel, how much brighter the HDR rendition is than the SDR
+//!    one ([`fit::Model::hdr_gain`]: 1 below the camera's knee, the highlights the shoulder squeezed
+//!    under white given back above it), log-coded in 8 bits ([`gain_code`], [`gain_of`]).
 //!
 //! Whenever the output fits it (the Edit view, shares, web and sharing exports, `look`, `render
 //! --size` up to half the sensor, after the crop: [`half_serves`]), the in-house route develops at
@@ -18,23 +22,23 @@
 //! kept on disk (`half_cache`), so a photo developed before comes back without reading its sensor
 //! data.
 //!
-//! Anything that can't be developed (another make off the Mac, a damaged file, a fit that doesn't
+//! Anything that can't be developed (X-Trans or another layout off the Mac, a damaged file, a fit that doesn't
 //! match the camera's picture) falls back to the camera's picture, and the decision is remembered
 //! for the file in this process, so the lens correction (`lens`) follows what was actually used.
 //! Settings `develop_from_raw` (on by default) switches it; `SIFTSHOT_RAW_DEVELOP=0|1` overrides
 //! the setting (tests, comparisons).
 
-pub mod arw;
 pub mod demosaic;
 pub mod fit;
+pub mod sensor;
 
-use image::RgbImage;
+use image::{GrayImage, RgbImage};
 use rayon::prelude::*;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// Bumped when what a raw develop looks like changes (caches of developed pictures key on it).
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 /// The long edge of the copies the camera match is fitted on.
 const FIT_LONG: u32 = 1024;
@@ -55,18 +59,18 @@ pub fn enabled() -> bool {
     }
 }
 
-/// Will renders of `path` start from its sensor data? Switched on, a raw (not a DNG: `dng.rs`
-/// has its own rule) that Core Image or the in-house decoder reads, and not failed before.
+/// Will renders of `path` start from its sensor data? Switched on, a camera raw (not a DNG: `dng.rs`
+/// has its own rule) that craft-raw or Core Image reads, and not failed before.
 pub fn develops(path: &Path) -> bool {
     enabled() && can_develop(path) && !FAILED.lock().unwrap_or_else(|p| p.into_inner()).iter().any(|p| p == path)
 }
 
 /// Can this file be developed from raw here, whatever the setting? (Reads the header only.)
 pub fn can_develop(path: &Path) -> bool {
-    if crate::media::classify(path) != Some(crate::media::Kind::Raw) || path.extension().is_some_and(|e| e.eq_ignore_ascii_case("dng")) {
+    if crate::media::format(path) != Some(crate::media::Format::CameraRaw) {
         return false;
     }
-    if arw::readable(path) {
+    if sensor::readable(path) {
         return true;
     }
     #[cfg(target_os = "macos")]
@@ -82,20 +86,20 @@ pub fn can_develop(path: &Path) -> bool {
 pub enum Route {
     /// Core Image's RAW engine (macOS).
     CoreImage,
-    /// The in-house Sony ARW decoder.
-    Arw,
+    /// The sensor data read by craft-raw ([`sensor`]), demosaiced and matched by siftshot.
+    CraftRaw,
 }
 
-/// The decoders to try, in order: the in-house one first wherever it reads the file (on the
+/// The decoders to try, in order: craft-raw's sensor data first wherever it reads the file (on the
 /// owner's frames it matched the camera closer than Core Image, ran faster, and it renders the
-/// same on every OS), then Core Image on a Mac for every other camera. `SIFTSHOT_RAW_ROUTE=coreimage`
-/// or `arw` forces one (to compare).
+/// same on every OS), then Core Image on a Mac for what it doesn't read (X-Trans, compressed ORF,
+/// SRF). `SIFTSHOT_RAW_ROUTE=coreimage` or `craftraw` forces one (to compare).
 fn routes() -> Vec<Route> {
     match std::env::var("SIFTSHOT_RAW_ROUTE").as_deref() {
-        Ok("arw") => vec![Route::Arw],
+        Ok("craftraw") => vec![Route::CraftRaw],
         Ok("coreimage") => vec![Route::CoreImage],
-        _ if cfg!(target_os = "macos") => vec![Route::Arw, Route::CoreImage],
-        _ => vec![Route::Arw],
+        _ if cfg!(target_os = "macos") => vec![Route::CraftRaw, Route::CoreImage],
+        _ => vec![Route::CraftRaw],
     }
 }
 
@@ -103,18 +107,40 @@ fn routes() -> Vec<Route> {
 #[derive(Debug, Clone)]
 pub struct Developed {
     pub image: RgbImage,
+    /// The HDR gain plane, the image's size ([`gain_of`] each code).
+    pub gain: GrayImage,
     pub route: Route,
     pub model: fit::Model,
+}
+
+/// The stops the gain plane's 8-bit codes span: code 255 = 2^GAIN_STOPS.
+pub const GAIN_STOPS: f32 = 4.0;
+
+/// A gain (≥ 1) as the plane's code: log2, [`GAIN_STOPS`] over 0…255.
+#[inline]
+pub fn gain_code(g: f32) -> u8 {
+    (g.max(1.0).log2() / GAIN_STOPS * 255.0 + 0.5).clamp(0.0, 255.0) as u8
+}
+
+/// The gain a plane's code stands for.
+#[inline]
+pub fn gain_of(code: u8) -> f32 {
+    (code as f32 / 255.0 * GAIN_STOPS).exp2()
 }
 
 /// The photo developed from its sensor data, at most `max` px on its long edge, as stored (its
 /// EXIF orientation not applied). None (and remembered: see [`develops`]) when it can't be.
 pub fn develop(path: &Path, max: u32) -> Option<RgbImage> {
+    develop_planes(path, max).map(|d| d.0)
+}
+
+/// [`develop`] with its HDR gain plane (ADR 0029).
+pub fn develop_planes(path: &Path, max: u32) -> Option<(RgbImage, GrayImage)> {
     if !develops(path) {
         return None;
     }
     match develop_with(path, max, None) {
-        Some(d) => Some(d.image),
+        Some(d) => Some((d.image, d.gain)),
         None => {
             tracing::warn!("{}: raw develop failed, using the camera's picture", path.display());
             FAILED.lock().unwrap_or_else(|p| p.into_inner()).push(path.to_path_buf());
@@ -145,21 +171,36 @@ pub fn develop_with(path: &Path, max: u32, route: Option<Route>) -> Option<Devel
     for r in routes {
         let out = match r {
             Route::CoreImage => core_image(path, max, lnr, cnr),
-            Route::Arw => in_house(path, max, chroma),
+            Route::CraftRaw => from_sensor(path, max, chroma),
         };
-        if let Some((image, model)) = out {
-            return Some(Developed { image, route: r, model });
+        if let Some((image, gain, model)) = out {
+            return Some(Developed { image, gain, route: r, model });
         }
     }
     None
 }
 
-/// The camera's own picture of the frame (its embedded JPEG), at least [`FIT_LONG`] px, as stored.
-fn camera_picture(path: &Path) -> Option<RgbImage> {
-    match crate::preview::embedded(path, FIT_LONG * 2)? {
-        crate::preview::Preview::Jpeg(b) => crate::preview::decode_jpeg(&b, FIT_LONG * 2),
+/// The camera's own picture of the frame (its embedded JPEG), at least [`FIT_LONG`] px, as stored,
+/// and the size that JPEG has in the file: the TIFF previews Siftshot reads, else craft-raw's (CR2's
+/// strip, CR3, RAF, RW2, ORF).
+fn camera_picture(path: &Path) -> Option<(RgbImage, (u32, u32))> {
+    let decode = |b: Vec<u8>| Some((crate::preview::decode_jpeg(&b, FIT_LONG * 2)?, crate::preview::jpeg_size(&b)?));
+    let own = match crate::preview::embedded(path, FIT_LONG * 2) {
+        Some(crate::preview::Preview::Jpeg(b)) => decode(b),
         _ => None,
-    }
+    };
+    own.filter(|p| p.1.0.max(p.1.1) >= FIT_LONG)
+        .or_else(|| decode(craft_raw::embedded_jpeg_preview_covering(&std::fs::read(path).ok()?, FIT_LONG)?))
+}
+
+/// Is the mosaic's default crop the camera picture's frame? A full-size picture (90% of the crop's
+/// long edge or more) must be exactly the crop's size: crops, subjects, keep-outs and spots are
+/// fractions of that frame, and a decoder's crop a few pixels off (craft-raw's PEF frame is the
+/// active area, 20 px wider than the camera's) would move them. A reduced preview only shows the
+/// aspect ([`match_camera`] holds it to 0.5%).
+fn same_frame(m: &sensor::Mosaic, (jw, jh): (u32, u32)) -> bool {
+    let (jw, jh) = (jw as usize, jh as usize);
+    jw.max(jh) * 10 < m.w.max(m.h) * 9 || (jw, jh) == (m.w, m.h)
 }
 
 /// Where a photo's fitted camera match is kept: by content (size and its first and last 64 KB, as
@@ -194,7 +235,7 @@ fn camera_match(path: &Path, route: Route, small: impl FnOnce() -> Option<(Vec<f
     if let Some(m) = cached_model(path, route) {
         return Some(m);
     }
-    let camera = timed("the camera's picture", || camera_picture(path))?;
+    let (camera, _) = timed("the camera's picture", || camera_picture(path))?;
     fit_and_keep(path, route, &camera, small)
 }
 
@@ -211,7 +252,7 @@ fn fit_and_keep(
     small: impl FnOnce() -> Option<(Vec<f32>, usize, usize)>,
 ) -> Option<fit::Model> {
     let (lin, w, h) = timed("the fit's copy", small)?;
-    let model = timed("the camera match", || match_camera(path, &lin, w, h, camera))?;
+    let model = timed("the camera match", || match_camera(path, &lin, w, h, camera, route == Route::CraftRaw))?;
     if let Some(f) = cache_file(path, route) {
         let tmp = tmp_name(&f);
         let saved = f.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok())
@@ -231,8 +272,10 @@ fn fit_size(w: u32, h: u32) -> (usize, usize) {
 }
 
 /// Fit the camera match: `small` scene-linear (`sw`×`sh`) against the camera's picture. The two
-/// must be the same frame: an aspect more than 0.5% apart is refused.
-fn match_camera(path: &Path, small: &[f32], sw: usize, sh: usize, camera: &RgbImage) -> Option<fit::Model> {
+/// must be the same frame: an aspect more than 0.5% apart is refused, and with `placed` so is a raw
+/// whose picture lands more than [`MAX_SHIFT`] off the camera's (a decoder's crop that isn't the
+/// camera's frame: craft-raw places some older bodies' crops from the image size alone).
+fn match_camera(path: &Path, small: &[f32], sw: usize, sh: usize, camera: &RgbImage, placed: bool) -> Option<fit::Model> {
     let (cw, ch) = camera.dimensions();
     if ((sw as f32 / sh as f32) / (cw as f32 / ch as f32) - 1.0).abs() > 0.005 {
         tracing::debug!("raw frame {sw}x{sh} isn't the camera's {cw}x{ch}");
@@ -240,6 +283,11 @@ fn match_camera(path: &Path, small: &[f32], sw: usize, sh: usize, camera: &RgbIm
     }
     let (fw, fh) = fit_size(sw as u32, sh as u32);
     let mut lin = area_resize(small, sw, sh, fw, fh);
+    // The camera corrected the lens's distortion in its picture (Nikon's Z lenses always; Sony's with
+    // Lens Comp. on): the fit sees the raw in the same geometry.
+    if let Some(c) = camera_distortion(path, fw as f32 / fh as f32) {
+        lin = warp(&lin, fw, fh, &c);
+    }
     // The camera corrected vignetting in its picture (on its sensor data): the fit sees the raw
     // corrected the same way.
     if let Some(v) = Vignette::of(path, fw as f32 / fh as f32) {
@@ -260,7 +308,59 @@ fn match_camera(path: &Path, small: &[f32], sw: usize, sh: usize, camera: &RgbIm
         tracing::warn!("raw develop: the camera match is off by ΔE {:.1}, using the camera's picture", model.fit_de);
         return None;
     }
+    if placed {
+        let (dx, dy) = frame_shift(&lin, &jpg, fw, fh, &model);
+        tracing::debug!("raw develop: the raw's picture lands ({dx:+.2}, {dy:+.2}) px of {fw}x{fh} off the camera's");
+        if dx.hypot(dy) > MAX_SHIFT {
+            tracing::warn!(
+                "raw develop: the sensor data's frame is ({dx:+.2}, {dy:+.2}) px of {fw}x{fh} off the camera's, using the camera's picture"
+            );
+            return None;
+        }
+    }
     Some(model)
+}
+
+/// How far (px at the fit's size) a raw's picture may land from the camera's: 0.2 px of 1024 is
+/// 1.4 px on a 7008 px frame. The owner's A7 V frames measure 0.00 to 0.08.
+const MAX_SHIFT: f32 = 0.2;
+
+/// Where the raw's picture (`lin`, through the fitted `model`) lands on the camera's (`jpg`), in px
+/// at their size `w`×`h`: block matching on luminance gradients over the middle 60% (where the lens
+/// moves little), ±3 px, sub-pixel by a parabola through the best cost and its neighbours.
+fn frame_shift(lin: &[f32], jpg: &[f32], w: usize, h: usize, model: &fit::Model) -> (f32, f32) {
+    const R: isize = 3;
+    if w < 64 || h < 64 {
+        return (0.0, 0.0);
+    }
+    let mut px: Vec<[f32; 3]> = lin.as_chunks::<3>().0.to_vec();
+    let raw: Vec<[f32; 2]> = px.iter().map(|p| fit::raw_range(*p)).collect();
+    model.apply_many(&mut px, &raw);
+    let luma = |p: &[f32; 3]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
+    let a: Vec<f32> = px.iter().map(luma).collect();
+    let b: Vec<f32> = jpg.as_chunks::<3>().0.iter().map(luma).collect();
+    let grad = |img: &[f32], x: usize, y: usize| (img[y * w + x + 1] - img[y * w + x - 1], img[(y + 1) * w + x] - img[(y - 1) * w + x]);
+    let n = (2 * R + 1) as usize;
+    let cost: Vec<f32> = (0..n * n)
+        .into_par_iter()
+        .map(|k| {
+            let (dx, dy) = ((k % n) as isize - R, (k / n) as isize - R);
+            let mut s = 0f32;
+            for y in h / 5..h * 4 / 5 {
+                for x in w / 5..w * 4 / 5 {
+                    let (ga, gb) = (grad(&a, x, y), grad(&b, (x as isize - dx) as usize, (y as isize - dy) as usize));
+                    s += (ga.0 - gb.0).abs() + (ga.1 - gb.1).abs();
+                }
+            }
+            s
+        })
+        .collect();
+    let best = (0..n * n).min_by(|&i, &j| cost[i].total_cmp(&cost[j])).unwrap_or(n * n / 2);
+    let (bx, by) = (best % n, best / n);
+    let sub = |m: f32, c: f32, p: f32| if m + p - 2.0 * c > 0.0 { 0.5 * (m - p) / (m + p - 2.0 * c) } else { 0.0 };
+    let fx = if bx > 0 && bx < n - 1 { sub(cost[by * n + bx - 1], cost[best], cost[by * n + bx + 1]) } else { 0.0 };
+    let fy = if by > 0 && by < n - 1 { sub(cost[(by - 1) * n + bx], cost[best], cost[(by + 1) * n + bx]) } else { 0.0 };
+    (bx as f32 - R as f32 + fx, by as f32 - R as f32 + fy)
 }
 
 /// A 3×3 binomial blur of an RGB float picture (edges clamped).
@@ -332,6 +432,46 @@ pub fn area_resize(src: &[f32], w: usize, h: usize, nw: usize, nh: usize) -> Vec
     out
 }
 
+/// The distortion part of the lens correction a raw develop gets, laid on the stored frame of
+/// `aspect`, when the camera's own picture had distortion corrected (or the file doesn't say).
+fn camera_distortion(path: &Path, aspect: f32) -> Option<crate::lens::model::Correction> {
+    if crate::lens::exif::read(path)?.in_camera.distortion == Some(false) {
+        return None;
+    }
+    let c = crate::lens::raw_correction(path, aspect as f64)?;
+    c.lut.iter().any(|e| (0..3).any(|i| (e[i] - 1.0).abs() > 1e-5)).then_some(c)
+}
+
+/// `src` (`w`×`h` RGB, linear) resampled through `c`'s geometry as `lens::correct` does (pixel
+/// centres at +0.5, bilinear, edge-clamped), without its vignetting.
+fn warp(src: &[f32], w: usize, h: usize, c: &crate::lens::model::Correction) -> Vec<f32> {
+    let (wf, hf) = (w as f32, h as f32);
+    let ctr = [c.center[0] * wf, c.center[1] * hf];
+    let norm = ctr[0].max(wf - ctr[0]).hypot(ctr[1].max(hf - ctr[1]));
+    let sample = |x: f32, y: f32, ch: usize| {
+        let (x, y) = (x - 0.5, y - 0.5);
+        let (x0, y0) = (x.floor(), y.floor());
+        let (fx, fy) = (x - x0, y - y0);
+        let cx = |v: f32| (v as isize).clamp(0, w as isize - 1) as usize;
+        let cy = |v: f32| (v as isize).clamp(0, h as isize - 1) as usize;
+        let at = |xx: usize, yy: usize| src[(yy * w + xx) * 3 + ch];
+        let (xa, xb, ya, yb) = (cx(x0), cx(x0 + 1.0), cy(y0), cy(y0 + 1.0));
+        at(xa, ya) * (1.0 - fx) * (1.0 - fy) + at(xb, ya) * fx * (1.0 - fy) + at(xa, yb) * (1.0 - fx) * fy + at(xb, yb) * fx * fy
+    };
+    let mut out = vec![0f32; src.len()];
+    out.par_chunks_mut(w * 3).enumerate().for_each(|(y, row)| {
+        let oy = y as f32 + 0.5 - ctr[1];
+        for (x, px) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+            let ox = x as f32 + 0.5 - ctr[0];
+            let m = c.at((ox * ox + oy * oy).sqrt() / norm);
+            for (ch, v) in px.iter_mut().enumerate() {
+                *v = sample(ctr[0] + ox * m[ch], ctr[1] + oy * m[ch], ch);
+            }
+        }
+    });
+    out
+}
+
 /// The vignetting siftshot's lens step corrects on a raw develop (`lens::raw_correction`, Sony's own
 /// data), over the frame as stored. The camera corrects vignetting on its sensor data, before its tone
 /// curve; the lens step multiplies the developed picture's linear light after the curve. So the base
@@ -382,12 +522,23 @@ impl Vignette {
     }
 }
 
-/// Render rows `y0…` of scene-linear RGB through the camera match into the 8-bit picture.
-fn write_rows(out: &mut RgbImage, y0: u32, rows: &[f32], model: &fit::Model, vig: Option<&Vignette>) {
+/// Render rows `y0…` of scene-linear RGB through the camera match into the 8-bit picture, and their
+/// HDR gains (`hdr`: the model's table) into the gain plane.
+fn write_rows(
+    out: &mut RgbImage,
+    plane: &mut GrayImage,
+    y0: u32,
+    rows: &[f32],
+    model: &fit::Model,
+    hdr: &fit::HdrTable,
+    vig: Option<&Vignette>,
+) {
     let (w, h) = (out.width() as usize, out.height() as f32);
     let dst = &mut out.as_mut()[y0 as usize * w * 3..][..rows.len()];
+    let gdst = &mut plane.as_mut()[y0 as usize * w..][..rows.len() / 3];
     let byte = |v: f32| (v * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
-    dst.par_chunks_mut(w * 3).zip(rows.par_chunks(w * 3)).enumerate().for_each(|(j, (d, s))| {
+    let m = &model.m;
+    dst.par_chunks_mut(w * 3).zip(gdst.par_chunks_mut(w)).zip(rows.par_chunks(w * 3)).enumerate().for_each(|(j, ((d, gd), s))| {
         let v = (y0 as usize + j) as f32 + 0.5;
         let mut px: Vec<[f32; 3]> = s.as_chunks::<3>().0.to_vec();
         // The raw's smallest and largest channels, before the vignetting gain: where the sensor clipped.
@@ -397,6 +548,11 @@ fn write_rows(out: &mut RgbImage, y0: u32, rows: &[f32], model: &fit::Model, vig
             for (p, &g) in px.iter_mut().zip(g) {
                 *p = p.map(|c| c * g);
             }
+        }
+        // The HDR gain from the brightest channel after the matrix, as the model's shoulder sees it.
+        for (o, p) in gd.iter_mut().zip(&px) {
+            let mx = (0..3).map(|c| m[c][0] * p[0] + m[c][1] * p[1] + m[c][2] * p[2]).fold(f32::MIN, f32::max);
+            *o = gain_code(hdr.gain(mx));
         }
         model.apply_many(&mut px, &raw);
         let o = d.as_chunks_mut::<3>().0;
@@ -418,7 +574,7 @@ fn write_rows(out: &mut RgbImage, y0: u32, rows: &[f32], model: &fit::Model, vig
 const BAND: u32 = 256;
 
 #[cfg(target_os = "macos")]
-fn core_image(path: &Path, max: u32, lnr: f32, cnr: f32) -> Option<(RgbImage, fit::Model)> {
+fn core_image(path: &Path, max: u32, lnr: f32, cnr: f32) -> Option<(RgbImage, GrayImage, fit::Model)> {
     use crate::apple::rawfilter::{Decoder, Nr};
     let nr = Nr { luminance: lnr, colour: cnr };
     let probe = Decoder::open(path, 1.0, nr)?;
@@ -430,6 +586,8 @@ fn core_image(path: &Path, max: u32, lnr: f32, cnr: f32) -> Option<(RgbImage, fi
     let full = if max >= long { probe } else { Decoder::open(path, max as f32 / long as f32, nr)? };
     let vig = Vignette::of(path, full.width as f32 / full.height as f32);
     let mut out = RgbImage::new(full.width, full.height);
+    let mut plane = GrayImage::new(full.width, full.height);
+    let hdr = model.hdr_table();
     let mut y = 0;
     while y < full.height {
         let y1 = (y + BAND).min(full.height);
@@ -437,14 +595,14 @@ fn core_image(path: &Path, max: u32, lnr: f32, cnr: f32) -> Option<(RgbImage, fi
         if rows.len() != (y1 - y) as usize * full.width as usize * 3 {
             return None;
         }
-        write_rows(&mut out, y, &rows, &model, vig.as_ref());
+        write_rows(&mut out, &mut plane, y, &rows, &model, &hdr, vig.as_ref());
         y = y1;
     }
-    Some((crate::preview::fit(out, max), model))
+    Some((crate::preview::fit(out, max), crate::preview::fit(plane, max), model))
 }
 
 #[cfg(not(target_os = "macos"))]
-fn core_image(_: &Path, _: u32, _: f32, _: f32) -> Option<(RgbImage, fit::Model)> {
+fn core_image(_: &Path, _: u32, _: f32, _: f32) -> Option<(RgbImage, GrayImage, fit::Model)> {
     None
 }
 
@@ -465,31 +623,46 @@ fn timed<T>(what: &str, f: impl FnOnce() -> T) -> T {
     v
 }
 
-fn in_house(path: &Path, max: u32, chroma: usize) -> Option<(RgbImage, fit::Model)> {
+fn from_sensor(path: &Path, max: u32, chroma: usize) -> Option<(RgbImage, GrayImage, fit::Model)> {
     // A half-size develop made before (the disk cache) serves without reading the sensor data.
     if let Some(hit) = half_cache::get(path, max, chroma) {
         return Some(hit);
     }
     // Without a fit yet, the camera's picture (a JPEG decode, mostly on one core) is read while
     // the sensor data is.
-    let cached = cached_model(path, Route::Arw);
+    let cached = cached_model(path, Route::CraftRaw);
     let (m, camera) = match cached {
-        Some(_) => (timed("read the mosaic", || arw::read(path)), None),
-        None => rayon::join(|| timed("read the mosaic", || arw::read(path)), || timed("the camera's picture", || camera_picture(path))),
+        Some(_) => (timed("read the mosaic", || sensor::read(path)), None),
+        None => rayon::join(|| timed("read the mosaic", || sensor::read(path)), || timed("the camera's picture", || camera_picture(path))),
     };
     let m = m?;
     // The fit's copy from whole quads (half size), then area-averaged.
     let model = match cached {
         Some(model) => model,
-        None => fit_and_keep(path, Route::Arw, &camera?, || {
-            let q = demosaic::Developer::new(&m, demosaic::Mode::Quads, 0);
-            Some((q.rows(0, q.height), q.width as usize, q.height as usize))
-        })?,
+        None => {
+            let (camera, frame) = camera?;
+            if !same_frame(&m, frame) {
+                tracing::warn!(
+                    "raw develop: the sensor data's frame {}x{} isn't the camera's {}x{}, using the camera's picture",
+                    m.w,
+                    m.h,
+                    frame.0,
+                    frame.1
+                );
+                return None;
+            }
+            fit_and_keep(path, Route::CraftRaw, &camera, || {
+                let q = demosaic::Developer::new(&m, demosaic::Mode::Quads, 0);
+                Some((q.rows(0, q.height), q.width as usize, q.height as usize))
+            })?
+        }
     };
     let half = half_serves(max, m.w.max(m.h));
     let dev = demosaic::Developer::new(&m, if half { demosaic::Mode::Half } else { demosaic::Mode::Full }, chroma);
     let vig = Vignette::of(path, dev.width as f32 / dev.height as f32);
     let mut out = RgbImage::new(dev.width, dev.height);
+    let mut plane = GrayImage::new(dev.width, dev.height);
+    let hdr = model.hdr_table();
     timed(if half { "develop at half size" } else { "develop at full size" }, || {
         let (mut t_rows, mut t_apply) = (0f64, 0f64);
         let mut y = 0;
@@ -498,7 +671,7 @@ fn in_house(path: &Path, max: u32, chroma: usize) -> Option<(RgbImage, fit::Mode
             let t = std::time::Instant::now();
             let rows = dev.rows(y, y1);
             let t2 = std::time::Instant::now();
-            write_rows(&mut out, y, &rows, &model, vig.as_ref());
+            write_rows(&mut out, &mut plane, y, &rows, &model, &hdr, vig.as_ref());
             t_rows += (t2 - t).as_secs_f64();
             t_apply += t2.elapsed().as_secs_f64();
             y = y1;
@@ -506,24 +679,24 @@ fn in_house(path: &Path, max: u32, chroma: usize) -> Option<(RgbImage, fit::Mode
         tracing::debug!("rawdev: demosaic and noise reduction {:.0} ms, camera match applied {:.0} ms", t_rows * 1e3, t_apply * 1e3);
     });
     if half {
-        half_cache::put(path, chroma, vig.as_ref(), &out);
+        half_cache::put(path, chroma, vig.as_ref(), &out, &plane);
     }
-    Some((crate::preview::fit(out, max), model))
+    Some((crate::preview::fit(out, max), crate::preview::fit(plane, max), model))
 }
 
 /// Half-size develops kept on disk (`<cache>/siftshot/rawdev/v<VERSION>/half`), so the Edit view's
 /// source, previews, shares and web-sized exports of a photo developed before come back in
 /// milliseconds instead of reading the sensor data again: 8-bit RGB as the camera match rendered it
-/// (before any edit, orientation or lens step), keyed by the photo's content, the noise reduction
+/// (before any edit, orientation or lens step) followed by its HDR gain plane, keyed by the photo's content, the noise reduction
 /// and the vignetting divided out (Sony's data, or a lens profile the owner added). The model comes
 /// from its own cache (a hit needs both). Least recently used files go once the folder passes
 /// [`half_cache::CAP_MB`] (`SIFTSHOT_RAWDEV_HALF_MB` overrides; 0 switches it off).
 mod half_cache {
     use super::*;
 
-    /// About 80 photos of a 33 MP body (24.5 MB each).
+    /// About 60 photos of a 33 MP body (24.5 MB each, and 8.2 MB of gain plane).
     pub const CAP_MB: u64 = 2048;
-    const TAG: &[u8] = b"SRDH1\0";
+    const TAG: &[u8] = b"SRDH2\0";
 
     fn cap() -> u64 {
         std::env::var("SIFTSHOT_RAWDEV_HALF_MB").ok().and_then(|v| v.parse().ok()).unwrap_or(CAP_MB) << 20
@@ -557,7 +730,7 @@ mod half_cache {
 
     /// The cached half-size develop of `path` (resized to `max`) and its model, when there is one and
     /// half size serves `max`.
-    pub fn get(path: &Path, max: u32, chroma: usize) -> Option<(RgbImage, fit::Model)> {
+    pub fn get(path: &Path, max: u32, chroma: usize) -> Option<(RgbImage, GrayImage, fit::Model)> {
         use std::io::Read;
         if cap() == 0 {
             return None;
@@ -570,32 +743,36 @@ mod half_cache {
         if !head.starts_with(TAG) || w == 0 || h == 0 || !half_serves(max, 2 * w.max(h) as usize) {
             return None;
         }
-        let model = std::fs::read(cache_file(path, Route::Arw)?).ok().and_then(|b| fit::Model::from_bytes(&b))?;
+        let model = std::fs::read(cache_file(path, Route::CraftRaw)?).ok().and_then(|b| fit::Model::from_bytes(&b))?;
         if head[14..] != vig_key(Vignette::of(path, w as f32 / h as f32).as_ref()) {
             return None;
         }
         let mut px = vec![0u8; w as usize * h as usize * 3];
         fh.read_exact(&mut px).ok()?;
         let img = RgbImage::from_raw(w, h, px)?;
+        let mut gp = vec![0u8; w as usize * h as usize];
+        fh.read_exact(&mut gp).ok()?;
+        let plane = GrayImage::from_raw(w, h, gp)?;
         // Recently used: kept longest.
         let _ = fh.set_modified(std::time::SystemTime::now());
         tracing::debug!("rawdev: half size from the disk cache");
-        Some((crate::preview::fit(img, max), model))
+        Some((crate::preview::fit(img, max), crate::preview::fit(plane, max), model))
     }
 
-    pub fn put(path: &Path, chroma: usize, vig: Option<&Vignette>, img: &RgbImage) {
+    pub fn put(path: &Path, chroma: usize, vig: Option<&Vignette>, img: &RgbImage, plane: &GrayImage) {
         let cap = cap();
         if cap == 0 {
             return;
         }
         let Some(f) = file(path, chroma) else { return };
         let tmp = tmp_name(&f);
-        let mut b = Vec::with_capacity(HEAD + img.as_raw().len());
+        let mut b = Vec::with_capacity(HEAD + img.as_raw().len() + plane.as_raw().len());
         b.extend_from_slice(TAG);
         b.extend_from_slice(&img.width().to_le_bytes());
         b.extend_from_slice(&img.height().to_le_bytes());
         b.extend_from_slice(&vig_key(vig));
         b.extend_from_slice(img.as_raw());
+        b.extend_from_slice(plane.as_raw());
         let saved = f.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok())
             && std::fs::write(&tmp, &b).is_ok()
             && std::fs::rename(&tmp, &f).is_ok();

@@ -1,5 +1,5 @@
 //! macOS: with the Apple-framework routes off (`SIFTSHOT_APPLE=0`), everything degrades instead of
-//! failing: HEIF says why it has no preview, clips fall back to ffmpeg, card events to the poll.
+//! failing: HEIF is read by the pure-Rust `craft-heif` (the route Windows and Linux take), clips fall back to ffmpeg, card events to the poll.
 #![cfg(target_os = "macos")]
 
 use std::process::Command;
@@ -14,8 +14,11 @@ fn apple_routes_off_degrade() {
         .unwrap();
     let heic = dir.path().join("a.heic");
     assert!(Command::new("sips").args(["-s", "format", "heic"]).arg(&jpg).arg("--out").arg(&heic).output().unwrap().status.success());
-    assert!(siftshot::preview::decode(&heic, 64).is_none());
-    assert!(siftshot::preview::undecodable(&heic).is_some_and(|m| m.contains("HEIF")), "a plain sentence instead of a blank tile");
+    let img = siftshot::preview::decode(&heic, 64).expect("craft-heif reads Apple's HEIC without ImageIO");
+    assert_eq!(img.dimensions(), (64, 48));
+    let p = img.get_pixel(32, 24).0;
+    assert!(p[0].abs_diff(200) < 12 && p[1].abs_diff(100) < 12 && p[2].abs_diff(50) < 12, "colours kept: {p:?}");
+    assert_eq!(siftshot::preview::undecodable(&heic), None);
     assert!(siftshot::apple::avframe::first_frame(&dir.path().join("x.mp4"), 64).is_none());
     // The card watcher's wait is the old poll.
     assert!(!siftshot::apple::volumes::start());

@@ -12,7 +12,7 @@
 //!   (JPEG, a raw's embedded preview) is corrected only where the camera says it had that
 //!   correction off, so nothing is corrected twice.
 //! * Applied first, in linear light, before straighten, crop and tone ([`apply`]); the WebGL
-//!   preview applies the same [`model::Correction`] table (`app/frontend/src/lib/glens.ts`).
+//!   preview applies the same [`model::Correction`] table (`src/develop/gpu/shaders/lens.wgsl`).
 
 pub mod exif;
 pub mod lcp;
@@ -21,7 +21,7 @@ pub mod model;
 #[cfg(test)]
 mod tests;
 
-use image::RgbImage;
+use crate::preview::{Buf, Layer, Px};
 use model::{Correction, Parts, Radial};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -228,7 +228,7 @@ fn decide(path: &Path, f: &exif::FileLens, user: &[lcp::Profile], db: Option<&le
         };
         file = Some(s.radial(have));
     } else if pic == Picture::RawDevelop
-        && let Some(d) = &f.dng
+        && let Some(d) = &f.opcodes
     {
         have = Parts {
             distortion: need.distortion && d.has_warp(),
@@ -291,7 +291,10 @@ fn decide(path: &Path, f: &exif::FileLens, user: &[lcp::Profile], db: Option<&le
         rep.profile = None;
     }
     let merge = |a: Option<Radial>, b: Option<Radial>| match (a, b) {
-        (Some(a), Some(b)) => Some(Radial { center: a.center, dist: a.dist.or(b.dist), vig: a.vig.or(b.vig) }),
+        (Some(a), Some(b)) => {
+            let framed = if a.dist.is_some() { a.framed } else { b.framed };
+            Some(Radial { center: a.center, dist: a.dist.or(b.dist), vig: a.vig.or(b.vig), framed })
+        }
         (a, b) => a.or(b),
     };
     let radial = merge(prof, merge(file, lf));
@@ -347,30 +350,35 @@ pub fn raw_correction(path: &Path, aspect: f64) -> Option<Correction> {
 /// The develop step: `img` (the upright picture siftshot edits) with the lens corrected, unless
 /// the edit turns it off or there is nothing to correct (`developed`: as [`correction`]). Called
 /// before straighten and crop.
-pub fn apply(path: &Path, lens: LensMode, img: RgbImage, developed: bool) -> RgbImage {
+pub fn apply<P: Px>(path: &Path, lens: LensMode, img: Buf<P>, developed: bool, layer: Layer) -> Buf<P> {
     if lens == LensMode::Off || img.width() < 2 || img.height() < 2 {
         return img;
     }
     match correction(path, img.width() as f64 / img.height() as f64, img.width().max(img.height()), developed) {
-        Some(c) => correct(&img, &c),
+        Some(c) => correct(&img, &c, layer),
         None => img,
     }
 }
 
 /// Resample `src` through `c`: per output pixel, the table at its radius gives where each colour
-/// is read from and the vignetting gain, applied in linear light. Mirrors the WebGL shader in
-/// `app/frontend/src/lib/glens.ts` line for line (pixel centres at +0.5, bilinear, edge-clamped).
-pub fn correct(src: &RgbImage, c: &Correction) -> RgbImage {
+/// is read from and, for [`Layer::Light`], the vignetting gain, applied in linear light. One
+/// implementation for every layout ([`Px`]): a one-channel layer is read where green is. Mirrors the
+/// GPU preview in `src/develop/gpu/shaders/lens.wgsl` line for line (pixel centres at +0.5, bilinear,
+/// edge-clamped).
+pub fn correct<P: Px>(src: &Buf<P>, c: &Correction, layer: Layer) -> Buf<P> {
+    let n = P::CHANNEL_COUNT as usize;
     let (w, h) = (src.width() as usize, src.height() as usize);
     let (wf, hf) = (w as f32, h as f32);
     let ctr = [c.center[0] * wf, c.center[1] * hf];
     let norm = (ctr[0].max(wf - ctr[0])).hypot(ctr[1].max(hf - ctr[1]));
     // sRGB → linear and back on fine tables (nearest entry: well under a tenth of an 8-bit level).
     const N: usize = 4096;
-    let dec: Vec<f32> = (0..N).map(|i| srgb_to_lin(i as f32 / (N - 1) as f32)).collect();
-    let enc: Vec<u8> = (0..N * 4).map(|i| (lin_to_srgb(i as f32 / (N * 4 - 1) as f32) * 255.0).round() as u8).collect();
+    let light = layer == Layer::Light;
+    let dec: Vec<f32> = if light { (0..N).map(|i| srgb_to_lin(i as f32 / (N - 1) as f32)).collect() } else { vec![] };
+    let enc: Vec<u8> =
+        if light { (0..N * 4).map(|i| (lin_to_srgb(i as f32 / (N * 4 - 1) as f32) * 255.0).round() as u8).collect() } else { vec![] };
     let raw = src.as_raw();
-    let stride = w * 3;
+    let stride = w * n;
     let (wm, hm) = (w as isize - 1, h as isize - 1);
     // Bilinear taps for a position (pixel centres at +0.5, edge-clamped): offsets and weights.
     let taps = |x: f32, y: f32| -> ([usize; 4], [f32; 4]) {
@@ -378,36 +386,43 @@ pub fn correct(src: &RgbImage, c: &Correction) -> RgbImage {
         let (x0, y0) = (x.floor(), y.floor());
         let (fx, fy) = (x - x0, y - y0);
         let (xi, yi) = (x0 as isize, y0 as isize);
-        let (xa, xb) = (xi.clamp(0, wm) as usize * 3, (xi + 1).clamp(0, wm) as usize * 3);
+        let (xa, xb) = (xi.clamp(0, wm) as usize * n, (xi + 1).clamp(0, wm) as usize * n);
         let (ya, yb) = (yi.clamp(0, hm) as usize * stride, (yi + 1).clamp(0, hm) as usize * stride);
         ([ya + xa, ya + xb, yb + xa, yb + xb], [(1.0 - fx) * (1.0 - fy), fx * (1.0 - fy), (1.0 - fx) * fy, fx * fy])
     };
     let tap = |(o, k): &([usize; 4], [f32; 4]), ch: usize| {
         raw[o[0] + ch] as f32 * k[0] + raw[o[1] + ch] as f32 * k[1] + raw[o[2] + ch] as f32 * k[2] + raw[o[3] + ch] as f32 * k[3]
     };
-    let mut out = RgbImage::new(w as u32, h as u32);
+    // The table's scale for channel `ch`: red, green, blue for three channels, green otherwise.
+    let scale_of = |ch: usize| if n == 3 { ch } else { 1 };
+    let mut out = Buf::<P>::new(w as u32, h as u32);
     out.par_chunks_mut(stride).enumerate().for_each(|(y, row)| {
         let oy = y as f32 + 0.5 - ctr[1];
-        for (x, px) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+        let mut v = [0f32; 4];
+        for (x, px) in row.chunks_exact_mut(n).enumerate() {
             let ox = x as f32 + 0.5 - ctr[0];
             let m = c.at((ox * ox + oy * oy).sqrt() / norm);
-            let mut v = [0f32; 3];
-            if m[0] == m[1] && m[1] == m[2] {
+            if (0..n).all(|ch| m[scale_of(ch)] == m[1]) {
                 let t = taps(ctr[0] + ox * m[1], ctr[1] + oy * m[1]);
-                v = [tap(&t, 0), tap(&t, 1), tap(&t, 2)];
+                for (ch, v) in v[..n].iter_mut().enumerate() {
+                    *v = tap(&t, ch);
+                }
             } else {
-                for (ch, v) in v.iter_mut().enumerate() {
-                    *v = tap(&taps(ctr[0] + ox * m[ch], ctr[1] + oy * m[ch]), ch);
+                for (ch, v) in v[..n].iter_mut().enumerate() {
+                    let s = m[scale_of(ch)];
+                    *v = tap(&taps(ctr[0] + ox * s, ctr[1] + oy * s), ch);
                 }
             }
-            if (m[3] - 1.0).abs() < 1e-5 {
-                // No vignetting here: to linear and back is the identity.
-                *px = v.map(|v| v.round().clamp(0.0, 255.0) as u8);
+            if !light || (m[3] - 1.0).abs() < 1e-5 {
+                // No vignetting here (or not light): to linear and back is the identity.
+                for (o, v) in px.iter_mut().zip(&v) {
+                    *o = v.round().clamp(0.0, 255.0) as u8;
+                }
             } else {
-                *px = v.map(|v| {
+                for (o, v) in px.iter_mut().zip(&v) {
                     let l = dec[((v * ((N - 1) as f32 / 255.0) + 0.5) as usize).min(N - 1)] * m[3];
-                    enc[((l.clamp(0.0, 1.0) * (N * 4 - 1) as f32 + 0.5) as usize).min(N * 4 - 1)]
-                });
+                    *o = enc[((l.clamp(0.0, 1.0) * (N * 4 - 1) as f32 + 0.5) as usize).min(N * 4 - 1)];
+                }
             }
         }
     });

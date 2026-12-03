@@ -5,7 +5,7 @@
 //! instead: a source patch nearby, matched in colour and gradient over a ring around the
 //! speck and feathered in.
 //!
-//! The same maths runs in the WebGL preview (`app/frontend/src/lib/gldevelop.ts`, `spotsFs`):
+//! The same maths runs in the WebGL preview (`src/develop/gpu/shaders/spots.wgsl`):
 //! keep the two identical (`tests::reference_pixels` pins values the TS check also asserts).
 //! Spots are stored in sensor coordinates (unoriented, like Lightroom's `crs:RetouchAreas`) and
 //! placed on the upright image being rendered with the photo's EXIF orientation.
@@ -691,14 +691,14 @@ mod tests {
 
 #[cfg(test)]
 mod ts {
-    /// The preview's placement (`gldust.ts`) matches this file's: runs the node check when node is
+    /// The preview's placement (`lib/gpu/spots.ts`) matches this file's: runs the node check when node is
     /// on PATH (it is wherever the frontend builds), else says so.
     #[test]
     fn typescript_placement_matches() {
         let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("app/frontend/scripts/gldust-check.mjs");
         match std::process::Command::new("node").arg(&script).output() {
             Ok(o) => assert!(o.status.success(), "{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)),
-            Err(_) => eprintln!("node not found: gldust.ts placement not checked"),
+            Err(_) => eprintln!("node not found: lib/gpu/spots.ts placement not checked"),
         }
     }
 }

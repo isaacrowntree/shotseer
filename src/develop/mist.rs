@@ -1,5 +1,5 @@
 //! Process 4's Mist (stream MIST): a Tiffen Black Pro-Mist filter, on the whole developed picture.
-//! Mirrored in `app/frontend/src/lib/gldevelop.ts` (its mist passes).
+//! Mirrored in `src/develop/gpu` (the Edit view's shaders) (its mist passes).
 //!
 //! The filter scatters a fixed share of the light that passes through it, so a source glows in
 //! proportion to its brightness: bright points bloom, mid-tones barely do, and the black room stays

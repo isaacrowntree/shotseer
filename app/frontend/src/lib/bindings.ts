@@ -160,6 +160,12 @@ export const commands = {
 	crashSeen: (options?: InvokeOptions) => __TAURI_INVOKE<void>("crash_seen", undefined, options),
 	/**  System Settings › Privacy & Security › Files & Folders. */
 	openPrivacySettings: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_privacy_settings", undefined, options),
+	/**
+	 *  The main screen's HDR headroom (ADR 0029): EDR's potential maximum (what it reaches once HDR
+	 *  content asks; the current value is 1 until then), else the current one; None without a screen.
+	 *  AppKit wants the main thread: asked there, answered here.
+	 */
+	displayHeadroom: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("display_headroom", undefined, options),
 	/**  `accepted`: the groups of other files on the card you said you don't need ("proxy", "ext:WAV"…). */
 	previewImport: (root: string, settings: Settings_Deserialize, rescan: boolean, accepted: string[], options?: InvokeOptions) => __TAURI_INVOKE<ImportPreview_Serialize>("preview_import", { root, settings, rescan, accepted }, options),
 	startImport: (root: string, settings: Settings_Deserialize, remember: boolean, selection: string[] | null, dayNames: { [key in string]: string }, videoNames: { [key in string]: string } | null, cardId: string | null, accepted: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("start_import", { root, settings, remember, selection, dayNames, videoNames, cardId, accepted }, options),
@@ -575,11 +581,13 @@ export const COPY_TOOLS = [{"label":"Profile","on":true,"tool":"profile"},{"labe
 
 export const EXPORT_PRESETS = [{"id":"sharing","label":"Sharing","location":false,"note":"Email and messages: small files, place left out","quality":80,"sharpen":true,"size":{"kind":"long_edge","px":2048}},{"id":"instagram","label":"Instagram","location":false,"note":"Fits 1080 × 1350 (4:5 portrait)","quality":85,"sharpen":true,"size":{"h":1350,"kind":"fit","w":1080}},{"id":"web","label":"Web","location":true,"note":"Websites and galleries","quality":85,"sharpen":true,"size":{"kind":"long_edge","px":2560}},{"id":"full","label":"Full size","location":true,"note":"Every pixel, for keeping","quality":92,"sharpen":false,"size":{"kind":"full"}},{"id":"print","label":"Print","location":true,"note":"Every pixel, best quality","quality":95,"sharpen":false,"size":{"kind":"full"}}] as const;
 
+export const MEDIA_FORMATS = [{"exts":["arw","srf","sr2","cr2","cr3","nef","nrw","raf","orf","rw2","pef","srw"],"format":"camera_raw","kind":"raw"},{"exts":["dng"],"format":"dng","kind":"raw"},{"exts":["jpg","jpeg"],"format":"jpeg","kind":"jpeg"},{"exts":["hif","heif","heic"],"format":"heif","kind":"jpeg"},{"exts":["mp4","mov","m4v","mts","m2ts","avi"],"format":"video","kind":"video"},{"exts":["xml"],"format":"clip_xml","kind":"sidecar"},{"exts":["xmp"],"format":"xmp","kind":"xmp"},{"exts":["tif","tiff","png","psd","psb"],"format":"rendered","kind":"rendered"}] as const;
+
 export const PROCESS = 5 as const;
 
 export const PROCESSES = [{"floor":0.019999999552965164,"grade":false,"halation_core":0.0,"halation_far_radius":0.0,"halation_gain":0.0,"halation_grid":0,"halation_knee":0.0,"halation_near_radius":0.0,"halation_near_share":0.0,"halation_tint":[0.0,0.0,0.0],"halo":0.0,"knee":0.550000011920929,"mist_compress":0.0,"mist_far_radius":0.0,"mist_glow":0.0,"mist_glow_grid":0,"mist_knee":0.0,"mist_micro":0.0,"mist_micro_grid":0,"mist_micro_radius":0.0,"mist_near_radius":0.0,"mist_near_share":0.0,"mist_veil":0.0,"pop_gain":0.0,"pop_grid":0,"pop_radius":0.0,"sheen_gain":0.0,"sheen_grid":0,"sheen_lift":0.0,"sheen_radius":0.0,"tone":0.3499999940395355,"version":1,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"halation_core":0.0,"halation_far_radius":0.0,"halation_gain":0.0,"halation_grid":0,"halation_knee":0.0,"halation_near_radius":0.0,"halation_near_share":0.0,"halation_tint":[0.0,0.0,0.0],"halo":0.0,"knee":0.550000011920929,"mist_compress":0.0,"mist_far_radius":0.0,"mist_glow":0.0,"mist_glow_grid":0,"mist_knee":0.0,"mist_micro":0.0,"mist_micro_grid":0,"mist_micro_radius":0.0,"mist_near_radius":0.0,"mist_near_share":0.0,"mist_veil":0.0,"pop_gain":0.0,"pop_grid":0,"pop_radius":0.0,"sheen_gain":0.0,"sheen_grid":0,"sheen_lift":0.0,"sheen_radius":0.0,"tone":0.3499999940395355,"version":2,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"halation_core":0.0,"halation_far_radius":0.0,"halation_gain":0.0,"halation_grid":0,"halation_knee":0.0,"halation_near_radius":0.0,"halation_near_share":0.0,"halation_tint":[0.0,0.0,0.0],"halo":0.11999999731779099,"knee":0.550000011920929,"mist_compress":0.0,"mist_far_radius":0.0,"mist_glow":0.0,"mist_glow_grid":0,"mist_knee":0.0,"mist_micro":0.0,"mist_micro_grid":0,"mist_micro_radius":0.0,"mist_near_radius":0.0,"mist_near_share":0.0,"mist_veil":0.0,"pop_gain":1.600000023841858,"pop_grid":256,"pop_radius":0.014999999664723873,"sheen_gain":3.5,"sheen_grid":1024,"sheen_lift":0.6000000238418579,"sheen_radius":0.0035000001080334187,"tone":0.3499999940395355,"version":3,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"halation_core":0.0,"halation_far_radius":0.0,"halation_gain":0.0,"halation_grid":0,"halation_knee":0.0,"halation_near_radius":0.0,"halation_near_share":0.0,"halation_tint":[0.0,0.0,0.0],"halo":0.11999999731779099,"knee":0.550000011920929,"mist_compress":0.25,"mist_far_radius":0.03500000014901161,"mist_glow":1.100000023841858,"mist_glow_grid":256,"mist_knee":0.5,"mist_micro":0.75,"mist_micro_grid":2048,"mist_micro_radius":0.0017999999690800905,"mist_near_radius":0.012000000104308128,"mist_near_share":0.6000000238418579,"mist_veil":0.0020000000949949026,"pop_gain":1.600000023841858,"pop_grid":256,"pop_radius":0.014999999664723873,"sheen_gain":3.5,"sheen_grid":1024,"sheen_lift":0.6000000238418579,"sheen_radius":0.0035000001080334187,"tone":0.3499999940395355,"version":4,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"halation_core":0.6000000238418579,"halation_far_radius":0.014000000432133675,"halation_gain":6.0,"halation_grid":640,"halation_knee":0.5,"halation_near_radius":0.004000000189989805,"halation_near_share":0.550000011920929,"halation_tint":[1.0,0.30000001192092896,0.10000000149011612],"halo":0.11999999731779099,"knee":0.550000011920929,"mist_compress":0.25,"mist_far_radius":0.03500000014901161,"mist_glow":1.100000023841858,"mist_glow_grid":256,"mist_knee":0.5,"mist_micro":0.75,"mist_micro_grid":2048,"mist_micro_radius":0.0017999999690800905,"mist_near_radius":0.012000000104308128,"mist_near_share":0.6000000238418579,"mist_veil":0.0020000000949949026,"pop_gain":1.600000023841858,"pop_grid":256,"pop_radius":0.014999999664723873,"sheen_gain":3.5,"sheen_grid":1024,"sheen_lift":0.6000000238418579,"sheen_radius":0.0035000001080334187,"tone":0.3499999940395355,"version":5,"wb":0.004000000189989805}] as const;
 
-export const SLIDERS = [{"decimals":1,"group":"Straighten","id":"angle","label":"Angle","max":45.0,"min":-45.0,"step":0.1,"unit":"°"},{"decimals":2,"group":"Light","id":"exposure","label":"Exposure","max":4.0,"min":-4.0,"step":0.05,"unit":" EV"},{"decimals":0,"group":"Light","id":"contrast","label":"Contrast","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"highlights","label":"Highlights","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"shadows","label":"Shadows","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"blacks","label":"Blacks","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"rolloff","label":"Highlight roll-off","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"pop","label":"Pop","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"sheen","label":"Sheen","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"mist","label":"Mist","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"halation","label":"Halation","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"temp","label":"Temperature","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"tint","label":"Tint","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"vibrance","label":"Vibrance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"saturation","label":"Saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"purple_sat","label":"Purple saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"purple_lum","label":"Purple luminance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"skin_lum","label":"Skin luminance","max":100.0,"min":-100.0,"step":1.0,"unit":""}] as const;
+export const SLIDERS = [{"decimals":1,"group":"Straighten","id":"angle","label":"Angle","max":45.0,"min":-45.0,"step":0.1,"unit":"°"},{"decimals":2,"group":"Light","id":"exposure","label":"Exposure","max":4.0,"min":-4.0,"step":0.05,"unit":" EV"},{"decimals":0,"group":"Light","id":"contrast","label":"Contrast","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"highlights","label":"Highlights","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"shadows","label":"Shadows","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"blacks","label":"Blacks","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"rolloff","label":"Highlight roll-off","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"hdr","label":"HDR","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"pop","label":"Pop","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"sheen","label":"Sheen","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"mist","label":"Mist","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"halation","label":"Halation","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"temp","label":"Temperature","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"tint","label":"Tint","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"vibrance","label":"Vibrance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"saturation","label":"Saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"purple_sat","label":"Purple saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"purple_lum","label":"Purple luminance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"skin_lum","label":"Skin luminance","max":100.0,"min":-100.0,"step":1.0,"unit":""}] as const;
 
 /* Types */
 /**  Who Siftshot is signed in as at a destination. */
@@ -1537,6 +1545,12 @@ export type Edit_Deserialize = {
 	 */
 	halation?: number,
 	/**
+	 *  How much of the light above white an HDR rendition shows (ADR 0029), −100…100: 0 the default
+	 *  ([`hdr_stops`]), −100 none (SDR only), 100 twice the stops, up to [`HDR_MAX_STOPS`]. Never changes
+	 *  the SDR picture, so it needs no process version.
+	 */
+	hdr?: number,
+	/**
 	 *  The base rendering the tools start from (stream UICLUB, ADR 0028): a raw developed from its
 	 *  sensor data and matched to the camera (the default), or the camera's own JPEG.
 	 */
@@ -1607,6 +1621,12 @@ export type Edit_Serialize = {
 	 *  lights, never over skin, mid-tones or the blacks, 0…100.
 	 */
 	halation?: number,
+	/**
+	 *  How much of the light above white an HDR rendition shows (ADR 0029), −100…100: 0 the default
+	 *  ([`hdr_stops`]), −100 none (SDR only), 100 twice the stops, up to [`HDR_MAX_STOPS`]. Never changes
+	 *  the SDR picture, so it needs no process version.
+	 */
+	hdr?: number,
 	/**
 	 *  The base rendering the tools start from (stream UICLUB, ADR 0028): a raw developed from its
 	 *  sensor data and matched to the camera (the default), or the camera's own JPEG.
@@ -2951,7 +2971,7 @@ export type MapSettings_Serialize = {
  *  Keep-outs live in `keepouts`, in the **upright photo** (before the edit's quarter turns,
  *  straighten and crop: centre as fractions of its width and height, radii as shares of its long
  *  edge, `angle` clockwise), so a later turn or crop never moves them off the faces; every render
- *  maps them into its output (`keepout::resolve`, mirrored in gldevelop.ts). `faces` are keep-outs in
+ *  maps them into its output (`keepout::resolve`, mirrored in the GPU preview's uniforms, lib/gpu/geometry.ts). `faces` are keep-outs in
  *  the cropped output's coordinates, as edits before stream AUTOFACE stored them (and as an agent may
  *  still send them: `suggest` moves them into `keepouts` for the geometry they were made in); they
  *  render where they are, and become `keepouts` when the edit is read (`keepout::migrate`).
@@ -2966,7 +2986,7 @@ export type Mask = Mask_Serialize | Mask_Deserialize;
  *  Keep-outs live in `keepouts`, in the **upright photo** (before the edit's quarter turns,
  *  straighten and crop: centre as fractions of its width and height, radii as shares of its long
  *  edge, `angle` clockwise), so a later turn or crop never moves them off the faces; every render
- *  maps them into its output (`keepout::resolve`, mirrored in gldevelop.ts). `faces` are keep-outs in
+ *  maps them into its output (`keepout::resolve`, mirrored in the GPU preview's uniforms, lib/gpu/geometry.ts). `faces` are keep-outs in
  *  the cropped output's coordinates, as edits before stream AUTOFACE stored them (and as an agent may
  *  still send them: `suggest` moves them into `keepouts` for the geometry they were made in); they
  *  render where they are, and become `keepouts` when the edit is read (`keepout::migrate`).
@@ -2999,7 +3019,7 @@ export type Mask_Deserialize = {
  *  Keep-outs live in `keepouts`, in the **upright photo** (before the edit's quarter turns,
  *  straighten and crop: centre as fractions of its width and height, radii as shares of its long
  *  edge, `angle` clockwise), so a later turn or crop never moves them off the faces; every render
- *  maps them into its output (`keepout::resolve`, mirrored in gldevelop.ts). `faces` are keep-outs in
+ *  maps them into its output (`keepout::resolve`, mirrored in the GPU preview's uniforms, lib/gpu/geometry.ts). `faces` are keep-outs in
  *  the cropped output's coordinates, as edits before stream AUTOFACE stored them (and as an agent may
  *  still send them: `suggest` moves them into `keepouts` for the geometry they were made in); they
  *  render where they are, and become `keepouts` when the edit is read (`keepout::migrate`).
@@ -3774,6 +3794,11 @@ export type Options_Deserialize = {
 	watermarks?: Watermark_Deserialize[],
 	naming?: Naming,
 	clash?: Clash,
+	/**
+	 *  HDR (ADR 0029): a photo developed from its raw is written with a gain map (`gainmap`), so HDR
+	 *  screens show its highlights above white; other photos, and SDR viewers, get the SDR picture.
+	 */
+	hdr?: boolean,
 };
 
 /**  Everything about one export. */
@@ -3788,6 +3813,11 @@ export type Options_Serialize = {
 	watermarks: Watermark_Serialize[],
 	naming: Naming,
 	clash: Clash,
+	/**
+	 *  HDR (ADR 0029): a photo developed from its raw is written with a gain map (`gainmap`), so HDR
+	 *  screens show its highlights above white; other photos, and SDR viewers, get the SDR picture.
+	 */
+	hdr: boolean,
 };
 
 /**  What tagging did (or would do) to one photo. */
@@ -6603,7 +6633,7 @@ export type Watermark_Serialize = {
 export type Why = "Folder" | "FileName" | "Keyword" | "Caption" | "Place" | "TextInPhoto";
 
 /**
- *  A photo's matte for the Edit view's WebGL preview (`gldevelop.ts`): `w`×`h`, `data` base64 of
+ *  A photo's matte for the Edit view's WebGL preview (`develop::gpu`): `w`×`h`, `data` base64 of
  *  interleaved bytes (person, surroundings' darkness, brightness: [`Matte::rgb`]), rows top first.
  */
 export type Wire = {

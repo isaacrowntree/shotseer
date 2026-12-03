@@ -1,7 +1,7 @@
 <script lang="ts">
   // stream D: the Export sheet (J5-03…J5-08). What (this photo, the day's picks or the selection), a
   // preset for the job (from Rust: EXPORT_PRESETS) or your own size and quality, sharpening for
-  // screens, names, what happens when a file is already there, which metadata goes, a picture or text
+  // screens, HDR (ADR 0029: a gain map for photos developed from their raw), names, what happens when a file is already there, which metadata goes, a picture or text
   // watermark (stream D2: text, shadow; stream WATERMARK: your saved watermarks, ticked while they're on in
   // Settings, unticked here for this export only; "Save as my watermark" keeps the one made here), and where the files go; then progress with Cancel and a result that stays until you
   // close it, with Show in folder and Copy path. The last choices are remembered.
@@ -20,7 +20,7 @@
   let what = $state<What>(src.current.length ? (src.selected.length > 1 ? "selected" : "current") : src.selected.length ? "selected" : "picks");
   const photos = $derived(what === "current" ? src.current : what === "picks" ? src.picks : src.selected);
 
-  const DEFAULT: Options = { size: { kind: "long_edge", px: 2048 }, quality: 80, sharpen: true, include: { camera: true, caption: true, keywords: true, location: false }, watermarks: [], naming: { kind: "original" }, clash: "keep_both" };
+  const DEFAULT: Options = { size: { kind: "long_edge", px: 2048 }, quality: 80, sharpen: true, include: { camera: true, caption: true, keywords: true, location: false }, watermarks: [], naming: { kind: "original" }, clash: "keep_both", hdr: false };
   type Mark = { kind: "picture" | "text"; image: string; text: string; corner: Corner; size: number; opacity: number; shadow: boolean };
   const MARK: Mark = { kind: "picture", image: "", text: "", corner: "bottom_right", size: 0.15, opacity: 0.8, shadow: false };
   const saved = store.get<{ opts: Options; preset: string; dest: string | null; useMark: boolean; mark: Partial<Mark> }>("export", {
@@ -181,6 +181,10 @@
         <span class="row"><input id="export-quality" type="range" min="30" max="100" step="1" bind:value={opts.quality} oninput={custom} /><span class="num">{opts.quality}</span></span>
         <span></span>
         <label class="check"><input type="checkbox" id="export-sharpen" bind:checked={opts.sharpen} onchange={custom} /> Sharpen for screens</label>
+        <span></span>
+        <label class="check"><input type="checkbox" id="export-hdr" bind:checked={opts.hdr} aria-describedby="export-hdr-hint" /> HDR</label>
+        <span></span>
+        <span class="hint" id="export-hdr-hint">Photos developed from their raw keep their brightest lights above white on HDR screens (a gain map, as phones write). Everywhere else they look as usual.</span>
       </div>
       {#if plan?.width && plan?.height && photos.length === 1}
         <p class="muted" id="export-size-line">{plan.width} × {plan.height} px{plan.raw_preview ? ", from the camera's preview inside the RAW" : ""}{plan.small ? ". That preview is small: fine for screens, small for print." : ""}</p>

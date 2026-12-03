@@ -10,10 +10,14 @@
 //! the same point and the picture is exactly the full frame at half scale. [`Mode::Quads`] is the
 //! plain mean of each quad, the copy the camera match is fitted on.
 //!
+//! Linear RGB that comes demosaiced ([`Mosaic::rgb`], Sony's M and S sizes) is only levelled:
+//! full size as it is, half size and quads the plain mean of each 2×2 block (the frame at half
+//! scale, every pixel on its block's centre).
+//!
 //! Rows are made on demand, in bands, so the whole frame never sits in memory as floats; each band
 //! is spread over the cores.
 
-use super::arw::Mosaic;
+use super::sensor::Mosaic;
 use rayon::prelude::*;
 
 /// What one output pixel is made of.
@@ -37,6 +41,8 @@ pub struct Developer<'a> {
     pub width: u32,
     pub height: u32,
     gain: [[f32; 2]; 2],
+    /// Linear RGB ([`Mosaic::rgb`]): each channel's white balance over the white above black.
+    rgb_gain: [f32; 3],
     /// Half size: where red and blue sit in the quad (x, y), when the pattern is a Bayer one.
     bayer: Option<([usize; 2], [usize; 2])>,
 }
@@ -63,6 +69,7 @@ impl<'a> Developer<'a> {
     pub fn new(m: &'a Mosaic, mode: Mode, chroma: usize) -> Developer<'a> {
         let (w, h) = if mode == Mode::Full { (m.w, m.h) } else { (m.w / 2, m.h / 2) };
         let gain = [0, 1].map(|y| [0, 1].map(|x| m.wb[m.cfa[y][x] as usize] / (m.white - m.black[y][x]).max(1.0)));
+        let rgb_gain = m.wb.map(|g| g / (m.white - m.black[0][0]).max(1.0));
         let chroma = match mode {
             Mode::Full => chroma,
             Mode::Half => chroma.div_ceil(2),
@@ -71,7 +78,7 @@ impl<'a> Developer<'a> {
         let at = |c: u8| -> Vec<[usize; 2]> { (0..4).filter(|i| m.cfa[i / 2][i % 2] == c).map(|i| [i % 2, i / 2]).collect() };
         let (r, g, b) = (at(0), at(1), at(2));
         let bayer = (r.len() == 1 && g.len() == 2 && b.len() == 1).then(|| (r[0], b[0]));
-        Developer { m, mode, chroma, width: w as u32, height: h as u32, gain, bayer }
+        Developer { m, mode, chroma, width: w as u32, height: h as u32, gain, rgb_gain, bayer }
     }
 
     /// Crop pixel (x, y): black subtracted, scaled to 0…1 and white balanced. Clipped at 1 (the
@@ -99,6 +106,7 @@ impl<'a> Developer<'a> {
         let r = self.chroma;
         let (b0, b1) = (y0.saturating_sub(r), (y1 + r).min(self.height as usize));
         let mut band = match (self.mode, self.bayer) {
+            _ if self.m.rgb => self.rgb_band(b0, b1),
             (Mode::Full, _) => self.mhc_band(b0, b1),
             (Mode::Half, Some((rp, bp))) => self.half_band(b0, b1, rp, bp),
             _ => self.quads(b0, b1),
@@ -109,6 +117,32 @@ impl<'a> Developer<'a> {
         band.drain(..(y0 - b0) * w * 3);
         band.truncate((y1 - y0) * w * 3);
         band
+    }
+
+    /// Linear RGB rows: each pixel levelled (full size), or each 2×2 block's mean.
+    fn rgb_band(&self, y0: usize, y1: usize) -> Vec<f32> {
+        let (m, w) = (self.m, self.width as usize);
+        let k = if self.mode == Mode::Full { 1 } else { 2 };
+        let at = |x: usize, y: usize, c: usize| {
+            let v = m.data[((m.oy + y) * m.stride + m.ox + x) * 3 + c] as f32;
+            ((v - m.black[0][0]) * self.rgb_gain[c]).clamp(0.0, 1.0)
+        };
+        let mut out = vec![0f32; (y1 - y0) * w * 3];
+        out.par_chunks_mut(w * 3).enumerate().for_each(|(j, row)| {
+            let y = k * (y0 + j);
+            for (x, px) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+                *px = [0, 1, 2].map(|c| {
+                    let mut s = 0.0;
+                    for dy in 0..k {
+                        for dx in 0..k {
+                            s += at(k * x + dx, y + dy, c);
+                        }
+                    }
+                    s / (k * k) as f32
+                });
+            }
+        });
+        out
     }
 
     /// Each quad's colours averaged where they sit.
@@ -293,7 +327,7 @@ mod tests {
             .flat_map(|y| (0..w).map(move |x| (y, x)))
             .map(|(y, x)| (f(x, y)[cfa[y & 1][x & 1] as usize] * 15000.0) as u16 + 512)
             .collect();
-        Mosaic { data, stride: w, ox: 0, oy: 0, w, h, black: [[512.0; 2]; 2], white: 15512.0, cfa, wb: [1.0, 1.0, 1.0] }
+        Mosaic { data, stride: w, ox: 0, oy: 0, w, h, black: [[512.0; 2]; 2], white: 15512.0, cfa, wb: [1.0, 1.0, 1.0], rgb: false }
     }
 
     fn mosaic(w: usize, h: usize, f: impl Fn(usize, usize) -> [f32; 3]) -> Mosaic {
@@ -354,6 +388,44 @@ mod tests {
                         // 16-bit quantisation of the mosaic: a few 1e-5.
                         assert!((v - want).abs() < 2e-4, "{cfa:?} ({qx}, {qy}) channel {c}: {v} vs {want}");
                     }
+                }
+            }
+        }
+    }
+
+    /// Linear RGB (Sony's M / S sizes) isn't demosaiced: full size is each pixel levelled and white
+    /// balanced, half size and quads each 2×2 block's mean (the frame at half scale), a crop's
+    /// origin honoured.
+    #[test]
+    fn linear_rgb_is_levelled_not_demosaiced() {
+        let (sw, sh, ox, oy, w, h) = (40, 30, 3, 2, 32, 24);
+        let f = |x: usize, y: usize| [x as f32 / sw as f32, y as f32 / sh as f32, ((x * 7 + y * 3) % 11) as f32 / 11.0];
+        let (black, white, wb) = (1024.0, 16895.0, [1.0, 1.0, 1.0]);
+        let data: Vec<u16> =
+            (0..sh).flat_map(|y| (0..sw).flat_map(move |x| f(x, y).map(|v| (black + v * (white - black)).round() as u16))).collect();
+        let m = Mosaic { data, stride: sw, ox, oy, w, h, black: [[black; 2]; 2], white, cfa: [[0, 1], [1, 2]], wb, rgb: true };
+        let lev = |x: usize, y: usize| f(ox + x, oy + y).map(|v| ((black + v * (white - black)).round() - black) / (white - black));
+        let full = Developer::new(&m, Mode::Full, 0);
+        assert_eq!((full.width, full.height), (w as u32, h as u32));
+        let rows = full.rows(0, h as u32);
+        for y in 0..h {
+            for x in 0..w {
+                let got = &rows[(y * w + x) * 3..][..3];
+                let want = lev(x, y);
+                assert!((0..3).all(|c| (got[c] - want[c]).abs() < 1e-6), "({x}, {y}): {got:?} vs {want:?}");
+            }
+        }
+        for mode in [Mode::Half, Mode::Quads] {
+            let half = Developer::new(&m, mode, 0);
+            assert_eq!((half.width, half.height), (w as u32 / 2, h as u32 / 2));
+            let rows = half.rows(0, half.height);
+            for y in 0..h / 2 {
+                for x in 0..w / 2 {
+                    let got = &rows[(y * w / 2 + x) * 3..][..3];
+                    let want = [0, 1, 2].map(|c| {
+                        (lev(2 * x, 2 * y)[c] + lev(2 * x + 1, 2 * y)[c] + lev(2 * x, 2 * y + 1)[c] + lev(2 * x + 1, 2 * y + 1)[c]) / 4.0
+                    });
+                    assert!((0..3).all(|c| (got[c] - want[c]).abs() < 1e-6), "{mode:?} ({x}, {y}): {got:?} vs {want:?}");
                 }
             }
         }

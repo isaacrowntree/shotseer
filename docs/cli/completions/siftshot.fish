@@ -732,6 +732,7 @@ complete -c siftshot -n "__fish_siftshot_using_subcommand render" -l size -d 'Lo
 complete -c siftshot -n "__fish_siftshot_using_subcommand render" -l suggested -d 'With the photo\'s suggested edit applied'
 complete -c siftshot -n "__fish_siftshot_using_subcommand render" -l camera-picture -d 'Start from the camera\'s own JPEG instead of developing the raw\'s sensor data (to compare; Settings `develop_from_raw` sets the default)'
 complete -c siftshot -n "__fish_siftshot_using_subcommand render" -l check -d 'Also check the face keep-outs (always with --suggested)'
+complete -c siftshot -n "__fish_siftshot_using_subcommand render" -l hdr -d 'Write an HDR JPEG (ADR 0029): the SDR picture with a gain map, so HDR screens show the raw\'s lights above white (at the edit\'s HDR amount). A photo with nothing above white, or not developed from its raw, stays a plain JPEG'
 complete -c siftshot -n "__fish_siftshot_using_subcommand render" -l json -d 'Print the result as JSON (docs/cli/json.md); messages go to stderr'
 complete -c siftshot -n "__fish_siftshot_using_subcommand render" -s h -l help -d 'Print help'
 complete -c siftshot -n "__fish_siftshot_using_subcommand migrate-keepouts" -s n -l dry-run -d 'Say what would move; write nothing'

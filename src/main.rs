@@ -631,6 +631,11 @@ pub(crate) enum Cmd {
         /// Also check the face keep-outs (always with --suggested).
         #[arg(long)]
         check: bool,
+        /// Write an HDR JPEG (ADR 0029): the SDR picture with a gain map, so HDR screens show the
+        /// raw's lights above white (at the edit's HDR amount). A photo with nothing above white, or
+        /// not developed from its raw, stays a plain JPEG.
+        #[arg(long)]
+        hdr: bool,
     },
     /// Move face keep-outs saved in the cropped output's coordinates (edits before stream AUTOFACE)
     /// into the upright photo, through each edit's own crop, straighten and turns: the picture is
@@ -1830,8 +1835,8 @@ fn run(cmd: Cmd) -> Result<()> {
             };
             cli::aiedit::suggest_edit(file, params, auto, style, reason, !no_check, !no_fix, dry_run, yes)
         }
-        Cmd::Render { file, suggested, out, size, camera_picture, check } => {
-            cli::aiedit::render(file, suggested, out, size, camera_picture, check)
+        Cmd::Render { file, suggested, out, size, camera_picture, check, hdr } => {
+            cli::aiedit::render(file, suggested, out, size, camera_picture, check, hdr)
         }
         Cmd::MigrateKeepouts { targets, dry_run, yes } => cli::aiedit::migrate_keepouts(targets, dry_run, yes),
         Cmd::Suggestions { day, .. } => cli::aiedit::suggestions(day),

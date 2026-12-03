@@ -3,7 +3,7 @@
 //! faces they leave alone are ellipses kept in the **upright photo** (`Mask::keepouts`: before the
 //! edit's quarter turns, straighten and crop), so the owner can turn or crop afterwards and every
 //! keep-out stays on its face. Each render maps them into its own output ([`resolve`], called by
-//! `render_decoded`; mirrored by `resolveKeepouts` in gldevelop.ts) as output-frame ellipses in
+//! `render_decoded`; mirrored by the GPU preview's uniforms, `develop::gpu::uniforms`) as output-frame ellipses in
 //! `Mask::faces`, which is what the renderers read.
 //!
 //! Edits made before this kept their keep-outs in `Mask::faces`, in the cropped output of the

@@ -332,7 +332,7 @@ The gap is **reading**. siftshot can't show or keep a photo's Lightroom edit.
 
 - Develop runs on the **camera's embedded full-size JPEG**: 8-bit `RgbImage`, with rayon (`src/develop.rs`).
 - WebGL preview mirror in `gldevelop.ts`, `glens.ts` and `gldust.ts`, checked by the UI e2e.
-- DNG raw develop only when a DNG carries no preview (`src/dng.rs`, `src/ljpeg.rs`).
+- DNG raw develop only when a DNG carries no preview (`src/dng.rs`, reading through craft-raw).
 - Lens correction (ADR 0016): file data first (Sony params, DNG opcodes), then lensfun as a downloaded component, as a 64-entry radial table applied in linear light.
 - HEIF through ImageIO on the Mac.
 
@@ -639,7 +639,7 @@ UI tests use their own Headless harness (~130 files) plus egui_kittest. `xtask p
 
 | Rank | Recommendation | Verdict | Why |
 |---|---|---|---|
-| 1 | **Hostile-input sweep plus fuzz targets** for siftshot's parsers of untrusted bytes: `xmp::doc` (sidecars from anywhere), `preview.rs` / `media::open_tiff` (cards), `dng.rs` / `ljpeg.rs`, the MP4 `mvhd` reader, Sony XML, and the sync protocol. Add each crash input to a `tests/fixtures/hostile/` sweep. | **Adopt** | Cards and sidecars are untrusted input, and sync is a network surface. siftshot has `sanitize()` for edits but no systematic parser hardening. |
+| 1 | **Hostile-input sweep plus fuzz targets** for siftshot's parsers of untrusted bytes: `xmp::doc` (sidecars from anywhere), `preview.rs` / `media::open_tiff` (cards), `dng.rs`, the MP4 `mvhd` reader, Sony XML, and the sync protocol. Add each crash input to a `tests/fixtures/hostile/` sweep. | **Adopt** | Cards and sidecars are untrusted input, and sync is a network surface. siftshot has `sanitize()` for edits but no systematic parser hardening. |
 | 2 | **Crate-root lint gate** for the library: `#![forbid(unsafe_code)]` except in named modules (`apple/`, `tether::usb`, `faces::vision`), plus `deny(clippy::unwrap_used, expect_used, panic)` outside tests, with `clippy.toml` `allow-unwrap-in-tests`. Check it with an xtask `roots` step. | **Adopt** (gradually) | Most of the ~809 unwraps are in tests; the rest are latent panics in a desktop app. LightCraft's `roots.rs` is ~100 lines to copy (MIT/Apache). |
 | 3 | **proptest** for the geometry and XMP maths: `clamp_crop`, `fill_scale`, `lr_crop` / `lr_white_balance` round trips, `merge` idempotence (merge twice gives the same bytes), `Edit::sanitize` totality. | Adopt | Relation properties ("inside the frame", "idempotent") catch exactly the bugs an XMP or crop mapping produces. |
 | 4 | **`skip!` with a reason, reported by `xtask check`** for tests that need models, Vision, a GPU or a camera (e.g. `tests/text_parity.rs`). | Adopt | Skipped work becomes visible instead of silently green. |

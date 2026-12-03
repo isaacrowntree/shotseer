@@ -1,5 +1,5 @@
 //! Process 5's Halation (stream FILM): CineStill 800T's red-orange fringe around the brightest lights.
-//! Mirrored in `app/frontend/src/lib/gldevelop.ts` (its halation passes).
+//! Mirrored in `src/develop/gpu` (the Edit view's shaders) (its halation passes).
 //!
 //! On film, light from a bright source passes through the emulsion, reflects off the base and the
 //! pressure plate and comes back to expose the red-sensitive layer around it; CineStill has no remjet

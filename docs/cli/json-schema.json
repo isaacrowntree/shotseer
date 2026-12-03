@@ -2918,7 +2918,7 @@
         "type": "object"
       },
       "Mask": {
-        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people). The face keep-outs (process 3) are the faces Pop and Sheen leave alone:\nSheen is for long hair, never faces or the wisps at their edge.\n\nKeep-outs live in `keepouts`, in the **upright photo** (before the edit's quarter turns,\nstraighten and crop: centre as fractions of its width and height, radii as shares of its long\nedge, `angle` clockwise), so a later turn or crop never moves them off the faces; every render\nmaps them into its output (`keepout::resolve`, mirrored in gldevelop.ts). `faces` are keep-outs in\nthe cropped output's coordinates, as edits before stream AUTOFACE stored them (and as an agent may\nstill send them: `suggest` moves them into `keepouts` for the geometry they were made in); they\nrender where they are, and become `keepouts` when the edit is read (`keepout::migrate`).",
+        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people). The face keep-outs (process 3) are the faces Pop and Sheen leave alone:\nSheen is for long hair, never faces or the wisps at their edge.\n\nKeep-outs live in `keepouts`, in the **upright photo** (before the edit's quarter turns,\nstraighten and crop: centre as fractions of its width and height, radii as shares of its long\nedge, `angle` clockwise), so a later turn or crop never moves them off the faces; every render\nmaps them into its output (`keepout::resolve`, mirrored in the GPU preview's uniforms, lib/gpu/geometry.ts). `faces` are keep-outs in\nthe cropped output's coordinates, as edits before stream AUTOFACE stored them (and as an agent may\nstill send them: `suggest` moves them into `keepouts` for the geometry they were made in); they\nrender where they are, and become `keepouts` when the edit is read (`keepout::migrate`).",
         "properties": {
           "ellipses": {
             "items": {
@@ -7936,6 +7936,10 @@
       "file": {
         "type": "string"
       },
+      "gain_map": {
+        "description": "The file carries an HDR gain map (--hdr, and the photo has light above white to show).",
+        "type": "boolean"
+      },
       "height": {
         "format": "uint32",
         "minimum": 0,
@@ -7971,7 +7975,8 @@
       "height",
       "suggested",
       "stats",
-      "keepouts"
+      "keepouts",
+      "gain_map"
     ],
     "title": "RenderOut",
     "type": "object"
@@ -8746,7 +8751,7 @@
         "type": "object"
       },
       "Mask": {
-        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people). The face keep-outs (process 3) are the faces Pop and Sheen leave alone:\nSheen is for long hair, never faces or the wisps at their edge.\n\nKeep-outs live in `keepouts`, in the **upright photo** (before the edit's quarter turns,\nstraighten and crop: centre as fractions of its width and height, radii as shares of its long\nedge, `angle` clockwise), so a later turn or crop never moves them off the faces; every render\nmaps them into its output (`keepout::resolve`, mirrored in gldevelop.ts). `faces` are keep-outs in\nthe cropped output's coordinates, as edits before stream AUTOFACE stored them (and as an agent may\nstill send them: `suggest` moves them into `keepouts` for the geometry they were made in); they\nrender where they are, and become `keepouts` when the edit is read (`keepout::migrate`).",
+        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people). The face keep-outs (process 3) are the faces Pop and Sheen leave alone:\nSheen is for long hair, never faces or the wisps at their edge.\n\nKeep-outs live in `keepouts`, in the **upright photo** (before the edit's quarter turns,\nstraighten and crop: centre as fractions of its width and height, radii as shares of its long\nedge, `angle` clockwise), so a later turn or crop never moves them off the faces; every render\nmaps them into its output (`keepout::resolve`, mirrored in the GPU preview's uniforms, lib/gpu/geometry.ts). `faces` are keep-outs in\nthe cropped output's coordinates, as edits before stream AUTOFACE stored them (and as an agent may\nstill send them: `suggest` moves them into `keepouts` for the geometry they were made in); they\nrender where they are, and become `keepouts` when the edit is read (`keepout::migrate`).",
         "properties": {
           "ellipses": {
             "items": {
@@ -9167,7 +9172,7 @@
         "type": "object"
       },
       "Mask": {
-        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people). The face keep-outs (process 3) are the faces Pop and Sheen leave alone:\nSheen is for long hair, never faces or the wisps at their edge.\n\nKeep-outs live in `keepouts`, in the **upright photo** (before the edit's quarter turns,\nstraighten and crop: centre as fractions of its width and height, radii as shares of its long\nedge, `angle` clockwise), so a later turn or crop never moves them off the faces; every render\nmaps them into its output (`keepout::resolve`, mirrored in gldevelop.ts). `faces` are keep-outs in\nthe cropped output's coordinates, as edits before stream AUTOFACE stored them (and as an agent may\nstill send them: `suggest` moves them into `keepouts` for the geometry they were made in); they\nrender where they are, and become `keepouts` when the edit is read (`keepout::migrate`).",
+        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people). The face keep-outs (process 3) are the faces Pop and Sheen leave alone:\nSheen is for long hair, never faces or the wisps at their edge.\n\nKeep-outs live in `keepouts`, in the **upright photo** (before the edit's quarter turns,\nstraighten and crop: centre as fractions of its width and height, radii as shares of its long\nedge, `angle` clockwise), so a later turn or crop never moves them off the faces; every render\nmaps them into its output (`keepout::resolve`, mirrored in the GPU preview's uniforms, lib/gpu/geometry.ts). `faces` are keep-outs in\nthe cropped output's coordinates, as edits before stream AUTOFACE stored them (and as an agent may\nstill send them: `suggest` moves them into `keepouts` for the geometry they were made in); they\nrender where they are, and become `keepouts` when the edit is read (`keepout::migrate`).",
         "properties": {
           "ellipses": {
             "items": {

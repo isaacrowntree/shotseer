@@ -236,7 +236,7 @@ fn decode_unguarded(path: &Path, max: u32, source: u32, fit_to_max: bool) -> Opt
         }
         Kind::Raw => {
             let o = read_meta(path).map(|m| m.orientation).unwrap_or(1);
-            let dng = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("dng"));
+            let dng = crate::media::format(path) == Some(crate::media::Format::Dng);
             let pre = embedded(path, source);
             // A DNG whose previews are too small (DNG Converter often keeps only a 256 px
             // thumbnail): develop the raw data instead of blowing the thumbnail up.
@@ -266,14 +266,18 @@ fn decode_unguarded(path: &Path, max: u32, source: u32, fit_to_max: bool) -> Opt
             };
             (img, o)
         }
-        // stream MAC: HEIF / HEIC / HIF are HEVC inside: ImageIO on a Mac; elsewhere nothing reads
-        // them yet, and `undecodable` says so instead of a blank tile.
+        // HEIF / HEIC / HIF are HEVC inside: `craft-heif` on every OS (upright, HDR files as their SDR
+        // picture), ImageIO on a Mac for what it refuses.
         Kind::Jpeg if is_heif(path) => {
-            #[cfg(target_os = "macos")]
-            let decoded = crate::apple::imageio::decode(path, max);
-            #[cfg(not(target_os = "macos"))]
-            let decoded: Option<(RgbImage, u16)> = None;
-            decoded?
+            if let Some(h) = crate::heif::decode(path, max) {
+                (h.image, 1)
+            } else {
+                #[cfg(target_os = "macos")]
+                let decoded = crate::apple::imageio::decode(path, max);
+                #[cfg(not(target_os = "macos"))]
+                let decoded: Option<(RgbImage, u16)> = None;
+                decoded?
+            }
         }
         Kind::Jpeg => {
             let o = read_meta(path).map(|m| m.orientation).unwrap_or(1);
@@ -289,11 +293,12 @@ fn decode_unguarded(path: &Path, max: u32, source: u32, fit_to_max: bool) -> Opt
 
 /// HEIF family (HEVC-coded stills: iPhone HEIC, Sony HIF).
 pub fn is_heif(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "heic" | "heif" | "hif"))
+    crate::media::format(path) == Some(crate::media::Format::Heif)
 }
 
-/// Why this computer can't show `path`, in a plain sentence, or None when it can (or should).
-/// HEIF is decoded by ImageIO on a Mac; Windows has no decoder here yet, so its tiles say so.
+/// Why this computer can't show `path`, in a plain sentence, or None when it can (or should). Asked
+/// only after decoding failed: a HEIF `craft-heif` doesn't read (an image sequence, an overlay…) and,
+/// on a Mac, ImageIO didn't either.
 pub fn undecodable(path: &Path) -> Option<&'static str> {
     if !is_heif(path) {
         return None;
@@ -302,7 +307,9 @@ pub fn undecodable(path: &Path) -> Option<&'static str> {
     if crate::apple::enabled() {
         return None;
     }
-    Some("Siftshot can't show HEIF photos on this computer yet. They're imported and kept; open them in another app.")
+    let bytes = std::fs::read(path).ok()?;
+    matches!(craft_heif::probe(&bytes), Err(craft_heif::Error::Unsupported(_)))
+        .then_some("Siftshot can't show this kind of HEIF photo yet. It's imported and kept; open it in another app.")
 }
 
 /// `C0001M01.XML` → `C0001.MP4` beside it.
@@ -355,21 +362,55 @@ pub fn decode_jpeg(bytes: &[u8], w: u32) -> Option<RgbImage> {
     }
 }
 
-pub fn fit(img: RgbImage, w: u32) -> RgbImage {
+/// An 8-bit image of any layout the render's steps handle (RGB pictures, one-channel planes): each
+/// step ([`fit`], [`resize`], [`orient`], `develop::geometry`, `lens::correct`) has one
+/// implementation for all of them.
+pub trait Px: image::Pixel<Subpixel = u8> + Send + Sync + 'static {
+    /// The image as RGB, for the steps that only light has (dust): None for other layouts.
+    fn as_rgb_mut(_: &mut Buf<Self>) -> Option<&mut RgbImage> {
+        None
+    }
+}
+impl Px for image::Rgb<u8> {
+    fn as_rgb_mut(img: &mut RgbImage) -> Option<&mut RgbImage> {
+        Some(img)
+    }
+}
+impl Px for image::Luma<u8> {}
+
+/// What a layer of a render holds, for the steps that treat light differently from other values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layer {
+    /// The picture: sRGB colour. Vignetting is corrected in its linear light; dust is taken out of it.
+    Light,
+    /// A ratio between two renditions (the HDR gain plane): moved with the picture, never brightened.
+    Ratio,
+}
+
+/// An image of a [`Px`] layout.
+pub type Buf<P> = image::ImageBuffer<P, Vec<u8>>;
+
+/// At most `w` px on the long edge, area-averaged (like `imageops::thumbnail`, SIMD).
+pub fn fit<P: Px>(img: Buf<P>, w: u32) -> Buf<P>
+where
+    Buf<P>: fast_image_resize::IntoImageView + fast_image_resize::IntoImageViewMut,
+{
     let (iw, ih) = img.dimensions();
     let long = iw.max(ih);
     if long <= w {
         return img;
     }
     let s = w as f32 / long as f32;
-    // Area-average (like `imageops::thumbnail`), SIMD.
     resize(&img, ((iw as f32 * s).round() as u32).max(1), ((ih as f32 * s).round() as u32).max(1), fast_image_resize::FilterType::Box)
 }
 
 /// Resize with SIMD convolution (several times faster than `imageops`).
-pub fn resize(img: &RgbImage, w: u32, h: u32, filter: fast_image_resize::FilterType) -> RgbImage {
+pub fn resize<P: Px>(img: &Buf<P>, w: u32, h: u32, filter: fast_image_resize::FilterType) -> Buf<P>
+where
+    Buf<P>: fast_image_resize::IntoImageView + fast_image_resize::IntoImageViewMut,
+{
     use fast_image_resize::{ResizeAlg, ResizeOptions, Resizer};
-    let mut dst = RgbImage::new(w, h);
+    let mut dst = Buf::<P>::new(w, h);
     let opts = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(filter));
     match Resizer::new().resize(img, &mut dst, &opts) {
         Ok(()) => dst,
@@ -377,7 +418,8 @@ pub fn resize(img: &RgbImage, w: u32, h: u32, filter: fast_image_resize::FilterT
     }
 }
 
-pub fn orient(img: RgbImage, o: u16) -> RgbImage {
+/// Turned upright from EXIF orientation `o`.
+pub fn orient<P: Px>(img: Buf<P>, o: u16) -> Buf<P> {
     match o {
         2 => imageops::flip_horizontal(&img),
         3 => imageops::rotate180(&img),
@@ -394,7 +436,7 @@ pub fn orient(img: RgbImage, o: u16) -> RgbImage {
 /// quarter clockwise (the edit's 90° rotation): every render path, spot mapping included, then takes the
 /// turned photo as if the camera had written that orientation. Each orientation is a rotation (clockwise
 /// quarters, `rotate90` first) followed by an optional horizontal flip; turning a flipped one turns it the
-/// other way under the flip. Mirrored in `app/frontend/src/lib/gldevelop.ts` (`turn`).
+/// other way under the flip. Mirrored in `src/develop/gpu` (the Edit view's shaders) (`turn`).
 pub fn turn(o: u16, quarter: u8) -> u16 {
     const CODES: [(u8, bool); 8] = [(0, false), (0, true), (2, false), (2, true), (1, true), (1, false), (3, true), (3, false)];
     let (r, f) = CODES[usize::from(o.clamp(1, 8) - 1)];

@@ -104,6 +104,8 @@ pub struct RenderOut {
     pub keepouts: Vec<Ellipse>,
     /// The keep-out check (with --suggested, or --check).
     pub check: Option<Check>,
+    /// The file carries an HDR gain map (--hdr, and the photo has light above white to show).
+    pub gain_map: bool,
 }
 
 /// `migrate-keepouts --json`.
@@ -428,7 +430,7 @@ pub fn suggest_edit(
     Ok(())
 }
 
-pub fn render(file: PathBuf, suggested: bool, out_file: PathBuf, size: u32, camera_picture: bool, check: bool) -> Result<()> {
+pub fn render(file: PathBuf, suggested: bool, out_file: PathBuf, size: u32, camera_picture: bool, check: bool, hdr: bool) -> Result<()> {
     there(&file)?;
     if camera_picture {
         // SAFETY: set once, before any other thread of this one-command process reads the environment.
@@ -447,8 +449,23 @@ pub fn render(file: PathBuf, suggested: bool, out_file: PathBuf, size: u32, came
     if let Some(d) = out_file.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(d)?;
     }
-    std::fs::write(&out_file, siftshot::preview::encode_jpeg(&s.image, 88).ok_or_else(|| anyhow::anyhow!("couldn't encode"))?)?;
-    say!("{}", out_file.display());
+    // HDR: the export path (the same SDR picture, with its gain map); otherwise the picture as rendered.
+    let bytes = if hdr {
+        use siftshot::develop::export::{Include, Options, Size, encode};
+        let opts = Options {
+            size: Size::LongEdge { px: size.clamp(128, 8192) },
+            quality: 88,
+            include: Include { camera: true, caption: false, keywords: false, location: false },
+            hdr: true,
+            ..Options::default()
+        };
+        encode(&file, &edit, &opts).map_err(|e| fail(Code::Failed, format!("couldn't render {}: {e:#}", file.display())))?
+    } else {
+        siftshot::preview::encode_jpeg(&s.image, 88).ok_or_else(|| anyhow::anyhow!("couldn't encode"))?
+    };
+    let gain_map = hdr && siftshot::develop::export::gainmap::has_gain_map(&bytes);
+    std::fs::write(&out_file, bytes)?;
+    say!("{}{}", out_file.display(), if hdr && !gain_map { " (no light above white to show: a plain JPEG)" } else { "" });
     let checked = if suggested || check {
         let engine = siftshot::faces::Engine::load();
         let (_, all) = faces(std::slice::from_ref(&file), engine.as_ref()).pop().unwrap_or_default();
@@ -472,6 +489,7 @@ pub fn render(file: PathBuf, suggested: bool, out_file: PathBuf, size: u32, came
                 stats: s.stats,
                 keepouts,
                 check: checked,
+                gain_map,
             },
         )?;
     }

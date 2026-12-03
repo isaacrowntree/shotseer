@@ -319,7 +319,13 @@ fn newest_mtime(dir: &Path) -> Option<std::time::SystemTime> {
 /// Generated from the Rust source by tests, committed, and checked for drift by `check` and CI:
 /// the frontend's commands, events and types (tauri-specta, a test in app/src/main.rs) and the
 /// CLI's man pages, completions and reference page (clap, src/cli/docs.rs).
-const GENERATED: &[&str] = &["app/frontend/src/lib/bindings.ts", "docs/cli", "site/cli.html"];
+const GENERATED: &[&str] = &[
+    "app/frontend/src/lib/bindings.ts",
+    "app/frontend/src/lib/gpu/shaders.gen.ts",
+    "app/frontend/src/lib/gpu/vectors.gen.json",
+    "docs/cli",
+    "site/cli.html",
+];
 
 /// The app's tests, which write `bindings.ts`. The app builds only for Windows from WSL, so there the
 /// tests are a Windows program (WSL runs it; it needs WebView2Loader.dll beside it).
@@ -376,6 +382,8 @@ fn generate() -> Result<()> {
     ui()?; // the app embeds app/dist
     app_tests()?;
     run(cargo().args(["test", "-q", "--bin", "siftshot", "cli_docs"]))?;
+    // The Edit view's shaders (WGSL → GLSL by naga) and the uniform vectors the frontend is checked with.
+    run(cargo().args(["test", "-q", "--lib", "develop::gpu::tests"]))?;
     if root().join("app/frontend/node_modules").is_dir() {
         shortcuts(false)?;
         tokens()?;
@@ -523,6 +531,11 @@ fn check() -> Result<()> {
         run(Command::new(&node).current_dir(&broker).args(["node_modules/vitest/vitest.mjs", "run"]))?;
     }
     run(cargo().args(["test", "-q", "--workspace", "--exclude", "siftshot-app", "--exclude", "siftshot-e2e"]))?;
+    // The GPU preview's uniforms (lib/gpu/uniforms.ts) against Rust's (develop::gpu::uniforms), on the
+    // vectors the tests above just wrote.
+    if let Some(node) = which("node") {
+        run(Command::new(&node).current_dir(&fe).arg("scripts/gpu-vectors-check.mjs"))?;
+    }
     oss::check()?; // licence policy (cargo-deny) and fresh third-party notices
     // The UI test's own unit tests (key specs, macOS key codes); the UI test itself is `cargo xtask e2e`.
     run(cargo().args(["test", "-q", "-p", "siftshot-e2e", "--lib"]))?;

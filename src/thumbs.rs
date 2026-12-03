@@ -703,13 +703,33 @@ impl Thumbs {
         if !crate::rawdev::develops(path) {
             return self.get(path, w);
         }
+        self.developed(path, w, false).or_else(|| self.get(path, w))
+    }
+
+    /// The HDR gain plane of [`Thumbs::get_developed`]'s picture (ADR 0029): same rung, upright, an
+    /// 8-bit grey PNG of `rawdev`'s codes ([`crate::rawdev::gain_of`]), cached beside it; None for a
+    /// photo that isn't developed from raw (no HDR to show).
+    pub fn get_developed_gain(&self, path: &Path, w: u32) -> Option<(Arc<Vec<u8>>, Source)> {
+        if !crate::rawdev::develops(path) {
+            return None;
+        }
+        self.developed(path, w, true)
+    }
+
+    /// The develop (`gain` false: its picture, JPEG; true: its gain plane, PNG), from memory, disk, or
+    /// developed now (both kept, so asking for the other one next costs nothing).
+    fn developed(&self, path: &Path, w: u32, gain: bool) -> Option<(Arc<Vec<u8>>, Source)> {
         let rung = rung_for(w);
         let px = match rung {
             Rung::Px(r) => r,
             Rung::Full => w.min(8192),
         };
         let fp = self.fps.key(path)?;
-        let name = blake3::hash(format!("t5|d{}|{fp}|{px}", crate::rawdev::VERSION).as_bytes()).to_hex()[..32].to_string();
+        let key = |g: bool| {
+            let tag = if g { "g" } else { "" };
+            blake3::hash(format!("t5|d{}{tag}|{fp}|{px}", crate::rawdev::VERSION).as_bytes()).to_hex()[..32].to_string()
+        };
+        let name = key(gain);
         if let Some(b) = self.mem.get(&name) {
             self.stats.memory.fetch_add(1, Relaxed);
             return Some((b, Source::Memory));
@@ -720,18 +740,29 @@ impl Thumbs {
             self.mem.insert(&name, b.clone());
             return Some((b, Source::Disk));
         }
-        let d = crate::develop::decode_for_render(path, px)?;
-        if !d.developed {
-            // It failed just now (remembered by `rawdev`): the plain picture, not cached as developed.
-            return self.get(path, w);
+        // It failed just now (remembered by `rawdev`): the caller serves the plain picture, nothing
+        // is cached as developed.
+        let d = crate::develop::decode_for_render(path, px).filter(|d| d.developed)?;
+        let picture = preview::encode_jpeg(&preview::orient(d.image, d.orientation), 92)?;
+        let plane = d.gain.and_then(|g| {
+            let mut out = Vec::new();
+            preview::orient(g, d.orientation).write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).ok()?;
+            Some(out)
+        });
+        let mut found = None;
+        for (g, bytes) in [(false, Some(picture)), (true, plane)] {
+            let Some(mut bytes) = bytes else { continue };
+            bytes.shrink_to_fit();
+            let b = Arc::new(bytes);
+            let n = key(g);
+            self.disk.put(&n, &b);
+            if g == gain {
+                self.mem.insert(&n, b.clone());
+                found = Some(b);
+            }
         }
-        let mut bytes = preview::encode_jpeg(&preview::orient(d.image, d.orientation), 92)?;
-        bytes.shrink_to_fit();
-        let b = Arc::new(bytes);
-        self.disk.put(&name, &b);
-        self.mem.insert(&name, b.clone());
         self.stats.rendered.fetch_add(1, Relaxed);
-        Some((b, Source::Rendered))
+        found.map(|b| (b, Source::Rendered))
     }
 }
 

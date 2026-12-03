@@ -467,7 +467,7 @@ impl Profile {
                 }
             })
         });
-        let r = Radial { center, dist: d, vig: v };
+        let r = Radial { center, dist: d, vig: v, framed: false };
         (!r.is_identity()).then_some((r, Parts { distortion: dist_on, vignetting: vig_on, ca: ca_on }))
     }
 }

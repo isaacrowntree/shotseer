@@ -376,6 +376,14 @@ fn pct(a: f32, b: f32) -> u32 {
     if b > 0.0 { (100.0 * a / b).round().clamp(0.0, 100.0) as u32 } else { 0 }
 }
 
+/// Misfires (blank, black or white frames): the first rule that holds marks the frame, with its reason.
+type Rule = (fn(&Signals) -> bool, fn(&Signals) -> String);
+const MISFIRES: &[Rule] = &[
+    (|s| s.brightness < 0.04 || s.clipped_dark > 0.85, |s| format!("almost black ({}% of the frame is black)", pct(s.clipped_dark, 1.0))),
+    (|s| s.brightness > 0.96 || s.clipped_bright > 0.85, |s| format!("blown out ({}% of the frame is white)", pct(s.clipped_bright, 1.0))),
+    (|s| s.detail < 0.025, |_| "no detail: an empty or covered frame".into()),
+];
+
 /// Flag and rank with the stacks given (a shot in none is on its own). Only bursts and your own
 /// stacks get a best frame and "softer than the rest" (`StackKind::ranked`); a bracket or a tool's
 /// stack is kept as it is (J3-04). Every call carries its reason, with the numbers behind it (E-A4).
@@ -388,16 +396,9 @@ pub fn analyse_groups(signals: &[Option<Signals>], groups: &[Group], o: &Options
     // Misfires: blank, black or white frames.
     for (i, s) in signals.iter().enumerate() {
         let Some(s) = s else { continue };
-        let v = &mut verdicts[i];
-        if s.brightness < 0.04 || s.clipped_dark > 0.85 {
-            v.misfire = true;
-            v.reasons.push(format!("almost black ({}% of the frame is black)", pct(s.clipped_dark, 1.0)));
-        } else if s.brightness > 0.96 || s.clipped_bright > 0.85 {
-            v.misfire = true;
-            v.reasons.push(format!("blown out ({}% of the frame is white)", pct(s.clipped_bright, 1.0)));
-        } else if s.detail < 0.025 {
-            v.misfire = true;
-            v.reasons.push("no detail: an empty or covered frame".into());
+        if let Some((_, why)) = MISFIRES.iter().find(|(is, _)| is(s)) {
+            verdicts[i].misfire = true;
+            verdicts[i].reasons.push(why(s));
         }
     }
 

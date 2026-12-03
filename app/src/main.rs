@@ -142,6 +142,8 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
         .constant("PROCESS", siftshot::develop::PROCESS)
         .constant("EXPORT_PRESETS", siftshot::develop::export::PRESETS)
         .constant("COPY_TOOLS", siftshot::develop::history::COPY_TOOLS)
+        // The file formats Siftshot knows, by extension (media::FORMATS).
+        .constant("MEDIA_FORMATS", siftshot::media::FORMATS)
         // Sizes and counts are far below 2^53; they've always been plain numbers in the UI.
         .dangerously_cast_bigints_to_number()
         // Floats as `number`: siftshot never sends NaN or infinity (serde_json would make them null).

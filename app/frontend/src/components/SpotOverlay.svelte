@@ -6,7 +6,7 @@
   // (lib/gldust.ts). Every spot is a button: Tab reaches each, arrows move it (Shift: further), Alt/⌥ +
   // arrows move its source, [ ] resize it and Delete removes it (keys.ts).
   import type { Spot_Serialize as Spot } from "../lib/bindings";
-  import { radiusInView, sensorToView, sourceOffset, viewToSensor, type SpotView } from "../lib/gldust";
+  import { radiusInView, sensorToView, sourceOffset, viewToSensor, type SpotView } from "../lib/gpu/spots";
   let {
     rect, view, spots, brush, selected = $bindable(-1), shown = true, done = 0, aspect, onadd, onmove, onsource, onwheel,
   }: {

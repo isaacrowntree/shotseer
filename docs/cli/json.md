@@ -1680,6 +1680,7 @@ Besides `schema` and `command`:
 |---|---|---|
 | `check` | Check or null (may be absent) | The keep-out check (with --suggested, or --check). |
 | `file` | string |  |
+| `gain_map` | boolean | The file carries an HDR gain map (--hdr, and the photo has light above white to show). |
 | `height` | integer |  |
 | `keepouts` | array of Ellipse | The face keep-outs in the rendered frame's coordinates. |
 | `out` | string |  |

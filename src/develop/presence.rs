@@ -1,6 +1,6 @@
 //! Process 3's presence tools (stream POP): Pop and Sheen, local contrast on luminance through the
 //! subject mask, like Lightroom's Clarity and Texture through a mask. Mirrored in
-//! `app/frontend/src/lib/gldevelop.ts` (its luminance-grid, blur and main passes).
+//! `src/develop/gpu` (the Edit view's shaders) (its luminance-grid, blur and main passes).
 //!
 //! Both act in display space after contrast, on the luminance `y` (Rec. 709 weights, 0…1) against a
 //! blurred copy of it, the local mean `b`:
@@ -67,7 +67,7 @@ impl Level {
 }
 
 /// Gaussian blur of a `gw`×`gh` grid, sigma in cells, horizontal then vertical, edges clamped.
-/// Mirrored by gldevelop.ts's blur pass; `mist` blurs its grids with it too.
+/// Mirrored by develop::gpu's blur pass; `mist` blurs its grids with it too.
 pub(super) fn blur(data: &[f32], gw: usize, gh: usize, sigma: f32) -> Vec<f32> {
     if sigma <= 0.0 {
         return data.to_vec();

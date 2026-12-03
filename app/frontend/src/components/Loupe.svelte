@@ -16,7 +16,7 @@
   import { app } from "../lib/state.svelte";
   import { marks as markStore } from "../lib/marks.svelte";
   import { commands, COPY_TOOLS, SLIDERS, type LensReport, type Step_Serialize, type Tool as CopyTool, type ToolMade } from "../lib/bindings";
-  import { developedUrl, thumbUrl } from "../lib/api";
+  import { developedUrl, gainUrl, thumbUrl } from "../lib/api";
   import { preload, stampOf } from "../lib/editstamps.svelte"; // stream D2: previews show the edit
   import { LABEL_COLORS, fmtBytes, fmtN, kbd, plural, stars, store } from "../lib/format";
   import { flushSync, onMount, untrack } from "svelte";
@@ -32,7 +32,7 @@
   import SpotOverlay from "./SpotOverlay.svelte"; // stream DUST2: the Spot tool (J5-11)
   import SubjectOverlay from "./SubjectOverlay.svelte"; // stream AIEDIT: subjects marked by hand
   import type { Profile, Subject, SuggestionView_Serialize as SuggestionView } from "../lib/bindings";
-  import type { SpotView } from "../lib/gldust";
+  import type { SpotView } from "../lib/gpu/spots";
   import type { LensCorrection, Spot_Serialize as SpotT } from "../lib/bindings";
   import { revealLabel } from "../lib/menu.svelte"; // stream G
   import { announce, shotWords } from "../lib/announce"; // stream F
@@ -45,7 +45,8 @@
     const k = s.thumb;
     commands.aestheticHint(k).then((h) => { aesthetic = h; aestheticFor = k; }).catch(() => (aesthetic = null));
   });
-  import { GlDevelop, clampCrop, turn } from "../lib/gldevelop";
+  import { clampCrop, turn } from "../lib/gpu/geometry";
+  import { createDevelop, type Develop } from "../lib/gpu/develop";
   import { compareSet, kindName, openCompare, stackId, verdictChips } from "../lib/stacks"; // stream E
   import { editZoomable, filmWindow, pannable } from "../lib/cull.svelte"; // stream E2: J3-13, filmstrip window
   import { LEVELS, MAX_K, contained, estimateFull, fillK, fitK, fractionAt, kOf, levelAt, levelLabel, percent, scrollFor, stepLevel, type Level, type Size } from "../lib/zoom"; // stream DESKUI
@@ -127,9 +128,10 @@
   let crop = $state<[number, number, number, number]>([0, 0, 1, 1]);
   let renderTimer: ReturnType<typeof setTimeout> | undefined, saveTimer: ReturnType<typeof setTimeout> | undefined, renderSeq = 0;
   const editable = $derived(shot.kind !== "video");
-  // GPU rendering (WebGL2); without it, Rust renders each change.
+  // GPU rendering (lib/gpu: WebGPU, else WebGL2, the shaders generated from src/develop/gpu); without
+  // either, Rust renders each change.
   let canvas = $state<HTMLCanvasElement>();
-  let gl: GlDevelop | null = null, frame = 0;
+  let gl: Develop | null = null, frame = 0;
   let glFailed = $state(false);
   let glShot = $state<unknown>(null);
   /** \ : the photo as it was before its edit. */
@@ -154,10 +156,21 @@
   const markable = $derived(!shot.status);
   const marks = $derived(markable ? markStore.of(shot) : null);
   $effect(() => {
-    if (!canvas) { gl?.dispose(); gl = null; return; }
-    try { gl = new GlDevelop(canvas); } catch { glFailed = true; gl = null; }
+    const cv = canvas;
+    if (!cv) { gl?.dispose(); gl = null; return; }
+    let gone = false;
+    createDevelop(cv).then((d) => {
+      if (gone) { d?.dispose(); return; }
+      if (!d) { glFailed = true; queueRender(); return; }
+      gl = d;
+      gpuKind = d.backend;
+      d.headroom = headroom;
+      d.hdrOn = hdrOn;
+      // The photo's source was asked for before the GPU was ready: again, now it is.
+      if (developing && editable) loadGlSource(untrack(() => shot), glProfile);
+    });
     // Give the GPU context back when the canvas goes (WebView2 allows only a few at once).
-    return () => { gl?.dispose(); gl = null; };
+    return () => { gone = true; gl?.dispose(); gl = null; gpuKind = null; hdrReady = false; };
   });
   // The pending save carries its own path and edit, taken when the change was made: stepping to the
   // next photo flushes it, so an edit can never land on the wrong photo or be lost.
@@ -256,12 +269,51 @@
     glFullFor = null; glFullAsked = null;
     im.onload = () => {
       if (shot !== s || !gl || glProfile !== p) return;
-      try { gl.setImage(im); gl.setLens(null); gl.setMatte(null); lensCorr = null; glShot = s; queueRender(); } catch { glFailed = true; queueRender(); }
+      try { gl.setImage(im); gl.setLens(null); gl.setMatte(null); gl.setGain(null); hdrReady = false; lensCorr = null; glShot = s; queueRender(); } catch { glFailed = true; queueRender(); }
+      loadGain(s, p);
       matteKey = ""; // the person matte follows (the effect below)
       // Lens correction table for this photo (lib/glens.ts); none until it arrives.
       commands.lensCorrection(s.view, im.naturalWidth, im.naturalHeight, p).then((c) => { if (shot === s && gl && glProfile === p) { gl.setLens(c); lensCorr = c; queueRender(); } }).catch(() => {});
       dustShow(s);
     };
+  }
+  // ---- HDR (ADR 0029): the raw develop's gain plane (`&d=1&g=1`) shown above SDR white on a screen
+  // with headroom, through WebGPU's extended-range canvas. Only the matched profile has a plane.
+  let gpuKind = $state<"webgpu" | "webgl" | null>(null);
+  let headroom = 1;
+  let hdrReady = $state(false);
+  let hdrOn = $state(true);
+  function loadGain(s: Shot, p: Profile) {
+    if (p !== "matched" || gpuKind !== "webgpu") return;
+    const g = new Image();
+    g.crossOrigin = "anonymous";
+    g.src = gainUrl(s.view, 2560);
+    g.onload = () => {
+      if (shot !== s || !gl || glProfile !== p || glFullFor === s) return;
+      gl.setGain(g);
+      hdrReady = gl.hdrAvailable;
+      queueRender();
+    };
+  }
+  async function readHeadroom() {
+    const h = await commands.displayHeadroom().catch(() => null);
+    headroom = h ?? 1;
+    if (gl) { gl.headroom = headroom; hdrReady = gl.hdrAvailable; queueRender(); }
+  }
+  $effect(() => {
+    readHeadroom();
+    // The window moved to another screen or came back: its headroom may have changed.
+    const again = () => { readHeadroom(); };
+    window.addEventListener("focus", again);
+    window.addEventListener("resize", again);
+    return () => { window.removeEventListener("focus", again); window.removeEventListener("resize", again); };
+  });
+  export function toggleHdr() {
+    if (!hdrReady) return;
+    hdrOn = !hdrOn;
+    if (gl) gl.hdrOn = hdrOn;
+    announce(hdrOn ? "HDR on" : "HDR off");
+    queueRender();
   }
   $effect(() => {
     const p = edit.profile ?? "matched";
@@ -1208,7 +1260,8 @@
     im.src = sourceUrl(s, 8192, glProfile);
     im.onload = () => {
       if (shot !== s || !gl || glShot !== s) { glFullAsked = null; return; }
-      try { gl.setImage(im); glFullFor = s; } catch { return; }
+      // The full-size develop has no gain plane at its size: HDR stays with the 2560 px one.
+      try { gl.setImage(im); gl.setGain(null); hdrReady = false; glFullFor = s; } catch { return; }
       fullRatio = Math.max(1, Math.max(im.naturalWidth, im.naturalHeight) / 2560);
       commands.lensCorrection(s.view, im.naturalWidth, im.naturalHeight, glProfile).then((c) => { if (shot === s && gl) { gl.setLens(c); lensCorr = c; queueRender(); } }).catch(() => {});
       queueRender();
@@ -1311,6 +1364,8 @@
     redo: () => { commitCrop(); flushSave(); return false; },
     // stream DUST2 (J5-11): the Spot tool's keys (Lightroom's Q, H, [ ], Delete).
     "spot-tool": () => { toggleSpotTool(); },
+    // ADR 0029: the HDR preview on and off (only where it can be shown).
+    hdr: () => { if (!developing || !hdrReady) return false; toggleHdr(); },
     // stream AIEDIT: subjects and the suggested edit.
     "subject-tool": () => { toggleSubjectTool(); },
     "suggestion-show": () => { if (!developing || !suggestion) return false; return toggleSuggestion(); },
@@ -1346,7 +1401,8 @@
     {#if toolsOpen && toolSrc}<span class="before" id="viewer-tool-state">{toolBefore ? "Before" : "Tool preview"}</span>{/if}
     <span class="spacer"></span>
     {#if developing && editable}<button class="btn ghost" id="dust-remove" type="button" disabled={dustBusy || !editLoaded} onclick={removeDust}>{dustBusy ? "Removing dust…" : "Remove dust"}</button>
-      {#if !glFailed}<button class="btn ghost" id="dust-visualize" type="button" aria-pressed={dustViz} onclick={toggleDustViz}>Visualize spots</button>{/if}{/if}
+      {#if !glFailed}<button class="btn ghost" id="dust-visualize" type="button" aria-pressed={dustViz} onclick={toggleDustViz}>Visualize spots</button>{/if}
+      {#if hdrReady}<button class="btn ghost" id="develop-hdr" type="button" aria-pressed={hdrOn} onclick={toggleHdr} title="Show the photo's light above white, as far as this screen reaches (HDR exports keep it)">HDR <kbd>{kbd("hdr")}</kbd></button>{/if}{/if}
     {#if shot.kind === "video"}<button class="btn ghost" id="viewer-save-frame" type="button" disabled={savingFrame} onclick={saveFrame} title="The frame on screen as a JPEG beside the clip, with the clip's time and camera">{savingFrame ? "Saving frame…" : "Save frame"}</button>{/if}
     {#if editable}<button class="btn ghost" id="viewer-export" type="button" disabled={exporting} onclick={exportThis}>Export… <kbd>{kbd("export")}</kbd></button>{/if}
         {#if editable}<button class="btn ghost" id="develop-toggle" type="button" aria-pressed={developing} onclick={toggleDevelop}>Edit <kbd>{kbd("develop")}</kbd></button>{/if}
@@ -1370,7 +1426,7 @@
       draggable={!developing && !zoomed} ondragstart={(e) => dragOut(e, shot, [shot])} bind:this={img} onclick={(e) => { if (developing) devClick(e); else zoom(e); }} onload={shownLoaded} />
     {/if}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (click to zoom, as the picture outside Edit; Z and Space zoom by keyboard) -->
-    {#if developing && editable && !glFailed}<canvas id="viewer-canvas" class:under={!gpu} style={zoomStyle} data-path={shot.view} bind:this={canvas} aria-label={shot.name} onclick={devClick}></canvas>{/if}
+    {#if developing && editable && !glFailed}<canvas id="viewer-canvas" class:under={!gpu} style={zoomStyle} data-path={shot.view} data-gpu={gpuKind} bind:this={canvas} aria-label={shot.name} onclick={devClick}></canvas>{/if}
     {#if cropping && box}<CropOverlay rect={box} bind:crop aspect={aspectRatio()} {ruler} onlevel={level} onorient={cropTurned} />{/if}
     {#if spotTool && box && spotView && !before && editLoaded}<SpotOverlay rect={box} view={spotView} spots={(edit.spots ?? []) as SpotT[]} {brush} bind:selected={spotSel}
       shown={spotsShown} done={spotsDone} aspect={sensorAspect} onadd={addSpot} onmove={moveSpot} onsource={sourceSpot} onwheel={resizeBy} />{/if}

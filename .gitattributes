@@ -18,6 +18,7 @@
 
 # Generated (ADR 0009 and `cargo xtask notices`): collapsed in diffs and left out of language stats.
 app/frontend/src/lib/bindings.ts linguist-generated
+app/frontend/src/lib/gpu/*.gen.* linguist-generated
 docs/cli/** linguist-generated
 site/cli.html linguist-generated
 site/shortcuts.html linguist-generated
@@ -32,6 +33,7 @@ docs/research/** linguist-documentation
 # `cargo xtask` run sets it up in git's config), then `cargo xtask gen` rewrites them from the merged source;
 # `cargo xtask check` fails until they are fresh. Without the driver configured git merges them as text.
 app/frontend/src/lib/bindings.ts merge=siftshot-generated
+app/frontend/src/lib/gpu/*.gen.* merge=siftshot-generated
 docs/cli/** merge=siftshot-generated
 site/cli.html merge=siftshot-generated
 site/shortcuts.html merge=siftshot-generated

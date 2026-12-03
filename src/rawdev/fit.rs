@@ -224,6 +224,75 @@ impl Model {
         let t = t / (LUT - 1) as f32;
         self.xmax * t * t
     }
+
+    /// The HDR rendition's brightness over the SDR one (ADR 0029) for a pixel whose brightest channel
+    /// after the matrix is `mx`: 1 up to the knee (where the camera starts clipping, the two renditions
+    /// are the same), above it what the shoulder squeezed under white given back as light above white.
+    /// From the knee, display stops follow scene stops: the curve's own slope at the knee, easing to one
+    /// display stop per scene stop over [`HDR_EASE`] stops, then a soft limit at [`HDR_STOPS`] above SDR
+    /// white (`tanh` in log space). Its colour is the shoulder's (hue at the knee, whitening as the
+    /// sensor clips), so one gain per pixel carries it.
+    pub fn hdr_gain(&self, mx: f32) -> f32 {
+        if self.knee <= 0.0 || mx.is_nan() || mx <= self.knee {
+            return 1.0;
+        }
+        let sdr = srgb_to_linear(self.curve(mx)).max(1e-6);
+        (self.hdr_linear(mx) / sdr).max(1.0)
+    }
+
+    /// The HDR rendition's linear display value (SDR white = 1) at brightest channel `mx` ≥ the knee.
+    fn hdr_linear(&self, mx: f32) -> f32 {
+        let lk = srgb_to_linear(self.curve(self.knee)).max(1e-4);
+        // The curve's slope at the knee in display stops per scene stop, over the last eighth of a stop.
+        let below = srgb_to_linear(self.curve(self.knee * 2f32.powf(-0.125))).max(1e-6);
+        let slope = ((lk / below).log2() / 0.125).clamp(0.2, 1.0);
+        let u = (mx / self.knee).log2();
+        let stops = u - (1.0 - slope) * HDR_EASE * (1.0 - (-u / HDR_EASE).exp());
+        let room = (HDR_STOPS - lk.log2()).max(0.1);
+        lk * 2f32.powf(room * (stops / room).tanh())
+    }
+
+    /// [`Model::hdr_gain`] over the brightest channel's range as a table (`gain_lut`), for the develop's rows.
+    pub fn hdr_table(&self) -> HdrTable {
+        let top = self.white.max(self.knee) * 2f32.powf(HDR_TABLE_STOPS);
+        let lo = self.knee.max(1e-6);
+        let n = HDR_TABLE;
+        let gain = (0..n)
+            .map(|i| {
+                let mx = lo * (top / lo).powf(i as f32 / (n - 1) as f32);
+                self.hdr_gain(mx)
+            })
+            .collect();
+        HdrTable { lo, top, gain }
+    }
+}
+
+/// How far above SDR white the HDR rendition's highlights may go (stops), approached softly.
+pub const HDR_STOPS: f32 = 2.5;
+/// Over how many scene stops above the knee the HDR curve eases from the camera's slope to one.
+const HDR_EASE: f32 = 0.5;
+/// The table's reach above the camera's white point (stops; brighter pixels take its last entry).
+const HDR_TABLE_STOPS: f32 = 6.0;
+const HDR_TABLE: usize = 1024;
+
+/// [`Model::hdr_gain`] tabulated in log steps from the knee (`lo`) to `top`.
+pub struct HdrTable {
+    lo: f32,
+    top: f32,
+    gain: Vec<f32>,
+}
+
+impl HdrTable {
+    #[inline]
+    pub fn gain(&self, mx: f32) -> f32 {
+        if mx.is_nan() || mx <= self.lo {
+            return 1.0;
+        }
+        let n = (self.gain.len() - 1) as f32;
+        let f = ((mx / self.lo).ln() / (self.top / self.lo).ln() * n).clamp(0.0, n);
+        let i = (f as usize).min(self.gain.len() - 2);
+        self.gain[i] + (self.gain[i + 1] - self.gain[i]) * (f - i as f32)
+    }
 }
 
 use rayon::prelude::*;
@@ -693,6 +762,48 @@ mod tests {
 
     fn srgb(v: f32) -> f32 {
         if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }
+    }
+
+    /// The HDR gain: 1 up to the knee, then rising with the light and never falling, eased into the
+    /// headroom (`HDR_STOPS` above SDR white at most); the table says what the function does.
+    #[test]
+    fn the_hdr_gain_rises_past_the_knee_and_stays_in_its_room() {
+        let m = Model {
+            m: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            xmax: 4.0,
+            lut: (0..LUT)
+                .map(|i| {
+                    let x = 4.0 * (i as f32 / (LUT - 1) as f32).powi(2);
+                    srgb((x * 1.6 / (1.0 + x * 0.6)).min(1.0))
+                })
+                .collect(),
+            cube: vec![],
+            fit_de: 0.0,
+            fit_de00: 0.0,
+            knee: 0.6,
+            white: 1.0,
+        };
+        assert_eq!(m.hdr_gain(0.3), 1.0);
+        assert_eq!(m.hdr_gain(0.6), 1.0);
+        assert_eq!(m.hdr_gain(f32::NAN), 1.0);
+        assert_eq!(Model { knee: 0.0, ..m.clone() }.hdr_gain(5.0), 1.0, "no knee, no HDR");
+        let table = m.hdr_table();
+        let mut last = 1.0;
+        for i in 0..400 {
+            let mx = 0.6 * 2f32.powf(i as f32 / 40.0);
+            let g = m.hdr_gain(mx);
+            assert!(g >= last - 1e-4, "monotone at {mx}: {g} after {last}");
+            let sdr = srgb_to_linear(m.curve(mx)).max(1e-6);
+            assert!(g * sdr <= HDR_STOPS.exp2() * 1.001, "within the room at {mx}: {}", g * sdr);
+            // The table spans the knee to white·2^HDR_TABLE_STOPS (past a clipped sensor), then holds.
+            if mx <= m.white * HDR_TABLE_STOPS.exp2() {
+                assert!((table.gain(mx) - g).abs() / g < 0.02, "the table at {mx}: {} vs {g}", table.gain(mx));
+            } else {
+                assert!(table.gain(mx) <= g + 1e-4, "past the table it holds its top");
+            }
+            last = g;
+        }
+        assert!(last > 3.0, "eight stops past the knee use most of the room: {last}");
     }
 
     /// A camera that renders with a known matrix and an S-shaped curve is recovered: the fit's

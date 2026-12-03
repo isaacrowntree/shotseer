@@ -532,7 +532,6 @@ fn damaged_files_never_crash_the_decoders() {
             fs::write(&p, &b).unwrap();
             let _ = siftshot::preview::decode(&p, 256);
             let _ = siftshot::media::shot_time(&p);
-            let _ = siftshot::ljpeg::decode(&b);
         }
     }
 }
@@ -791,7 +790,7 @@ fn heif_shot_time_comes_from_its_exif_item() {
 
 // ---------- DNG develop and edits: damaged input never takes the process down ----------
 
-/// A minimal raw DNG: one CFA IFD (RGGB, 12-bit), lossless-JPEG tiles, DefaultCropSize, ActiveArea,
+/// A minimal raw DNG 1.4: one CFA IFD (RGGB, 12-bit), lossless-JPEG tiles (craft-raw's encoder), DefaultCropSize, ActiveArea,
 /// ColorMatrix1, AsShotNeutral, a HueSatMap and a ProfileToneCurve.
 fn dng_bytes(w: u32, h: u32, tile: u32) -> Vec<u8> {
     let (across, down) = (w.div_ceil(tile), h.div_ceil(tile));
@@ -799,7 +798,7 @@ fn dng_bytes(w: u32, h: u32, tile: u32) -> Vec<u8> {
         .map(|k| {
             let (tx, ty) = ((k % across) * tile, (k / across) * tile);
             let data: Vec<u16> = (0..tile * tile).map(|i| (200 + ((tx + i % tile) * 37 + (ty + i / tile) * 91) % 3000) as u16).collect();
-            siftshot::ljpeg::encode(&data, tile as usize / 2, tile as usize, 2, 12, 1)
+            craft_raw::ljpeg::encode(&data, tile as usize / 2, tile as usize, 2, 12, 1, 0)
         })
         .collect();
     let mut b = b"II*\0".to_vec();
@@ -835,6 +834,7 @@ fn dng_bytes(w: u32, h: u32, tile: u32) -> Vec<u8> {
         (0x0145, 4, n, le32(&lens)),
         (0x828D, 3, 2, le16(&[2, 2])),
         (0x828E, 1, 4, vec![0, 1, 1, 2]),
+        (0xC612, 1, 4, vec![1, 4, 0, 0]),
         (0xC61D, 4, 1, le32(&[4095])),
         (0xC620, 4, 2, le32(&[w - 4, h - 4])),
         (0xC621, 10, 9, srat(&[0.8, -0.2, -0.1, -0.4, 1.3, 0.1, -0.1, 0.2, 0.6])),
@@ -897,37 +897,39 @@ fn hostile_dng_tags_are_refused_not_obeyed() {
     let p = t.path().join("a.DNG");
     let good = dng_bytes(64, 48, 32);
     let le32 = |v: &[u32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
-    let mut cases: Vec<(&str, Vec<u8>, bool)> = vec![];
+    // Each case: what develops (its size), or None when the file is refused.
+    type Case = (&'static str, Vec<u8>, Option<(u32, u32)>);
+    let mut cases: Vec<Case> = vec![];
     // Far more tiles than slots, all at the same offset (each would be decoded and kept).
     let mut b = good.clone();
     retag(&mut b, 0x0144, 4, 100_000, &le32(&vec![8; 100_000]));
     retag(&mut b, 0x0145, 4, 100_000, &le32(&vec![64; 100_000]));
-    cases.push(("100 000 tiles", b, false));
-    // DefaultCropSize 1e30 (FLOAT).
+    cases.push(("100 000 tiles", b, None));
+    // DefaultCropSize 1e30 (FLOAT): craft-raw keeps the whole active area, as for any crop that doesn't fit.
     let mut b = good.clone();
     retag(&mut b, 0xC620, 11, 2, &[1e30f32.to_le_bytes(), 1e30f32.to_le_bytes()].concat());
-    cases.push(("crop 1e30", b, false));
-    // ActiveArea past the image, and NaN.
+    cases.push(("crop 1e30", b, Some((64, 48))));
+    // ActiveArea past the image, and NaN: the whole image is the area, the crop inside it kept.
     let mut b = good.clone();
     retag(&mut b, 0xC68D, 4, 4, &le32(&[0, 0, u32::MAX, u32::MAX]));
-    cases.push(("area past the image", b, false));
+    cases.push(("area past the image", b, Some((60, 44))));
     let mut b = good.clone();
     retag(&mut b, 0xC68D, 11, 4, &[f32::NAN.to_le_bytes(), 0f32.to_le_bytes(), 48f32.to_le_bytes(), 64f32.to_le_bytes()].concat());
-    cases.push(("NaN area", b, false));
+    cases.push(("NaN area", b, Some((60, 44))));
     // HueSatMapDims as DOUBLE 2^63 × 2 × 1: the map is dropped, the photo still develops.
     let mut b = good.clone();
     retag(&mut b, 0xC6F9, 12, 3, &[2f64.powi(63).to_le_bytes(), 2f64.to_le_bytes(), 1f64.to_le_bytes()].concat());
-    cases.push(("huge hue/sat dims", b, true));
+    cases.push(("huge hue/sat dims", b, Some((60, 44))));
     // A million-point tone curve: refused (treated as absent), not interpolated 4097 × 1M times.
     let mut b = good.clone();
     let curve: Vec<u8> = (0..2_000_000u32).flat_map(|i| ((i / 2) as f32 / 1e6).to_le_bytes()).collect();
     retag(&mut b, 0xC6FC, 11, 2_000_000, &curve);
-    cases.push(("million-point curve", b, true));
+    cases.push(("million-point curve", b, Some((60, 44))));
     for (what, b, develops) in &cases {
         fs::write(&p, b).unwrap();
         let started = std::time::Instant::now();
         let got = siftshot::dng::develop(&p, 256);
-        assert_eq!(got.is_some(), *develops, "{what}");
+        assert_eq!(got.map(|i| i.dimensions()), *develops, "{what}");
         assert!(started.elapsed().as_secs() < 5, "{what} took {:?}", started.elapsed());
     }
 }

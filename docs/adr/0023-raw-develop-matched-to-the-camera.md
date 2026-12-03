@@ -23,8 +23,8 @@ Options looked at:
 - **A Rust raw decoder off the Mac**: `rawler` and `rawloader` are LGPL (refused by `deny.toml`); LibRaw bindings are
   LGPL/CDDL. LightCraft's own decoders are MIT OR Apache-2.0 but live in a 37k-line workspace that isn't published
   as a crate. The A7 V's "Lossless Compressed RAW 2" is tiled lossless JPEG (4 components, one 2×2 quad per sample),
-  which `src/ljpeg.rs` already decodes for DNG, and newer Sony bodies keep black level, white level and as-shot white
-  balance in plain tags of the raw IFD (0x7310, 0xC61D, 0x7313). So an in-house ARW reader is small.
+  and newer Sony bodies keep black level, white level and as-shot white balance in plain tags of the raw IFD (0x7310,
+  0xC61D, 0x7313). (Since replaced by craft-raw: see the addendum.)
 - **Matching the look**: a hand-tuned global base curve per camera, or a per-photo fit against the camera's own
   JPEG of the same frame, which every ARW carries.
 
@@ -33,15 +33,15 @@ Options looked at:
 1. **`src/rawdev`** develops raw photos for every *output* render; the grid, culling and thumbnails (edited tiles
    included, `develop::Base::Camera`) keep the fast embedded previews.
    - **Scene-linear RGB**, the camera's default crop, as stored (orientation applied later like every picture):
-     - the in-house Sony ARW decoder first wherever it reads the file (`rawdev::arw`: lossless compressed,
-       uncompressed and compressed "ARW2"; `rawdev::demosaic`: black level, as-shot WB, Malvar–He–Cutler with each
+     - craft-raw's sensor data first wherever it reads the file (`rawdev::sensor`: every Sony mode and the Bayer makes
+       the addendum lists; `rawdev::demosaic`: black level, as-shot WB, Malvar–He–Cutler with each
        interpolated value held inside its neighbours' range, so nothing overshoots or sharpens; colour noise
        reduction on R−G/B−G, radius by ISO; half size, the default whenever the output fits, from whole 2×2 quads:
        see the addendum);
-     - then Core Image on a Mac for every other camera (`apple::rawfilter`: boost 0, sharpness 0, detail 0,
+     - then Core Image on a Mac for what craft-raw doesn't read (`apple::rawfilter`: boost 0, sharpness 0, detail 0,
        contrast 0, local tone map 0, luminance NR 0.10–0.40 and colour NR 0.45–0.75 by ISO, lens correction off,
-       extended range on). `SIFTSHOT_RAW_ROUTE=coreimage|arw` forces one.
-     - The in-house route goes first on a Mac too because on the owner's frames it matched the camera closer (skin
+       extended range on). `SIFTSHOT_RAW_ROUTE=coreimage|craftraw` forces one.
+     - Siftshot's own develop goes first on a Mac too because on the owner's frames it matched the camera closer (skin
        ΔE00 1.1–1.9 against 1.2–2.5), ran about 1.3–2× faster, kept more fine detail without halos (Core Image's demosaic
        is softer), and renders the same on every OS.
    - **The camera match** (`rawdev::fit`), per photo, with the embedded JPEG as the proof: both pictures area-
@@ -185,3 +185,67 @@ where the raw still holds their colour, brightest at the core, instead of bleach
   had fallen under 0.5) and never gets darker as it brightens; a source the raw clipped stays neutral white.
 - Seen at 100% (before / after, no lens step): DSC01123's red arc a little deeper red; DSC00962's and DSC00954's
   purple washes stay purple instead of pink-white, with white cores fading into them where the raw clipped.
+
+## Addendum: the sensor data read by craft-raw (stream HDR, 2026-12-03)
+
+Owner's decision: "re-litigate ADR 0023: use proper third-party code". The in-house Sony ARW decoder (`rawdev::arw`:
+lossless JPEG tiles, uncompressed, ARW2) is replaced by LightCraft's `craft-raw` (MIT OR Apache-2.0, `craft-libs` at
+the same pinned revision as `craft-gainmap`; features `arw nef cr2 cr3 raf rw2 orf pef srw`, plus `dng jxl`). What
+stays Siftshot's: the demosaic, the camera match, the HDR gain plane, the caches and Core Image as the Mac's fallback.
+`rawdev::sensor` (named `arw` until 2026-12-03) only turns craft-raw's `RawImage` into the same `Mosaic` (default crop inside the active area, black
+per CFA position with row/column deltas folded into the samples, white, CFA phase at the crop's origin, as-shot white
+balance), so everything downstream is unchanged.
+
+**Measured before deleting** (7 of the owner's A7 V lossless frames, ISO 100–6400, orientations 1, 6, 8, copies):
+- the mosaic: every sample of the whole frame, crop (12, 8) 7008×4672, black, white, CFA, white balance identical;
+- `rawdev --identity`: full-size develop and render 0/255 different on all 7;
+- ΔE to the camera (ΔE00 1.01 / 1.29 / 0.67 / 1.00 / 1.77 / 1.75 / 1.95) and the five-place geometry identical;
+- time: mosaic read 30–45 → 45–51 ms (the whole file is read), a develop no slower (interleaved, 14 runs each:
+  573 → 523 ms, fit cached 389 → 326 ms, inside the machine's noise).
+
+**Geometry guards** (crops, subjects, keep-outs and spots are fractions of the camera picture's frame, so a decoder's
+crop must be that frame; both refuse to the camera's picture, Core Image on a Mac):
+- a full-size camera JPEG (90% of the crop's long edge or more) must be exactly the crop's size (`same_frame`): craft-raw
+  frames a Pentax K-1 PEF as its active area, 7380×4932, where the camera's is 7360×4912;
+- the raw's picture, through the fitted match, may land at most 0.2 px of the 1024 px fit copy off the camera's
+  (`frame_shift`, the middle 60%, gradient block matching): catches a crop placed from the image size alone on a
+  reduced preview (an A6000 ARW2 off by 2.0 px of 1024, ≈12 px; a G9 RW2, a GFX 50S RAF). The owner's frames: 0.00–0.08.
+
+**Sony's raw types** (real files: the owner's library, raw.pixls.us and rawdb.dnglab.org CC0 samples; ΔE00 of the fit):
+
+| Type (TIFF compression, SonyRawFileType) | Status | In the app |
+|---|---|---|
+| Lossless compressed L (7, type 4), full frame and APS-C | supported, real files (A7 V, A7 IV, A1) | develops from raw, pixel-identical to before; ΔE 0.67–1.95 (A7 V), 1.39 (A7 IV), 5.05 (A1, Core Image 5.33) |
+| Lossless compressed M / S (7, YCbCr) | supported, real files (A7 IV M and S) | develops from raw: linear RGB, no demosaic (`Mosaic::rgb`), half size a 2×2 mean; frame = the camera's (centre 0.01 px; Core Image's M was 4 px off) |
+| Compressed RAW 2 / HQ, ARW 6.0 (32766, type 6) | supported, real A7 V files (Compressed FF and APS-C, HQ APS-C) | develops from raw (new: the old decoder never read it); ΔE 0.83–1.01, frame same, centre ≤ 0.1 px |
+| Uncompressed (1, type 0), 12- and 14-bit | supported, real files (A7 IV, A7 III, A7R II); synthetic test | develops from raw (the A7R II sample's fit is ΔE 11, over the limit for Core Image too: camera picture) |
+| Compressed ARW2 / cRAW (32767, 8 bits a pixel, type 2) | supported, real files (A7 IV, A7 III, A6000); synthetic test | develops from raw where the frame checks pass (A6000: crop placed 12 px off, refused → Core Image / camera picture) |
+| SR2 (DSC-R1, encrypted SR2SubIFD) | decoded, untested beyond one file | its only preview is 640 px, under the fit's 1024: camera picture |
+| SRF (DSC-F828, four colours) | not supported (RGBE CFA) | Core Image on a Mac, else the camera picture |
+
+**Other makes now developed off the Mac** (when the fit is under ΔE 8 and both frame checks pass): Canon CR2 (5D III,
+same frame, ΔE 1.23) and CR3 (R6, ΔE 0.73, centre 0.00 px), Nikon NEF (the Z 6 sample fails the fit for both routes),
+and any Bayer RAF / RW2 / ORF / PEF / SRW whose frame matches. The camera picture for the fit comes from craft-raw's
+preview reader where Siftshot's TIFF reader finds none large enough (CR2's strip, CR3, RAF, RW2, ORF). Not developed:
+X-Trans RAF, compressed ORF (craft-raw refuses), and files whose frame doesn't match (above). A file craft-raw fails on
+is remembered by path, size and time, so `readable` says no without probing again. Siftshot doesn't read CR3/RAF/RW2
+orientation (`media::read_meta`), a gap the camera-picture path has too.
+
+**DNG too**: `dng.rs` (DNGs without a full preview, rendered with the file's own profile) reads the file through
+craft-raw and `sensor::mosaic`, and keeps only the rendering; `ljpeg.rs` is gone. The test DNG in `tests/e2e.rs` now
+carries `DNGVersion`, as every real DNG does, and is built with craft-raw's lossless-JPEG encoder. A DefaultCropSize or
+ActiveArea that doesn't fit is craft-raw's to correct (the whole active area, `RawNotices::default_crop_adjusted`),
+so those hostile files now develop at a safe size instead of being refused; the test checks the size.
+
+**Distortion before the fit** (2026-12-03): the camera's picture is in the corrected geometry wherever the camera
+corrected distortion (Nikon's Z lenses always, Sony's with Lens Comp. on), so the fit copy of the raw is warped by
+the same correction the export's lens step applies, then matched. One rule for every make, by what the file's data
+is: a file's own warp (DNG opcodes, and the ones craft-raw derives from Nikon's NEFInfo) already holds the camera's
+framing and is used as written; a model of the lens alone (Sony's raw parameters, profiles, lensfun) is framed by the
+auto-fill, which lands Sony's exports within 0.1 px of the camera's picture. On samples: Nikon Z6 develops at
+ΔE00 1.10 (was the camera's picture, ΔE 9.7), A1 2.46 (5.05), A7R II through Core Image at 1.65 (was the camera's
+picture), the owner's A7 V frames unchanged (Lens Comp. off). Fit cache `VERSION` 4.
+
+`cargo run --release --example rawdev -- --survey <folder>` prints, per file, the Sony raw type, whether craft-raw's
+route read it, its frame against the camera's JPEG, the route that developed it and the fit's ΔE (or that the app uses
+the camera's picture; `SIFTSHOT_LOG=warn` says why): the owner's check on test frames shot in each of the A7 V's modes.

@@ -4,7 +4,7 @@
 
 use super::model::*;
 use super::*;
-use image::Rgb;
+use image::{Rgb, RgbImage};
 
 // ---------- a tiny TIFF writer (little-endian) ----------
 
@@ -297,35 +297,57 @@ fn dng_ops() -> Vec<u8> {
     b
 }
 
-#[test]
-fn dng_opcodes_are_read_and_used_only_for_raw_develops() {
-    let mut ops = DngOpcodes::default();
-    parse_opcodes(&dng_ops(), &mut ops);
-    assert_eq!(ops.warp, vec![[1.0, -0.05, 0.01, 0.0]]);
-    assert_eq!(ops.vignette, Some([0.4, 0.1, 0.0, 0.0, 0.0]));
-    let r = ops.radial(Parts::ALL);
-    assert!((r.dist.as_ref().unwrap().at(1.0)[1] - 0.96).abs() < 1e-3);
-    assert!((r.vig.as_ref().unwrap().at(1.0)[0] - 1.5).abs() < 1e-3);
-    // Damaged lists never panic.
-    let b = dng_ops();
-    for n in 0..b.len() {
-        parse_opcodes(&b[..n], &mut DngOpcodes::default());
-    }
-
-    let d = tempfile::tempdir().unwrap();
-    let raw = vec![(0x00FE, V::Long(vec![0])), (0x0106, V::Short(vec![32803])), (0xC74E, V::Undef(dng_ops()))];
-    let t = tiff(vec![
+/// A 16×16 uncompressed DNG 1.4 whose raw IFD carries `ops` as OpcodeList3, read by craft-raw.
+fn dng_with_ops(ops: Vec<u8>) -> Vec<u8> {
+    let raw = vec![
+        (0x00FE, V::Long(vec![0])),
+        (0x0100, V::Long(vec![16])),
+        (0x0101, V::Long(vec![16])),
+        (0x0102, V::Short(vec![16])),
+        (0x0103, V::Short(vec![1])),
+        (0x0106, V::Short(vec![32803])),
+        (0x0111, V::Long(vec![0xCAFE_F00D])),
+        (0x0115, V::Short(vec![1])),
+        (0x0116, V::Long(vec![16])),
+        (0x0117, V::Long(vec![512])),
+        (0x828D, V::Short(vec![2, 2])),
+        (0x828E, V::Undef(vec![0, 1, 1, 2])),
+        (0xC61D, V::Long(vec![4095])),
+        (0xC74E, V::Undef(ops)),
+    ];
+    let mut t = tiff(vec![
         (0x010F, V::Ascii("SONY")),
         (0x0110, V::Ascii("ILCE-7M4")),
         (0x8769, V::Ifd(vec![(0x920A, V::Rational(vec![(85, 1)])), (0xA434, V::Ascii("FE 85mm F1.4 GM"))])),
         (0x014A, V::Ifd(raw)),
+        (0xC612, V::Undef(vec![1, 4, 0, 0])),
     ]);
-    // No usable preview: siftshot develops the raw, so the opcodes apply (they beat lensfun).
-    let p = write(d.path(), "G.DNG", &t);
-    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), &[], Some(&db()), 2048);
+    let at = t.len() as u32;
+    t.extend((0..256u16).flat_map(|i| (500 + i).to_le_bytes()));
+    let mark = t.windows(4).position(|w| w == 0xCAFE_F00Du32.to_le_bytes()).unwrap();
+    t[mark..mark + 4].copy_from_slice(&at.to_le_bytes());
+    t
+}
+
+#[test]
+fn dng_opcodes_are_read_and_used_only_for_raw_develops() {
+    // No usable preview: siftshot develops the raw, so the opcodes (as craft-raw reads them) apply,
+    // before lensfun, and carry their own framing.
+    let d = tempfile::tempdir().unwrap();
+    let p = write(d.path(), "G.DNG", &dng_with_ops(dng_ops()));
+    let f = exif::read(&p).unwrap();
+    let ops = f.opcodes.clone().expect("craft-raw read the opcodes");
+    assert_eq!(ops.warp.len(), 1);
+    assert!(ops.warp[0].iter().zip([1.0, -0.05, 0.01, 0.0]).all(|(a, b)| (a - b).abs() < 1e-9), "{ops:?}");
+    let v = ops.vignette.unwrap();
+    assert!((v[0] - 0.4).abs() < 1e-9 && (v[1] - 0.1).abs() < 1e-9, "{v:?}");
+    let (rep, r) = decide(&p, &f, &[], Some(&db()), 2048);
     assert_eq!(rep.source, Source::File, "{rep:?}");
     assert_eq!(rep.corrects, ["distortion", "vignetting"]);
-    assert!(r.is_some());
+    let r = r.unwrap();
+    assert!(r.framed);
+    assert!((r.dist.as_ref().unwrap().at(1.0)[1] - 0.96).abs() < 1e-3);
+    assert!((r.vig.as_ref().unwrap().at(1.0)[0] - 1.5).abs() < 1e-3);
 
     // The same DNG with a full-size preview rendered by its converter: already corrected.
     let jpeg = crate::preview::encode_jpeg(&RgbImage::from_pixel(2400, 1600, Rgb([90, 90, 90])), 80).unwrap();
@@ -394,6 +416,7 @@ fn test_lens() -> Radial {
             [g * (1.0 + 0.002 * r * r), g, g * (1.0 - 0.002 * r * r)]
         })),
         vig: Some(Curve::sample(256, 1.6, |r| [1.0 / (1.0 - 0.35 * r * r)])),
+        framed: false,
     }
 }
 
@@ -451,7 +474,7 @@ fn corrects_a_synthetic_lens() {
     let lens = test_lens();
     let shot = photograph(&lens, w, h);
     let c = Correction::new(&lens, w as f64 / h as f64, 1);
-    let fixed = correct(&shot, &c);
+    let fixed = correct(&shot, &c, Layer::Light);
     let before = residual(&shot, 1.0);
     let after = residual(&fixed, c.scale as f64);
     eprintln!("synthetic lens: residual {before:.2} → {after:.2} (8-bit mean abs), auto-fill scale {:.4}", c.scale);
@@ -486,7 +509,7 @@ fn geometry_residual_of_a_dot_grid() {
         let g = srgb8(v.min(1.0) * 0.9);
         Rgb([g, g, g])
     });
-    let fixed = correct(&shot, &c);
+    let fixed = correct(&shot, &c, Layer::Light);
     let mut worst: f64 = 0.0;
     let mut before: f64 = 0.0;
     for &(dx, dy) in &dots {
@@ -535,7 +558,7 @@ fn dust_in_sensor_coordinates_maps_through_the_distortion() {
         let g = srgb8(0.6 - 0.5 * (-d2 / 8.0).exp());
         Rgb([g, g, g])
     });
-    let fixed = correct(&shot, &c);
+    let fixed = correct(&shot, &c, Layer::Light);
     let (ex, ey) = c.sensor_to_output(speck.0, speck.1, 6, aspect);
     let (ex, ey) = (ex * w as f64, ey * h as f64);
     let (mut sx, mut sy, mut s) = (0.0, 0.0, 0.0);
@@ -559,12 +582,12 @@ fn dust_in_sensor_coordinates_maps_through_the_distortion() {
     assert!((bx - ux as f64).abs() < 1e-4 && (by - uy as f64).abs() < 1e-4);
 }
 
-/// An independent emulation of the WebGL shader (`glens.ts` `lensSample`), written from the GLSL:
+/// An independent emulation of the GPU preview (`lens.wgsl` `lensSample`), written from its shader:
 /// normalised texture coordinates, CLAMP_TO_EDGE, LINEAR filtering, `mix` over the uniform table,
 /// float throughout. The export path must agree with it within one 8-bit level.
 fn shader(src: &RgbImage, c: &Correction, x: u32, y: u32) -> [u8; 3] {
     let size = [src.width() as f32, src.height() as f32];
-    let s = [x as f32 + 0.5, y as f32 + 0.5]; // gl_FragCoord centre (y flipped back as gldevelop.ts does)
+    let s = [x as f32 + 0.5, y as f32 + 0.5]; // the fragment's centre (rows from the top, as develop::gpu's passes index them)
     let ctr = [c.center[0] * size[0], c.center[1] * size[1]];
     let off = [s[0] - ctr[0], s[1] - ctr[1]];
     let far = [ctr[0].max(size[0] - ctr[0]), ctr[1].max(size[1] - ctr[1])];
@@ -599,7 +622,7 @@ fn export_and_webgl_maths_agree() {
     lens.center = [0.52, 0.47];
     let shot = photograph(&lens, 300, 200);
     let c = Correction::new(&lens, 1.5, 1);
-    let fixed = correct(&shot, &c);
+    let fixed = correct(&shot, &c, Layer::Light);
     let mut worst = 0i32;
     for y in 0..200 {
         for x in 0..300 {
@@ -611,26 +634,26 @@ fn export_and_webgl_maths_agree() {
         }
     }
     assert!(worst <= 1, "export vs shader: {worst} levels");
-    // The table size is what the shader declares.
-    let glsl = include_str!("../../app/frontend/src/lib/glens.ts");
-    assert!(glsl.contains(&format!("lensLut[{KNOTS}]")), "glens.ts must declare the {KNOTS}-entry table");
+    // The table size is what the GPU preview's uniform block declares.
+    let wgsl = include_str!("../develop/gpu/shaders/develop_head.wgsl");
+    assert!(wgsl.contains(&format!("lens: array<vec4<f32>, {KNOTS}>")), "develop_head.wgsl must declare the {KNOTS}-entry table");
 }
 
 #[test]
 fn identity_and_off_leave_the_picture_alone() {
     let img = RgbImage::from_fn(40, 30, |x, y| Rgb([x as u8 * 5, y as u8 * 7, 99]));
-    let none = Radial { center: [0.5, 0.5], dist: None, vig: None };
+    let none = Radial { center: [0.5, 0.5], dist: None, vig: None, framed: false };
     let c = Correction::new(&none, 40.0 / 30.0, 1);
     assert_eq!(c.scale, 1.0);
-    let out = correct(&img, &c);
+    let out = correct(&img, &c, Layer::Light);
     let worst =
         img.pixels().zip(out.pixels()).map(|(a, b)| (0..3).map(|i| (a[i] as i32 - b[i] as i32).abs()).max().unwrap()).max().unwrap();
     assert!(worst <= 1, "{worst}");
     // A file with no lens data at all: untouched, and Off never even reads the file.
     let d = tempfile::tempdir().unwrap();
     let p = write(d.path(), "x.jpg", b"not a jpeg");
-    assert_eq!(apply(&p, LensMode::Auto, img.clone(), false), img);
-    assert_eq!(apply(Path::new("/nonexistent"), LensMode::Off, img.clone(), false), img);
+    assert_eq!(apply(&p, LensMode::Auto, img.clone(), false, Layer::Light), img);
+    assert_eq!(apply(Path::new("/nonexistent"), LensMode::Off, img.clone(), false, Layer::Light), img);
 }
 
 #[test]

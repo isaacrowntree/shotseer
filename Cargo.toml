@@ -79,6 +79,14 @@ jpeg-decoder = "0.3.2"
 # a logo's text is outlines).
 resvg = { version = "0.50.0", default-features = false }
 jpeg-encoder = { version = "0.6", features = ["simd"] }
+# HDR gain maps (ADR 0029): ISO 21496-1 / hdrgm metadata and measuring the map, from LightCraft's libraries
+# (MIT OR Apache-2.0). Pinned; bump on purpose.
+craft-gainmap = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
+# HEIF / HEIC / Sony HIF on every OS (pure Rust, heic-rs inside, panic-guarded; ADR 0029). Same pin.
+craft-heif = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
+# Raw sensor data (ADR 0023 addendum): containers, decompression, levels, crop, CFA and as-shot white balance
+# for every Bayer make Siftshot lists, from LightCraft's libraries (MIT OR Apache-2.0). Same pin as craft-gainmap.
+craft-raw = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", default-features = false, features = ["arw", "nef", "cr2", "cr3", "raf", "rw2", "orf", "pef", "srw", "dng", "jxl"] }
 jxl-oxide = { version = "0.12.6", features = ["image"] }
 little_exif = "0.6.23"
 # Text watermarks on exports (src/develop/export/watermark.rs): glyph outlines and coverage, pure Rust.
@@ -167,7 +175,12 @@ windows-collections = "0.3.2" # IIterable from a Vec (Windows Share's storage it
 windows-core = "0.62.2" # #[implement] names it
 
 [dev-dependencies]
+# The Edit view's shaders (src/develop/gpu): WGSL checked and turned into GLSL ES 3.00 for WebGL2 by the test
+# that writes app/frontend/src/lib/gpu/shaders.gen.ts (`cargo xtask gen`). Never in the binaries.
+naga = { version = "30", features = ["wgsl-in", "glsl-out"] }
 tempfile = "3.27.0"
+# Synthetic HEIF files (10-bit, HLG, rotations) for src/heif/tests.rs.
+craft-heif = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", features = ["test-support"] }
 proptest = "1.7"
 # Test certificates' dates (rcgen takes `time`).
 time = "0.3"

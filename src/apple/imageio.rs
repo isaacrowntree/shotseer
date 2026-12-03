@@ -47,3 +47,17 @@ pub fn decode(path: &Path, max: u32) -> Option<(image::RgbImage, u16)> {
         Some((super::cgimage_to_rgb(&img)?, orientation))
     }
 }
+
+/// Does ImageIO read an ISO 21496-1 gain map in the file at `path` (an HDR photo: ADR 0029)? False
+/// with the Apple routes off.
+pub fn has_gain_map(path: &Path) -> bool {
+    if !super::enabled() {
+        return false;
+    }
+    let Some(url) = CFURL::from_file_path(path) else { return false };
+    // SAFETY: plain ImageIO calls on objects we own; the key static is a constant.
+    unsafe {
+        let Some(src) = CGImageSource::with_url(&url, None) else { return false };
+        src.count() > 0 && src.auxiliary_data_info_at_index(0, objc2_image_io::kCGImageAuxiliaryDataTypeISOGainMap).is_some()
+    }
+}

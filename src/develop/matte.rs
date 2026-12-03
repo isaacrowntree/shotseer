@@ -6,7 +6,7 @@
 //! well as its ellipses: the falloff's weight is the ellipses' × `1 − person`, where `person` =
 //! smoothstep(0.3, 0.7) of the matte, the matte softened by a Gaussian of [`SOFT`] × its long edge
 //! (a feather like the ellipses'); where the lift is, what of the people's brightness is past the
-//! roll-off knee is taken back ([`tame`], ADR 0027). Mirrored in gldevelop.ts (`matteTex`).
+//! roll-off knee is taken back ([`tame`], ADR 0027). Mirrored in develop::gpu's shaders (`matteTex`).
 //!
 //! The matte is the **upright photo's** (like the face keep-outs, `keepout`), so turns and crops
 //! keep it on the people: every render maps its output pixels back through the edit's crop,
@@ -328,7 +328,7 @@ impl Placed {
     }
 }
 
-/// A photo's matte for the Edit view's WebGL preview (`gldevelop.ts`): `w`×`h`, `data` base64 of
+/// A photo's matte for the Edit view's WebGL preview (`develop::gpu`): `w`×`h`, `data` base64 of
 /// interleaved bytes (person, surroundings' darkness, brightness: [`Matte::rgb`]), rows top first.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
 pub struct Wire {
@@ -363,7 +363,7 @@ pub fn bright_code(p95: f32) -> f32 {
 /// is taken back, at most the mask's whole falloff `ev`: a dark subject keeps the whole lift, a
 /// flash-lit one near clipping is brought to the knee. One number per person (their code is), so
 /// it is even over their whole body, wherever the falloff round them eases. Mirrored in
-/// gldevelop.ts (`tame`).
+/// develop::gpu's shaders (`tame`).
 #[inline]
 pub fn tame(code: f32, ev: f32, exposure: f32, knee: f32) -> f32 {
     if ev <= 0.0 || code <= 0.0 {

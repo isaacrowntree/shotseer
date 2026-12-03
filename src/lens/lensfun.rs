@@ -388,7 +388,7 @@ impl Lens {
             }
             _ => None,
         };
-        let r = Radial { center: self.center, dist: d, vig: v };
+        let r = Radial { center: self.center, dist: d, vig: v, framed: false };
         (!r.is_identity()).then_some(r)
     }
 }

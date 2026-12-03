@@ -8,7 +8,8 @@ use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Kind {
     Raw,
     /// Camera-rendered image (JPEG / HEIF) — the "sidecar" of a RAW when both exist.
@@ -29,27 +30,65 @@ impl Kind {
     }
 }
 
-const RAW_EXT: &[&str] = &["arw", "srf", "sr2", "dng", "cr2", "cr3", "nef", "nrw", "raf", "orf", "rw2", "pef", "srw"];
-const JPEG_EXT: &[&str] = &["jpg", "jpeg", "hif", "heif", "heic"];
-const VIDEO_EXT: &[&str] = &["mp4", "mov", "mts", "m2ts", "avi"];
+/// The file formats siftshot tells apart, finer than [`Kind`]: what a caller asks ("a DNG?", "a HEIF?")
+/// instead of testing extensions itself. One row each in [`FORMATS`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Format {
+    /// A camera maker's own raw (ARW, NEF, CR3…).
+    CameraRaw,
+    /// Adobe's DNG: a raw that keeps its metadata inside, often with a rendered preview.
+    Dng,
+    Jpeg,
+    /// HEVC-coded stills: iPhone HEIC, Sony HIF.
+    Heif,
+    Video,
+    /// Sony's clip metadata (C0001M01.XML).
+    ClipXml,
+    Xmp,
+    /// TIFF / PNG / PSD.
+    Rendered,
+}
+
+/// One row of [`FORMATS`].
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct FormatRow {
+    pub format: Format,
+    pub kind: Kind,
+    /// Lowercase extensions.
+    pub exts: &'static [&'static str],
+}
+
+/// Every format by extension and the [`Kind`] it files under: the one table (also the UI's,
+/// `MEDIA_FORMATS` in bindings.ts).
+pub const FORMATS: &[FormatRow] = &[
+    FormatRow {
+        format: Format::CameraRaw,
+        kind: Kind::Raw,
+        exts: &["arw", "srf", "sr2", "cr2", "cr3", "nef", "nrw", "raf", "orf", "rw2", "pef", "srw"],
+    },
+    FormatRow { format: Format::Dng, kind: Kind::Raw, exts: &["dng"] },
+    FormatRow { format: Format::Jpeg, kind: Kind::Jpeg, exts: &["jpg", "jpeg"] },
+    FormatRow { format: Format::Heif, kind: Kind::Jpeg, exts: &["hif", "heif", "heic"] },
+    FormatRow { format: Format::Video, kind: Kind::Video, exts: &["mp4", "mov", "m4v", "mts", "m2ts", "avi"] },
+    FormatRow { format: Format::ClipXml, kind: Kind::Sidecar, exts: &["xml"] },
+    FormatRow { format: Format::Xmp, kind: Kind::Xmp, exts: &["xmp"] },
+    FormatRow { format: Format::Rendered, kind: Kind::Rendered, exts: &["tif", "tiff", "png", "psd", "psb"] },
+];
+
+fn row(path: &Path) -> Option<&'static FormatRow> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    FORMATS.iter().find(|r| r.exts.contains(&ext.as_str()))
+}
+
+/// The file's format, from its name (scans read thousands of names; contents are read later by
+/// the decoder the format names).
+pub fn format(path: &Path) -> Option<Format> {
+    row(path).map(|r| r.format)
+}
 
 pub fn classify(path: &Path) -> Option<Kind> {
-    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    if RAW_EXT.contains(&ext.as_str()) {
-        Some(Kind::Raw)
-    } else if JPEG_EXT.contains(&ext.as_str()) {
-        Some(Kind::Jpeg)
-    } else if VIDEO_EXT.contains(&ext.as_str()) {
-        Some(Kind::Video)
-    } else if ext == "xml" {
-        Some(Kind::Sidecar)
-    } else if ext == "xmp" {
-        Some(Kind::Xmp)
-    } else if matches!(ext.as_str(), "tif" | "tiff" | "png" | "psd" | "psb") {
-        Some(Kind::Rendered)
-    } else {
-        None
-    }
+    row(path).map(|r| r.kind)
 }
 
 /// One media file found on a source.

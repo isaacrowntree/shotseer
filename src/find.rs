@@ -67,6 +67,9 @@ fn norm(s: &str) -> String {
     s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
+/// How far "in <town>" reaches, by its population: the first row it reaches; smaller places 6 km.
+const TOWN_KM: &[(u32, f64)] = &[(1_000_000, 25.0), (100_000, 12.0)];
+
 /// Read a typed query. `today` anchors "last year", "this month" and the like.
 pub fn parse(input: &str, vocab: &Vocab, today: NaiveDate) -> Parsed {
     let raw: Vec<&str> = input.split_whitespace().collect();
@@ -157,13 +160,7 @@ pub fn parse(input: &str, vocab: &Vocab, today: NaiveDate) -> Parsed {
                 Some((n, p))
             });
             if let Some((n, p)) = found {
-                let town = if p.population >= 1_000_000 {
-                    25.0
-                } else if p.population >= 100_000 {
-                    12.0
-                } else {
-                    6.0
-                };
+                let town = TOWN_KM.iter().find(|(pop, _)| p.population >= *pop).map_or(6.0, |(_, km)| *km);
                 let near = w != "in";
                 let km = if near { f64::max(50.0, 2.0 * town) } else { town };
                 let label = format!("{} {}", if near { "Near" } else { "In" }, p.label());

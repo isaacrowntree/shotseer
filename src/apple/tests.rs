@@ -29,6 +29,11 @@ fn heic_decodes_through_imageio() {
     // Culling's and AI's routes too.
     assert!(crate::preview::decode_at_least(&heic, 300).is_some_and(|i| i.width() >= 300));
     assert_eq!(crate::preview::undecodable(&heic), None);
+    // craft-heif (every OS) reads Apple's own HEVC encoding with the same colours.
+    let pure = crate::heif::decode(&heic, 600).expect("craft-heif decodes Apple's HEIC");
+    assert_eq!(pure.image.dimensions(), (600, 400));
+    assert!(!pure.hdr && pure.gain.is_none());
+    assert!(near(pure.image.get_pixel(100, 200), [220, 30, 30]) && near(pure.image.get_pixel(500, 200), [30, 30, 220]), "same colours");
     // Sony's extension for the same format.
     let hif = heic.with_extension("HIF");
     std::fs::copy(&heic, &hif).unwrap();

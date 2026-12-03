@@ -17,6 +17,10 @@
 //!   RGB, written to `<dir>` the first time and compared with what's there afterwards (max and mean
 //!   difference, pixels off by more than 1/255): run it on main, then on a change that must keep
 //!   full-size pictures as they were;
+//! * `-- --survey <folder or raw>…`: per raw (every make; for Sony the raw type from its tags, so a
+//!   folder of test frames shot in each of the camera's raw modes can be checked): decoded or not,
+//!   the sensor data's frame against the camera's embedded JPEG, the route that developed it and
+//!   the camera match's ΔE, or that it falls back to the camera's picture (`SIFTSHOT_LOG=warn` says why);
 //! * `-- --preview <raw>…`: the Edit view's developed source (`thumbs::get_developed` at the 2560
 //!   rung: develop, orient, JPEG q92) the first time (no caches), with the fit cached, and again.
 
@@ -149,7 +153,7 @@ fn span<T>(what: &str, f: impl FnOnce() -> T) -> T {
 }
 
 fn profile(files: &[String]) {
-    use siftshot::rawdev::{arw, demosaic};
+    use siftshot::rawdev::{demosaic, sensor};
     let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::DEBUG).with_target(false).without_time().try_init();
     let cache = tempfile::tempdir().unwrap();
     // SAFETY: set before any thread starts.
@@ -157,7 +161,7 @@ fn profile(files: &[String]) {
     for f in files {
         let p = Path::new(f);
         println!("== {}", p.file_name().unwrap().to_string_lossy());
-        let m = span("arw::read (file → mosaic)", || arw::read(p).unwrap());
+        let m = span("sensor::read (craft-raw: file → mosaic)", || sensor::read(p).unwrap());
         let half = demosaic::Developer::new(&m, demosaic::Mode::Quads, 0);
         let _ = span("quad rows (the fit's copy)", || half.rows(0, half.height));
         let sp = demosaic::Developer::new(&m, demosaic::Mode::Half, 2);
@@ -166,21 +170,22 @@ fn profile(files: &[String]) {
         let _ = span("full size rows, no chroma NR", || full.rows(0, full.height));
         let full2 = demosaic::Developer::new(&m, demosaic::Mode::Full, 2);
         let lin = span("full size rows, chroma NR r=2", || full2.rows(0, full2.height));
-        let d = span("develop_with FULL (fit included)", || rawdev::develop_with(p, siftshot::develop::FULL, Some(Route::Arw)).unwrap());
-        let _ = span("develop_with FULL (fit cached)", || rawdev::develop_with(p, siftshot::develop::FULL, Some(Route::Arw)).unwrap());
+        let d =
+            span("develop_with FULL (fit included)", || rawdev::develop_with(p, siftshot::develop::FULL, Some(Route::CraftRaw)).unwrap());
+        let _ = span("develop_with FULL (fit cached)", || rawdev::develop_with(p, siftshot::develop::FULL, Some(Route::CraftRaw)).unwrap());
         let _ = span("  model.apply over the full frame (1 thread)", || {
             lin.as_chunks::<3>().0.iter().map(|p| d.model.apply(*p)[1]).sum::<f32>()
         });
         let half_px = (m.w.max(m.h) / 2) as u32;
-        let hd = span("develop_with half size (fit cached)", || rawdev::develop_with(p, half_px, Some(Route::Arw)).unwrap());
+        let hd = span("develop_with half size (fit cached)", || rawdev::develop_with(p, half_px, Some(Route::CraftRaw)).unwrap());
         let o = siftshot::media::read_meta(p).map(|m| m.orientation).unwrap_or(1);
         let edit = Edit::default();
         let img = span("render_decoded full (lens, no edit)", || {
-            render_decoded(p, Decoded { image: d.image, orientation: o, developed: true }, &edit)
+            render_decoded(p, Decoded { image: d.image, orientation: o, developed: true, gain: None }, &edit)
         });
         let _ = span("encode_jpeg q88 full", || siftshot::preview::encode_jpeg(&img, 88).unwrap());
         let himg = span("render_decoded half (lens, no edit)", || {
-            render_decoded(p, Decoded { image: hd.image, orientation: o, developed: true }, &edit)
+            render_decoded(p, Decoded { image: hd.image, orientation: o, developed: true, gain: None }, &edit)
         });
         let _ = span("encode_jpeg q88 half", || siftshot::preview::encode_jpeg(&himg, 88).unwrap());
         let _ = span("render_sized 8192 (fit cached, all of it)", || {
@@ -232,6 +237,64 @@ fn preview(files: &[String]) {
     println!("mean: first {:.0} ms, fit cached {:.0} ms, again {:.0} ms", sums[0] / n * 1e3, sums[1] / n * 1e3, sums[2] / n * 1e3);
 }
 
+fn survey(args: &[String]) {
+    let cache = tempfile::tempdir().unwrap();
+    // SAFETY: set before any thread starts.
+    unsafe { std::env::set_var("SIFTSHOT_RAWDEV_CACHE", cache.path()) };
+    let mut files: Vec<PathBuf> = vec![];
+    for a in args {
+        let p = PathBuf::from(a);
+        if p.is_dir() {
+            let mut v: Vec<PathBuf> = std::fs::read_dir(&p).unwrap().flatten().map(|e| e.path()).collect();
+            v.sort();
+            files.extend(v.into_iter().filter(|f| siftshot::media::classify(f) == Some(siftshot::media::Kind::Raw)));
+        } else {
+            files.push(p);
+        }
+    }
+    for p in &files {
+        let name = p.file_name().unwrap().to_string_lossy();
+        let kind = rawdev::sensor::sony_kind(p).unwrap_or_else(|| "not Sony".into());
+        println!("== {name}: {kind}");
+        let mosaic = rawdev::sensor::read(p);
+        let jpeg = siftshot::preview::embedded_jpeg(p)
+            .and_then(|b| siftshot::preview::jpeg_size(&b))
+            .filter(|s| s.0.max(s.1) >= 1024)
+            .or_else(|| siftshot::preview::jpeg_size(&craft_raw::embedded_jpeg_preview(&std::fs::read(p).ok()?)?));
+        match &mosaic {
+            Some(m) => {
+                let frame = match jpeg {
+                    Some((jw, jh)) if (jw as usize, jh as usize) == (m.w, m.h) => format!("camera JPEG {jw}x{jh}: same frame"),
+                    Some((jw, jh)) if jw.max(jh) as usize * 10 < m.w.max(m.h) * 9 => {
+                        let a = (m.w as f32 / m.h as f32) / (jw as f32 / jh as f32) - 1.0;
+                        format!("camera JPEG {jw}x{jh} (reduced): aspect {:+.2}%", a * 100.0)
+                    }
+                    Some((jw, jh)) => format!("camera JPEG {jw}x{jh}: FRAME DIFFERS"),
+                    None => "no camera JPEG".into(),
+                };
+                let what = if m.rgb { "linear RGB (no demosaic)" } else { "Bayer mosaic" };
+                println!("   decoded: {what}, crop ({}, {}) {}x{}, white {}; {frame}", m.ox, m.oy, m.w, m.h, m.white);
+            }
+            None => {
+                println!("   not decoded by craft-raw's route{}", jpeg.map(|(w, h)| format!(" (camera JPEG {w}x{h})")).unwrap_or_default())
+            }
+        }
+        let t = Instant::now();
+        match rawdev::develop_with(p, 2048, None) {
+            Some(d) => println!(
+                "   developed by {:?} in {:.0} ms ({}x{} at 2048): camera match ΔE00 {:.2} / ΔE76 {:.2}",
+                d.route,
+                t.elapsed().as_secs_f64() * 1e3,
+                d.image.width(),
+                d.image.height(),
+                d.model.fit_de00,
+                d.model.fit_de
+            ),
+            None => println!("   not developed: the app uses the camera's picture"),
+        }
+    }
+}
+
 fn identity(dir: &Path, files: &[String]) {
     let cache = tempfile::tempdir().unwrap();
     // SAFETY: set before any thread starts.
@@ -241,9 +304,9 @@ fn identity(dir: &Path, files: &[String]) {
     for f in files {
         let p = Path::new(f);
         let name = p.file_stem().unwrap().to_string_lossy().to_string();
-        let d = rawdev::develop_with(p, siftshot::develop::FULL, Some(Route::Arw)).unwrap();
+        let d = rawdev::develop_with(p, siftshot::develop::FULL, Some(Route::CraftRaw)).unwrap();
         let o = siftshot::media::read_meta(p).map(|m| m.orientation).unwrap_or(1);
-        let r = render_decoded(p, Decoded { image: d.image.clone(), orientation: o, developed: true }, &Edit::default());
+        let r = render_decoded(p, Decoded { image: d.image.clone(), orientation: o, developed: true, gain: None }, &Edit::default());
         for (tag, img) in [("develop", &d.image), ("render", &r)] {
             let file = dir.join(format!("{name}_{tag}.rgb"));
             let head = format!("{}x{}\n", img.width(), img.height());
@@ -280,11 +343,16 @@ fn identity(dir: &Path, files: &[String]) {
 }
 
 fn main() {
+    // SIFTSHOT_LOG=debug|info|warn: the develop's own log (why a route refused a file, step times).
+    if let Some(level) = std::env::var("SIFTSHOT_LOG").ok().and_then(|l| l.parse::<tracing_subscriber::filter::LevelFilter>().ok()) {
+        let _ = tracing_subscriber::fmt().with_max_level(level).with_writer(std::io::stderr).try_init();
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("--profile") => return profile(&args[1..]),
         Some("--identity") => return identity(Path::new(&args[1]), &args[2..]),
         Some("--preview") => return preview(&args[1..]),
+        Some("--survey") => return survey(&args[1..]),
         _ => {}
     }
     let out = PathBuf::from(&args[0]);
@@ -306,9 +374,18 @@ fn main() {
         let name = p.file_stem().unwrap().to_string_lossy().to_string();
         let o = siftshot::media::read_meta(p).map(|m| m.orientation).unwrap_or(1);
         let t = Instant::now();
-        let (cam, _) = siftshot::preview::decode_unoriented(p, full, full).unwrap();
+        // The camera's picture as Siftshot shows it, else (CR2's strip, CR3, RAF, RW2, ORF) craft-raw's.
+        let cam =
+            siftshot::preview::decode_unoriented(p, full, full).map(|c| c.0).filter(|c| c.width().max(c.height()) >= 1024).or_else(|| {
+                let b = craft_raw::embedded_jpeg_preview(&std::fs::read(p).ok()?)?;
+                siftshot::preview::decode_jpeg(&b, full)
+            });
+        let Some(cam) = cam else {
+            println!("== {name}: no camera picture");
+            continue;
+        };
         let t_cam = t.elapsed();
-        let old = render_decoded(p, Decoded { image: cam, orientation: o, developed: false }, &edit);
+        let old = render_decoded(p, Decoded { image: cam, orientation: o, developed: false, gain: None }, &edit);
         println!(
             "== {name} ({}x{}, orientation {o}); camera picture decoded in {:.0} ms",
             old.width(),
@@ -332,7 +409,7 @@ fn main() {
         };
         save("camera", &old);
         let lo = luma(&old);
-        let routes: &[Route] = if cfg!(target_os = "macos") { &[Route::CoreImage, Route::Arw] } else { &[Route::Arw] };
+        let routes: &[Route] = if cfg!(target_os = "macos") { &[Route::CoreImage, Route::CraftRaw] } else { &[Route::CraftRaw] };
         for &route in routes {
             let t = Instant::now();
             let Some(d) = rawdev::develop_with(p, full, Some(route)) else {
@@ -344,10 +421,12 @@ fn main() {
             let _ = rawdev::develop_with(p, full, Some(route));
             let t_cached = t2.elapsed();
             let m = &d.model;
-            let new = render_decoded(p, Decoded { image: d.image, orientation: o, developed: true }, &edit);
+            let new = render_decoded(p, Decoded { image: d.image, orientation: o, developed: true, gain: None }, &edit);
             let t_all = t.elapsed();
-            // Below full size the two can round a pixel apart; compare at the camera picture's size.
-            assert!(new.width().abs_diff(old.width()) <= 1 && new.height().abs_diff(old.height()) <= 1, "same frame size");
+            // Below full size the two can round a pixel apart, and a reduced preview (Sony's 1616×1080)
+            // isn't quite the frame's aspect: compare at the camera picture's size.
+            let aspect = |i: &image::RgbImage| i.width() as f32 / i.height() as f32;
+            assert!((aspect(&new) / aspect(&old) - 1.0).abs() < 0.005, "same frame");
             let new = if new.dimensions() == old.dimensions() {
                 new
             } else {

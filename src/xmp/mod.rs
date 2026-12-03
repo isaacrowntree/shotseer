@@ -1124,6 +1124,10 @@ fn develop(d: &mut Doc, want: &Want, force: Force, m: &mut Merged) -> Result<()>
     if e.halation != 0.0 {
         m.kept.push("Halation: in siftshot:Edit only (Lightroom has no equivalent)".into());
     }
+    // The HDR amount: Lightroom's HDR editing works on its own develop, not on a gain over SDR.
+    if e.hdr != 0.0 {
+        m.kept.push("HDR amount: in siftshot:Edit only".into());
+    }
 
     // White balance: Lightroom's is absolute (Kelvin) for raws, so it needs the as-shot values.
     let as_shot = get(d, NS_SIFT, "AsShot").and_then(|s| s.split_once(';').and_then(|(k, t)| Some((num(k)?, num(t)?)))).or_else(|| {
@@ -1552,16 +1556,16 @@ pub enum Target {
 
 /// `photo`'s sidecar, given the names of the files in its folder.
 pub fn target_in(photo: &Path, names: &[String]) -> Target {
-    use crate::media::{Kind, classify};
+    use crate::media::{Format, Kind, classify, format};
     let (Some(stem), Some(ext)) = (photo.file_stem().map(|s| s.to_string_lossy()), photo.extension().map(|e| e.to_string_lossy())) else {
         return Target::Skip("no file extension".into());
     };
     let same_stem = |n: &&String| Path::new(n.as_str()).file_stem().is_some_and(|s| s.to_string_lossy().eq_ignore_ascii_case(&stem));
     let raw_sibling = names.iter().filter(same_stem).find(|n| {
         let p = Path::new(n.as_str());
-        classify(p) == Some(Kind::Raw) && !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("dng"))
+        format(p) == Some(Format::CameraRaw)
     });
-    let is_dng = ext.eq_ignore_ascii_case("dng");
+    let is_dng = format(photo) == Some(Format::Dng);
     match classify(photo) {
         Some(Kind::Raw) if is_dng => {
             if let Some(r) = raw_sibling {

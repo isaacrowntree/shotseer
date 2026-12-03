@@ -2,7 +2,7 @@
 //! corrections (Sony maker notes and raw tags) and the correction data some files carry (Sony's
 //! raw SubIFD parameters, DNG opcodes). Reads a few kilobytes, like `media::read_meta`.
 
-use super::model::{DngOpcodes, SonyParams, parse_opcodes};
+use super::model::{self, DngOpcodes, SonyParams};
 use crate::media::{Entry, Tiff, open_tiff};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
@@ -33,7 +33,8 @@ pub struct FileLens {
     pub orientation: u16,
     pub in_camera: InCamera,
     pub sony: Option<SonyParams>,
-    pub dng: Option<DngOpcodes>,
+    /// Lens opcodes from the file as craft-raw reads them (a DNG's own; Nikon's, derived), on the crop.
+    pub opcodes: Option<DngOpcodes>,
     /// A DNG (its raw data may be developed by `dng.rs`, which applies no opcodes).
     pub is_dng: bool,
     /// The picture being corrected was developed from this raw by siftshot (`crate::rawdev`), not
@@ -95,7 +96,7 @@ pub fn meaningful(s: &str) -> bool {
 pub fn read(path: &Path) -> Option<FileLens> {
     let (mut r, t) = open_tiff(path)?;
     let mut f = FileLens { orientation: 1, ..Default::default() };
-    f.is_dng = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("dng"));
+    f.is_dng = crate::media::format(path) == Some(crate::media::Format::Dng);
     let ifd0 = t.ifd(&mut r, t.ifd0);
     let find = |ifd: &[Entry], tag: u16| ifd.iter().find(|e| e.tag == tag).cloned();
     let text = |r: &mut std::io::BufReader<std::fs::File>, e: Option<Entry>| e.and_then(|e| t.ascii(r, &e)).filter(|s| meaningful(s));
@@ -155,8 +156,6 @@ pub fn read(path: &Path) -> Option<FileLens> {
         }
     }
     let mut raw_flags = InCamera::default();
-    let mut dng = DngOpcodes::default();
-    let mut has_ops = false;
     for ifd in &ifds {
         let tag = |tag: u16| find(ifd, tag);
         if let (Some(d), Some(c), Some(v)) = (tag(0x7037), tag(0x7035), tag(0x7032)) {
@@ -186,18 +185,12 @@ pub fn read(path: &Path) -> Option<FileLens> {
                 _ => raw_flags.distortion,
             };
         }
-        for list in [0xC740u16, 0xC741, 0xC74E] {
-            if let Some(e) = tag(list)
-                && e.ty == 7
-                && let Some(b) = bytes(&t, &mut r, &e, 1, 1 << 20)
-            {
-                parse_opcodes(&b, &mut dng);
-                has_ops = true;
-            }
-        }
     }
-    if has_ops && (dng.has_warp() || dng.vignette.is_some()) {
-        f.dng = Some(dng);
+    // The lens corrections craft-raw reads as DNG opcodes: a DNG's own lists, and what it derives from a
+    // maker's raw tags once checked against that camera's picture (Nikon's NEFInfo on the Z bodies).
+    // Sony's raw parameters above are read here still.
+    if f.sony.is_none() {
+        f.opcodes = file_opcodes(path);
     }
     // Maker notes first (the settings themselves), then the raw's record of them.
     f.in_camera = InCamera {
@@ -206,4 +199,62 @@ pub fn read(path: &Path) -> Option<FileLens> {
         ca: sony_flags.ca.or(raw_flags.ca),
     };
     Some(f)
+}
+
+/// craft-raw's header read of a raw (no pixels), kept per file (path, size, time): the lens step asks
+/// for every render.
+fn probe(path: &Path) -> Option<std::sync::Arc<craft_raw::RawInfo>> {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+    type Key = (std::path::PathBuf, u64, Option<std::time::SystemTime>);
+    static SEEN: Mutex<Option<HashMap<Key, Option<Arc<craft_raw::RawInfo>>>>> = Mutex::new(None);
+    let m = std::fs::metadata(path).ok()?;
+    let key = (path.to_path_buf(), m.len(), m.modified().ok());
+    if let Some(hit) = SEEN.lock().unwrap_or_else(|p| p.into_inner()).as_ref().and_then(|s| s.get(&key)) {
+        return hit.clone();
+    }
+    let info = std::fs::read(path).ok().and_then(|b| craft_raw::probe_info(&b).ok()).map(Arc::new);
+    let mut seen = SEEN.lock().unwrap_or_else(|p| p.into_inner());
+    let seen = seen.get_or_insert_with(HashMap::new);
+    if seen.len() > 256 {
+        seen.clear();
+    }
+    seen.insert(key, info.clone());
+    info
+}
+
+/// The file's warp and vignetting opcodes (lists 2 and 3), moved from the active area DNG lays
+/// them on to the camera's default crop, the frame siftshot develops and corrects.
+fn file_opcodes(path: &Path) -> Option<DngOpcodes> {
+    let info = probe(path)?;
+    let (a, c) = (info.active_area, info.crop);
+    let (aw, ah) = (a.width as f64, a.height as f64);
+    let c = if c.width >= 2 && c.height >= 2 { c } else { craft_raw::Rect::new(0, 0, a.width, a.height) };
+    let (cw, ch) = (c.width as f64, c.height as f64);
+    // A centre (fractions of the active area) in the crop, and how much the crop's radius 1 is of the
+    // active area's: a radius r on the crop is k·r on the active area.
+    let reframe = |ctr: [f64; 2]| {
+        let (px, py) = (ctr[0] * aw, ctr[1] * ah);
+        let k = model::norm(cw, ch, [(px - c.x as f64) / cw, (py - c.y as f64) / ch]) / model::norm(aw, ah, ctr);
+        ([((px - c.x as f64) / cw).clamp(0.0, 1.0), ((py - c.y as f64) / ch).clamp(0.0, 1.0)], k)
+    };
+    // Coefficient i multiplies r^(2i): on the crop it is k^(2i) times as large.
+    let scaled = |ks: &[f64], first: i32, k: f64| -> Vec<f64> { ks.iter().zip(first..).map(|(v, i)| v * k.powi(2 * i)).collect() };
+    let mut d = DngOpcodes::default();
+    for op in info.opcodes.list2.iter().chain(&info.opcodes.list3) {
+        match op {
+            craft_raw::Opcode::WarpRectilinear { planes, center } if matches!(planes.len(), 1 | 3) => {
+                let (ctr, k) = reframe(*center);
+                d.warp = planes.iter().map(|p| scaled(&p[..4], 0, k).try_into().unwrap_or([1.0, 0.0, 0.0, 0.0])).collect();
+                d.warp_center = ctr;
+            }
+            craft_raw::Opcode::FixVignetteRadial { k: ks, center } => {
+                let (ctr, k) = reframe(*center);
+                d.vignette = scaled(ks, 1, k).try_into().ok();
+                d.vignette_center = ctr;
+            }
+            _ => {}
+        }
+    }
+    (d.has_warp() || d.vignette.is_some()).then_some(d)
 }

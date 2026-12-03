@@ -3,7 +3,7 @@
 //! the colour profile of its pixels' space embedded (`icc`). One render path for
 //! the Export sheet, the CLI and Publish's rendered JPEGs ([`super::render_sized`]).
 
-use super::{Edit, render_sized};
+use super::{Edit, render_sized, render_sized_hdr};
 use anyhow::{Context, Result};
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
@@ -152,6 +152,9 @@ pub struct Options {
     pub watermarks: Vec<Watermark>,
     pub naming: Naming,
     pub clash: Clash,
+    /// HDR (ADR 0029): a photo developed from its raw is written with a gain map (`gainmap`), so HDR
+    /// screens show its highlights above white; other photos, and SDR viewers, get the SDR picture.
+    pub hdr: bool,
 }
 
 impl Default for Options {
@@ -164,6 +167,7 @@ impl Default for Options {
             watermarks: vec![],
             naming: Naming::Original,
             clash: Clash::KeepBoth,
+            hdr: false,
         }
     }
 }
@@ -283,24 +287,55 @@ pub fn export(photo: &Path, edit: &Edit, dest_dir: &Path, opts: &Options, index:
             }
         }
     }
-    let mut img = render_sized(photo, edit, &opts.size).context("could not read the photo")?;
-    if opts.sharpen {
-        img = image::imageops::unsharpen(&img, 0.7, 2);
-    }
-    for w in &opts.watermarks {
-        watermark::apply(&mut img, w)?;
-    }
-    let mut buf = encode_jpeg(&img, opts.quality.clamp(30, 100), icc::of_source(photo)).context("encoding the JPEG")?;
-    exif(photo, opts.include).write_to_vec(&mut buf, little_exif::filetype::FileExtension::JPEG).context("writing metadata")?;
-    if let Some(x) = xmp_packet(photo, opts.include) {
-        insert_xmp(&mut buf, &x);
-    }
+    let buf = encode(photo, edit, opts)?;
     // An exported JPEG, not library state: a temporary name then a rename, so Replace never leaves
     // half a file where the old one was.
     let part = dest_dir.join(format!(".{stem}.jpg.part"));
     std::fs::write(&part, &buf).with_context(|| format!("writing {}", part.display()))?;
     std::fs::rename(&part, &out).with_context(|| format!("writing {}", out.display()))?; // an export, not library state
     Ok(Outcome::Written(out))
+}
+
+/// The file an export writes for `photo`: rendered, sharpened, watermarked, encoded with its metadata
+/// and, with [`Options::hdr`] and a raw develop, its gain map (`gainmap`).
+pub fn encode(photo: &Path, edit: &Edit, opts: &Options) -> Result<Vec<u8>> {
+    let (mut img, mut gains) = if opts.hdr {
+        let r = render_sized_hdr(photo, edit, &opts.size).context("could not read the photo")?;
+        (r.image, r.gain)
+    } else {
+        (render_sized(photo, edit, &opts.size).context("could not read the photo")?, None)
+    };
+    if opts.sharpen {
+        img = image::imageops::unsharpen(&img, 0.7, 2);
+    }
+    let before = (gains.is_some() && !opts.watermarks.is_empty()).then(|| img.clone());
+    for w in &opts.watermarks {
+        watermark::apply(&mut img, w)?;
+    }
+    // What's drawn over the photo stays SDR: no gain where a watermark changed a pixel.
+    if let (Some(g), Some(before)) = (gains.as_mut(), &before) {
+        for ((g, a), b) in g.iter_mut().zip(img.pixels()).zip(before.pixels()) {
+            if a != b {
+                *g = 1.0;
+            }
+        }
+    }
+    let quality = opts.quality.clamp(30, 100);
+    let gain = gains.and_then(|g| gainmap::gain_image(&img, &g, quality));
+    let mut buf = encode_jpeg(&img, quality, icc::of_source(photo)).context("encoding the JPEG")?;
+    exif(photo, opts.include).write_to_vec(&mut buf, little_exif::filetype::FileExtension::JPEG).context("writing metadata")?;
+    let own = xmp_packet(photo, opts.include);
+    let xmp = match &gain {
+        Some((g, _)) => Some(gainmap::primary_xmp(own.as_deref(), g.len())),
+        None => own,
+    };
+    if let Some(x) = xmp {
+        insert_xmp(&mut buf, &x);
+    }
+    match gain {
+        Some((g, _)) => gainmap::assemble(buf, &g).context("adding the HDR gain map"),
+        None => Ok(buf),
+    }
 }
 
 /// "Save frame" (J5-18): the clip's frame at `at` seconds as a JPEG beside the clip
@@ -471,12 +506,17 @@ fn esc(s: &str) -> String {
 }
 
 /// The XMP packet for what EXIF can't carry well: keywords (`dc:subject` leaves and
-/// `lr:hierarchicalSubject` paths), title, caption, creator, rights and the IPTC place. None when
-/// nothing is included or there's nothing to say.
+/// `lr:hierarchicalSubject` paths), title, caption, creator, rights and the IPTC place (an HDR export
+/// adds the gain map's directory to it: `gainmap::primary_xmp`). None when there's nothing to say.
 fn xmp_packet(photo: &Path, inc: Include) -> Option<String> {
-    if !(inc.caption || inc.keywords || inc.location) {
-        return None;
-    }
+    let own = if inc.caption || inc.keywords || inc.location { own_description(photo, inc) } else { None }?;
+    Some(format!(
+        "<?xpacket begin=\"\u{feff}\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?><x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">{own}</rdf:RDF></x:xmpmeta><?xpacket end=\"w\"?>"
+    ))
+}
+
+/// The library's own metadata for [`xmp_packet`], as one `rdf:Description` (None: nothing to say).
+fn own_description(photo: &Path, inc: Include) -> Option<String> {
     let (iptc, keywords) = stored(photo);
     let i = iptc.unwrap_or_default();
     let val = |v: &Option<String>| v.as_ref().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
@@ -531,9 +571,8 @@ fn xmp_packet(photo: &Path, inc: Include) -> Option<String> {
         return None;
     }
     Some(format!(
-        "<?xpacket begin=\"\u{feff}\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?><x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\
-<rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:lr=\"http://ns.adobe.com/lightroom/1.0/\" \
-xmlns:photoshop=\"http://ns.adobe.com/photoshop/1.0/\" xmlns:Iptc4xmpCore=\"http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/\" {}>{}</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end=\"w\"?>",
+        "<rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:lr=\"http://ns.adobe.com/lightroom/1.0/\" \
+xmlns:photoshop=\"http://ns.adobe.com/photoshop/1.0/\" xmlns:Iptc4xmpCore=\"http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/\" {}>{}</rdf:Description>",
         attrs.join(" "),
         props.join("")
     ))
@@ -560,6 +599,7 @@ fn insert_xmp(buf: &mut Vec<u8>, xmp: &str) {
     buf.splice(at..at, seg);
 }
 
+pub mod gainmap;
 pub mod icc;
 pub mod watermark;
 
