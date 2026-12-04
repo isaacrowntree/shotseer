@@ -58,6 +58,11 @@ under [docs/research](docs/research/README.md). Ideas and help are welcome: see 
 - [ ] Sync and dust don't look inside segments yet (sync flattens a travel machine's segments into the day).
 - Not planned: controlling the camera from the computer (Sony Camera Remote SDK, libgphoto2). siftshot receives shots; the camera stays in charge.
 
+## Other makes (Sony is complete)
+- [ ] **Canon and Fujifilm JPEG/HEIF: check for a double lens correction.** Their in-camera correction settings aren't read (Fujifilm corrects distortion in JPEGs for XF lenses; Canon when switched on), so the lens step may lay lensfun on a picture the camera already corrected. Check on a sample; if it does, read the settings (Canon's maker-note lens correction block, Fujifilm's RAF/JPEG maker notes) into `lens::exif::InCamera`. Raw develops are covered: the fit tries with and without the warp (ADR 0023 addendum, 2026-12-04).
+- [ ] Panasonic RW2 ISO (its own tag 0x0017; the TIFF walk reads only EXIF's).
+- [ ] Panasonic G9 RW2 sample: craft-raw's frame lands 0.95 px of 1024 off the camera's, so it gets the camera's picture.
+
 ## Bigger items, later
 - [x] True raw develop for Sony ARW (ADR 0023: every Sony mode read by craft-raw, matched to the camera's picture).
 - [ ] **HDR merge of brackets**: a bracket stack (`stacks`, kind bracket) merged into one photo from the frames' raw mosaics: aligned, weighted by exposure in linear light, ghosts taken from one frame; stacked with its originals as a tool output, edited and exported like any raw (HDR export with gain map included).
