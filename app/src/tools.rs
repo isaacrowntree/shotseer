@@ -129,7 +129,7 @@ pub(crate) async fn tools_list() -> Res<Vec<ToolInfo>> {
                     out.push(info_of(Some(tool), Some(&d), None, t::known(&tool.id)));
                     found.push((tool.clone(), d));
                 }
-                Err(e) => out.push(info_of(Some(tool), None, Some(err(e)), t::known(&tool.id))),
+                Err(e) => out.push(info_of(Some(tool), None, Some(err(e).to_string()), t::known(&tool.id))),
             }
         }
         // Known tools not here (never under a test: tests list their own).
@@ -146,7 +146,13 @@ pub(crate) async fn tools_list() -> Res<Vec<ToolInfo>> {
 }
 
 fn lookup(id: &str) -> Res<(Tool, Describe)> {
-    TOOLS.lock().unwrap_or_else(|p| p.into_inner()).iter().find(|(t, _)| t.id == id).cloned().ok_or_else(|| format!("{id} isn't available"))
+    TOOLS
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .iter()
+        .find(|(t, _)| t.id == id)
+        .cloned()
+        .ok_or_else(|| Problem::said(format!("{id} isn't available")))
 }
 
 fn params_of(d: &Describe, json: &str) -> serde_json::Map<String, serde_json::Value> {
@@ -161,13 +167,13 @@ pub(crate) async fn tool_preview(tool: String, path: String, params: String) -> 
     tauri::async_runtime::spawn_blocking(move || {
         let (tl, d) = lookup(&tool)?;
         if let Some(why) = d.cant_run_here() {
-            return Err(why);
+            return Err(why.into());
         }
         let local = local_path(&path).ok_or("Not a local file.")?;
         let a = RunArgs { inputs: vec![local], params: params_of(&d, &params), preview: true, out: None };
         let rep = runner::run(&tl, &a, &mut |_| {}, &Cancel::new(), runner::Limits::default()).map_err(err)?;
         let Some((_, out)) = rep.results().into_iter().next() else {
-            return Err(rep.problem().unwrap_or_else(|| "The tool made no preview.".into()));
+            return Err(Problem::said(rep.problem().unwrap_or_else(|| "The tool made no preview.".into())));
         };
         let bytes = std::fs::read(&out).map_err(err);
         let _ = std::fs::remove_file(&out);
@@ -185,7 +191,7 @@ pub(crate) async fn tool_preview(tool: String, path: String, params: String) -> 
 pub(crate) fn tool_run(app: AppHandle, tool: String, paths: Vec<String>, params: String) -> Res<()> {
     let (tl, d) = lookup(&tool)?;
     if let Some(why) = d.cant_run_here() {
-        return Err(why);
+        return Err(why.into());
     }
     let inputs: Vec<PathBuf> = paths.iter().filter_map(|p| local_path(p)).collect();
     if inputs.is_empty() {
@@ -262,9 +268,15 @@ pub(crate) fn tool_run(app: AppHandle, tool: String, paths: Vec<String>, params:
                 problem: rep.problem(),
                 install: false,
             },
-            Err(e) => {
-                ToolDone { tool: tool.clone(), ok: 0, failed: total, cancelled: false, made: vec![], problem: Some(err(e)), install: false }
-            }
+            Err(e) => ToolDone {
+                tool: tool.clone(),
+                ok: 0,
+                failed: total,
+                cancelled: false,
+                made: vec![],
+                problem: Some(err(e).to_string()),
+                install: false,
+            },
         };
         let _ = ToolDoneEvent(done).emit(&app);
     });
@@ -284,7 +296,7 @@ pub(crate) fn tool_cancel() {
 #[tauri::command]
 #[specta::specta]
 pub(crate) fn tool_install(app: AppHandle, tool: String) -> Res<()> {
-    let k = t::known(&tool).ok_or_else(|| format!("Siftshot doesn't know a tool called {tool}"))?;
+    let k = t::known(&tool).ok_or_else(|| Problem::said(format!("Siftshot doesn't know a tool called {tool}")))?;
     let cancel = {
         let mut r = RUNNING.lock().unwrap_or_else(|p| p.into_inner());
         if r.is_some() {
@@ -329,7 +341,7 @@ pub(crate) fn tool_install(app: AppHandle, tool: String) -> Res<()> {
             failed: r.is_err() as u32,
             cancelled: cancel.is_cancelled(),
             made: vec![],
-            problem: r.err().map(err),
+            problem: r.err().map(|e| err(e).to_string()),
             install: true,
         })
         .emit(&app);

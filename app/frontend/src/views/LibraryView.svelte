@@ -1,6 +1,7 @@
 <script lang="ts">
   import { mark as perfMark } from "../lib/perf";
   import { app } from "../lib/state.svelte";
+  import { say } from "../lib/messages.svelte";
   import { commands } from "../lib/bindings";
   import { thumbUrl } from "../lib/api";
   import { MONTHS, dayName, groupBy, plural, store } from "../lib/format";
@@ -23,11 +24,11 @@
   async function locate() {
     const picked = await commands.pickFolder(`Where is your ${stream} folder now?`, null);
     if (!picked || !app.settings) return;
-    const found = await commands.inspectLibrary(picked).catch((e) => { app.showToast(String(e), true); return null; });
+    const found = await commands.inspectLibrary(picked).catch((e) => { say.fail("read that folder", e); return null; });
     if (!found) return;
     const next = { ...$state.snapshot(app.settings), [stream]: { ...$state.snapshot(app.settings[stream]), dest: picked } };
-    try { await app.saveSettings(next as typeof app.settings, app.info!.autostart); } catch (e) { app.showToast(String(e), true); return; }
-    app.showToast(`Using ${picked}: ${found.photos.toLocaleString()} photos, ${found.clips.toLocaleString()} clips.`);
+    try { await app.saveSettings(next as typeof app.settings, app.info!.autostart); } catch (e) { say.fail("save the new library folder", e); return; }
+    say.note(`Using ${picked}: ${found.photos.toLocaleString()} photos, ${found.clips.toLocaleString()} clips.`);
   }
   // Photos already on disk (a card copied to a folder, an old camera folder): opened where they are
   // (File › Open Folder…); importing from a folder rather than a card is stream G's drop-a-folder.
@@ -127,16 +128,18 @@
   .month-title .s { font-weight: 400; }
   .years { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 24px 0; }
   .years .chip { padding: 3px 10px; border-radius: var(--r3); background: var(--raised); border: 1px solid var(--line); color: var(--fg); font-size: var(--step--1); }
-  .years .chip[aria-current="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  /* The year shown: neutral and solid (amber is your pick, focus and the one primary action). */
+  .years .chip[aria-current="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 600; }
+  .years .chip:not([aria-current="true"]):hover { border-color: var(--control-border); }
   .day-card { display: grid; gap: 8px; padding: 0; border: 0; background: none; text-align: left; cursor: default; }
   .cover { aspect-ratio: 3 / 2; border-radius: var(--r2); background: var(--well); overflow: hidden; }
-  .cover img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity 0.25s, transform 0.4s; }
+  .cover img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity var(--t-glide) var(--ease-out), transform var(--t-zoom) var(--ease-out); }
   .cover img:global(.loaded) { opacity: 1; }
   .day-card:hover .cover img { transform: scale(1.03); }
   .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .s { color: var(--muted); font-size: var(--step--1); font-variant-numeric: tabular-nums; }
   .frame { width: 88px; height: 64px; position: relative; margin-bottom: 8px; }
-  .frame i { position: absolute; width: 18px; height: 18px; border: 0 solid var(--accent-text); }
+  .frame i { position: absolute; width: 18px; height: 18px; border: 0 solid var(--faint); }
   .frame i:nth-child(1) { left: 0; top: 0; border-width: 3px 0 0 3px; }
   .frame i:nth-child(2) { right: 0; top: 0; border-width: 3px 3px 0 0; }
   .frame i:nth-child(3) { left: 0; bottom: 0; border-width: 0 0 3px 3px; }

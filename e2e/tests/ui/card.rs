@@ -114,6 +114,9 @@ async fn second_card_same_slot(c: &mut Ctx) {
         })
         .await;
     println!("  card B imported: {v}");
+    // The import's Moment is pinned over the page: close it to reach the list of what's left.
+    s.click("#import-moment-close").await;
+    s.wait_js("!document.querySelector('#import-moment')", 5, TRUE).await;
     // "I don't need these", each group: then it's safe (photos have a backup by default).
     for g in ["audio", "proxy"] {
         let tick = tag(s, &format!("document.querySelector('#leftovers [data-group={g}] input')"), &format!("accept-{g}")).await;

@@ -3,7 +3,7 @@
   // say so once, with where its icon is, and let the user hide the window or quit. Not asked again.
   import { app } from "../lib/state.svelte";
   import { commands } from "../lib/bindings";
-  import { platform } from "../lib/format";
+  import { os } from "../lib/format";
   let dlg: HTMLDialogElement;
   $effect(() => { dlg.showModal(); });
   function answer(quit: boolean) {
@@ -22,7 +22,7 @@
     <button class="btn" type="button" id="still-quit" onclick={() => answer(true)}>Quit Siftshot</button>
     <button class="btn primary" type="button" id="still-hide" onclick={() => answer(false)}>Close the window</button>
   </footer>
-  <p class="hint">{platform === "mac" ? "Quit any time with ⌘Q or from the menu bar icon." : "Quit any time from the icon's menu or File › Quit Siftshot."} This is only asked once.</p>
+  <p class="hint">{os.quitHint} This is only asked once.</p>
 </dialog>
 
 <style>

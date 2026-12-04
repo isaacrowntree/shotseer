@@ -1,5 +1,6 @@
 // Tidy up: old camera dumps, messy folders and exports merged into the library (Lightroom kept in sync).
 import { commands } from "./bindings";
+import { say, problemText } from "./messages.svelte";
 import type { AppState } from "./state.svelte";
 import type { MergeDone, MergeLog, MergeSummary, OldImports, Progress } from "./types";
 import { fmtN } from "./format";
@@ -30,7 +31,7 @@ export class TidyFeature {
   /** Past tidy-ups (from their logs, so they survive restarts). */
   get past(): MergeLog[] { return (this.old?.merges ?? []) as MergeLog[]; }
   show() {
-    this.app.hideToast();
+    say.clear();
     this.app.navigate({ kind: "tidy" });
     const o = this.old!;
     if (!this.job) this.job = { picked: new Set(o.dumps), named: [], exportsPicked: new Set(o.export_folders), lightroom: o.lightroom, summary: null, loading: false, progress: null, done: null, error: null };
@@ -53,7 +54,7 @@ export class TidyFeature {
     t.loading = true; t.error = null; t.summary = null;
     try {
       t.summary = await commands.planOldImports([...t.picked], t.named, [...t.exportsPicked], o.library!, o.exports!, t.lightroom);
-    } catch (e) { t.error = String(e); }
+    } catch (e) { t.error = problemText(e, "plan the tidy-up"); }
     t.loading = false;
   }
   async start() {
@@ -65,7 +66,7 @@ export class TidyFeature {
       await commands.runMerge();
     } catch (e) {
       if (!t.done) t.progress = null;
-      this.app.showToast(String(e), true);
+      say.fail("start the tidy-up", e);
     }
   }
   /** Stop after the file being moved; Undo puts back what moved. */
@@ -74,7 +75,8 @@ export class TidyFeature {
     const t = this.job;
     if (!t) return;
     t.progress = null; t.done = d; t.summary = null; t.named = [];
-    this.app.showToast(d.failed ? d.failed : `${d.stopped ? "Stopped: " : ""}${fmtN(d.moved + d.exports_moved)} files are in the library now.`, !!d.failed);
+    if (d.failed) say.problem(d.failed);
+    else say.note(`${d.stopped ? "Stopped: " : ""}${fmtN(d.moved + d.exports_moved)} files are in the library now.`);
     await this.app.refreshLibraries();
     await this.find();
   }
@@ -91,11 +93,12 @@ export class TidyFeature {
   async undo(log: string) {
     try {
       const [n, errs] = await commands.undoMerge(log);
-      this.app.showToast(errs.length ? `Moved ${fmtN(n)} files back. ${errs.length} couldn't be: ${errs[0][1]}` : `Moved ${fmtN(n)} files back.`, !!errs.length);
+      if (errs.length) say.problem(`Moved ${fmtN(n)} files back. ${errs.length} couldn't be: ${errs[0][1]}`);
+      else say.note(`Moved ${fmtN(n)} files back.`);
       if (this.job?.done?.log === log) this.job.done = null;
       await this.app.refreshLibraries();
       await this.find();
-    } catch (e) { this.app.showToast(String(e), true); }
+    } catch (e) { say.fail("undo the tidy-up", e); }
   }
   // ---- Lightroom already has these photos (J6-02): asked once; the choice is saved in Settings.
   private heldAsked = false;
@@ -116,7 +119,8 @@ export class TidyFeature {
     try {
       const [n, errs] = await commands.lightroomHeldChoice(write);
       if (this.app.settings) this.app.settings.xmp.in_catalog = write ? "write" : "new";
-      this.app.showToast(write ? (errs.length ? `Wrote ${fmtN(n)} sidecars; ${errs.length} failed: ${errs[0][1]}` : `Wrote ${fmtN(n)} sidecars. Change this in Settings › Lightroom Classic.`) : "Only photos Lightroom doesn't have get a sidecar. Change this in Settings › Lightroom Classic.", !!errs.length);
-    } catch (e) { this.app.showToast(String(e), true); }
+      if (write && errs.length) say.problem(`Wrote ${fmtN(n)} sidecars; ${errs.length} failed: ${errs[0][1]}`);
+      else say.note(write ? `Wrote ${fmtN(n)} sidecars. Change this in Settings › Lightroom Classic.` : "Only photos Lightroom doesn't have get a sidecar. Change this in Settings › Lightroom Classic.");
+    } catch (e) { say.fail("save the Lightroom choice", e); }
   }
 }

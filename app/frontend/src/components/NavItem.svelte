@@ -22,4 +22,6 @@
   .count { color: var(--muted); font-size: var(--step--1); font-variant-numeric: tabular-nums; }
   .count:global(.pill) { background: var(--accent); color: var(--accent-ink); border-radius: 99px; padding: 0 7px; font-weight: 600; }
   .day { padding-left: 38px; font-size: var(--step--1); }
+  /* A row that may wrap its name (a card's, at large text sizes) instead of hiding it under its end. */
+  .wrap .label { white-space: normal; overflow-wrap: anywhere; }
 </style>

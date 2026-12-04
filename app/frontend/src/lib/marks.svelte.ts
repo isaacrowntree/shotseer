@@ -11,7 +11,9 @@ import { undo } from "./undo";
 import { announce } from "./announce"; // stream F
 import { cull } from "./cull.svelte"; // stream E: the Auto-advance toggle
 import { app } from "./state.svelte";
+import { say } from "./messages.svelte";
 import type { Shot } from "./types";
+import { FLAG_WORDS } from "./format";
 
 export type Flag = "pick" | "reject" | null;
 export type Marks = { flag: Flag; rating: number; label: string | null };
@@ -76,7 +78,7 @@ class MarksStore {
       // Not stored: show what is (unless a later key already changed it again).
       const now = this.of(s);
       if (keys.every((x) => now[x] === m[x])) this.now.set(k, { ...now, ...before });
-      app.showToast(`Couldn't save the mark on ${fileName(k)}. ${e}`, true);
+      say.fail(`save the mark on ${fileName(k)}`, e);
     } finally {
       this.pending.set(k, (this.pending.get(k) ?? 1) - 1);
       this.done.set(k, ++this.clock);
@@ -112,7 +114,7 @@ export function targetIn(list: () => Shot[]): () => Shot[] {
 const VERBS: Record<string, string> = { pick: "Picked", reject: "Rejected" };
 /** Stream F: what a screen reader hears for one photo's mark. */
 function said(m: Partial<Marks>) {
-  if (m.flag !== undefined) return m.flag === "pick" ? "Pick" : m.flag === "reject" ? "Rejected" : "Unflagged";
+  if (m.flag !== undefined) return FLAG_WORDS[m.flag ?? "none"];
   if (m.rating !== undefined) return m.rating ? `${m.rating} star${m.rating === 1 ? "" : "s"}` : "No stars";
   return m.label ? `${m.label} label` : "No label";
 }
@@ -127,27 +129,29 @@ function summary(m: Partial<Marks>, n: number) {
 /**
  * The flag, star and label keys (lib/keys.ts) acting on `target` (the selection: every shot in it, one
  * undo step); a view binds them (`bind(markKeys(…))`). As in Lightroom, P and X set the flag (U clears
- * it) and a held key changes nothing more than one press (key repeat is ignored).
+ * it) and a held key changes nothing more than one press (key repeat is ignored, and never advances).
  */
 export function markKeys(target: () => Shot[] | Shot | null): Record<string, Handler> {
   const shots = () => { const t = target(); return !t ? [] : Array.isArray(t) ? t : [t]; };
   const on = (fn: (s: Shot, e: KeyboardEvent) => Partial<Marks> | null, next = false): Handler => (e) => {
     const list = shots();
     if (!list.length) return false;
-    if (!e.repeat) {
-      let shown: Partial<Marks> | null = null;
-      undo.group((n) => summary(shown ?? {}, n), () => {
-        for (const s of list) {
-          const m = fn(s, e);
-          if (!m) continue;
-          shown = m;
-          marks.set(s, m).catch((err) => app.showToast(String(err), true));
-        }
-      });
-      if (list.length > 1 && shown) {
-        app.showToast(summary(shown, list.length), false, ["Undo", () => { run("undo", e); }, "undo"]);
-      } else if (shown) announce(said(shown)); // stream F (J13-02): "Pick", "3 stars", "Yellow label"
-    }
+    // A held key is one press: key repeat neither marks again nor moves on, so holding P with
+    // Auto-advance never walks past photos it didn't flag.
+    if (e.repeat) return;
+    let shown: Partial<Marks> | null = null;
+    undo.group((n) => summary(shown ?? {}, n), () => {
+      for (const s of list) {
+        const m = fn(s, e);
+        if (!m) continue;
+        shown = m;
+        marks.set(s, m).catch(() => {}); // set says its own failure
+      }
+    });
+    if (!shown) return;
+    if (list.length > 1) {
+      say.done(summary(shown, list.length), () => { run("undo", e); });
+    } else announce(said(shown)); // stream F (J13-02): "Pick", "3 stars", "Yellow label"
     advance(e, next);
   };
   const digit = (e: KeyboardEvent) => +e.code.slice(-1);

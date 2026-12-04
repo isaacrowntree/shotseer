@@ -3,6 +3,7 @@
   // A whole month: day sections that load as they scroll into view.
   import { onMount, untrack } from "svelte";
   import { app } from "../lib/state.svelte";
+  import { problemText } from "../lib/messages.svelte";
   import { bind } from "../lib/keys";
   import { marks, markKeys, targetIn } from "../lib/marks.svelte";
   import { useSelection } from "../lib/selection.svelte"; // stream A2 (named hunk): selection, D1
@@ -40,7 +41,7 @@
       try {
         const shots = app.dayCache.get(path) ?? (await app.loadDay(path));
         loaded = { ...loaded, [path]: shots };
-      } catch (e) { failed = { ...failed, [path]: String(e) }; }
+      } catch (e) { failed = { ...failed, [path]: problemText(e, "read this day") }; }
     }, { root: node.closest("main"), rootMargin: "800px" });
     io.observe(node);
     return { destroy: () => io.disconnect() };

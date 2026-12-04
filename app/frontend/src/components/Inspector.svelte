@@ -2,7 +2,8 @@
   // The live preset for this import, and the import button / progress / result / format verdict.
   import { app, shotsWords } from "../lib/state.svelte";
   import { commands } from "../lib/bindings";
-  import { chipPath, dayName, fmtBytes, fmtN, platform, plural } from "../lib/format";
+  import { say } from "../lib/messages.svelte";
+  import { chipPath, dayName, fmtBytes, fmtN, os, plural } from "../lib/format";
   import type { FailedFile, ImportDone } from "../lib/types";
   import StreamPreset from "./StreamPreset.svelte";
 
@@ -23,7 +24,11 @@
   // The preset is changed only when asked (J2-16): the box shows when this import's choices differ.
   const differs = $derived(!!app.settings && JSON.stringify($state.snapshot(imp.work)) !== JSON.stringify($state.snapshot(app.settings)));
   const fmtLeft = (s: number) => (s < 60 ? "under a minute left" : s < 3600 ? `${Math.round(s / 60)} min left` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min left`);
-  const finder = platform === "mac" ? "Finder" : platform === "windows" ? "File Explorer" : "the file manager";
+  const finder = os.fileManager;
+  // Safelight: while the import's Moment is up, this footer keeps only what to act on (each day, the
+  // failures, the folder, the checks); the next step is the Moment's. Import stays only when there's
+  // something ticked to import (a cancelled import's rest), never as a disabled amber button.
+  const moment = $derived(!!app.importMoment());
 
   function confirmImport() {
     if (!app.settings!.confirm) return app.runImport();
@@ -77,14 +82,14 @@
     return lines.join("\n") + "\n";
   }
   async function copyList(d: ImportDone) {
-    try { await navigator.clipboard.writeText(logText(d)); app.showToast("List copied."); }
-    catch (e) { app.showToast(`Couldn't copy the list: ${e}`, true); }
+    try { await navigator.clipboard.writeText(logText(d)); say.note("List copied."); }
+    catch (e) { say.fail("copy the list", e); }
   }
   async function saveLog(d: ImportDone) {
     try {
       const saved = await commands.saveImportLog(logText(d));
-      if (saved) app.showToast("Log saved.", false, ["Show", () => commands.reveal(saved)]);
-    } catch (e) { app.showToast(`Couldn't save the log: ${e}`, true); }
+      if (saved) say.note("Log saved.", { label: "Show", run: () => commands.reveal(saved) });
+    } catch (e) { say.fail("save the log", e); }
   }
 </script>
 
@@ -122,13 +127,9 @@
       {/if}
       {#if imp.done}
         {@const d = imp.done}
-        <div class="summary">
-          <div class="big num">{shotsWords(d.photos, d.clips)}<small>{" imported"}</small></div>
-          {#if d.stopped}<p class="stopped" role="alert">{d.stopped}</p>{/if}
-          <div class="hint num">{[`${fmtN(d.copied)} files, ${fmtBytes(d.bytes)}`, d.verified ? `${fmtN(d.verified)} checksums verified` : "", d.backed_up ? `${fmtN(d.backed_up)} backed up` : "",
-            d.ejected ? "card ejected, safe to remove" : "", d.cancelled ? "cancelled" : ""].filter(Boolean).join(" · ")}</div>
-          {#if d.eject_note}<p class="note" id="eject-note">{d.eject_note}</p>{/if}
-        </div>
+        <!-- The counts and the headline are the import view's Moment card (Safelight); here only what to act on. -->
+        {#if d.verified || d.backed_up}<p class="note num" id="import-checks">{[d.verified ? `${fmtN(d.verified)} ${d.verified === 1 ? "checksum" : "checksums"} verified` : "", d.backed_up ? `${fmtN(d.backed_up)} backed up` : ""].filter(Boolean).join(" · ")}</p>{/if}
+        {#if d.eject_note}<p class="note" id="eject-note">{d.eject_note}</p>{/if}
         {#if d.failures.length}
           <details class="failures" id="import-failures">
             <summary>{plural(d.failures.length, "file")} didn't make it</summary>
@@ -161,13 +162,16 @@
         {/if}
       {/if}
       {#if verdict && !imp.removed}
-        <p class="verdict {verdict.level}" id="import-verdict">{verdict.text}</p>
+        <!-- While the Moment is up it says the verdict: here it's the quiet record. -->
+        <p class="verdict {verdict.level}" class:quiet={moment} id="import-verdict">{verdict.text}</p>
       {/if}
-      {#if !imp.removed}
+      {#if !imp.removed && !moment}
         {#if blocked && !imp.loading}<span class="why" id="import-blocked">{blocked}</span>{/if}
         {#if differs}<label class="check"><input type="checkbox" id="remember" bind:checked={imp.remember} />Save these choices as my preset</label>{/if}
         <button class="btn primary big" type="button" id="import-btn" disabled={imp.loading || !n || !!blocked} onclick={confirmImport}>{label}</button>
         <button class="btn" type="button" id="eject-btn" onclick={() => app.ejectCard(imp.card)}>Eject {imp.card.label}</button>
+      {:else if !imp.removed && n && !blocked && !imp.loading}
+        <button class="btn" type="button" id="import-btn" onclick={confirmImport}>{label}</button>
       {/if}
     {/if}
   </div>
@@ -175,23 +179,26 @@
 
 <style>
   /* Stream F (J13-04): grows with the text size, never past 40% of the window; its buttons wrap. */
-  .scroll :global(.btn) { white-space: normal; }
-  .inspector { width: min(21.25rem, 40vw); background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  .scroll :global(.btn), .foot :global(.btn) { white-space: normal; max-width: 100%; overflow-wrap: anywhere; }
+  .inspector { width: min(21.25rem, 40vw); min-width: 0; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
   .scroll { flex: 1; overflow: hidden auto; padding: 16px 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-content: start; }
   .group { display: grid; gap: 10px; }
   h2 { margin: 0; font: 600 var(--step-1) var(--font-display); }
   .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .switch-row label { display: grid; gap: 1px; }
-  .foot { border-top: 1px solid var(--line); padding: 14px 18px 16px; display: grid; gap: 10px; background: var(--panel); }
-  .summary p { margin: 0; }
+  .foot { border-top: 1px solid var(--line); padding: 14px 18px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; background: var(--panel); }
+  .foot > * { min-width: 0; }
   .verdict { margin: 0; font-weight: 600; color: var(--danger, oklch(0.65 0.2 25)); }
-  .verdict.Safe { color: var(--fg); }
+  .verdict.Safe { color: var(--ok); }
   .verdict.OneCopy { color: var(--warn); }
   .verdict.Empty { color: var(--muted); }
+  .verdict.quiet { font-weight: 400; font-size: var(--step--1); color: var(--muted); }
+  /* A primary that can't act reads as neutral, never as washed-out amber. */
+  .foot .btn.primary:disabled { background: var(--well); color: var(--muted); border-color: var(--control-border); opacity: 1; }
   .removed { margin: 0; font-weight: 600; }
   .why { color: var(--danger, oklch(0.65 0.2 25)); font-size: var(--step--1); }
   .days-done { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 20vh; overflow: auto; }
-  .days-done li { display: flex; justify-content: space-between; gap: 8px; }
+  .days-done li { display: flex; justify-content: space-between; gap: 8px; min-width: 0; }
   .leave { margin-left: 6px; font: inherit; font-family: var(--font-ui); }
   .failures .detail { color: var(--muted); font-family: var(--font-ui); }
   .stopped { color: var(--danger, oklch(0.65 0.2 25)); }
@@ -201,6 +208,6 @@
   .failures h3 { margin: 8px 0 2px; font: 600 var(--step-0) var(--font-ui); }
   .failures .reason { margin: 2px 0; color: var(--muted); font-size: var(--step--1); }
   .failures ul { margin: 0; padding-left: 18px; font: 400 var(--step--1) var(--font-mono); }
-  .failures .row { display: flex; gap: 8px; margin-top: 6px; }
+  .failures .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
   .days-done .link { min-height: var(--target); } /* stream F: 24px targets */
 </style>

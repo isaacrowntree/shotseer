@@ -10,6 +10,8 @@
 
 <script lang="ts">
   import VideoPlayer from "./VideoPlayer.svelte";
+  import { Lights } from "../lib/lights.svelte";
+  import { onResize } from "../lib/observe";
   import { dragOut } from "../lib/dragout"; // stream G2: the filmstrip and the picture drag out
   import { moments } from "../lib/moments.svelte"; // stream G2 (G-X5): a clip found by what's in it opens there
   // One photo large inside the centre pane, filmstrip below (Lightroom-style). Click to zoom 100%.
@@ -18,8 +20,8 @@
   import { commands, COPY_TOOLS, SLIDERS, type LensReport, type Step_Serialize, type Tool as CopyTool, type ToolMade } from "../lib/bindings";
   import { developedUrl, gainUrl, thumbUrl } from "../lib/api";
   import { preload, stampOf } from "../lib/editstamps.svelte"; // stream D2: previews show the edit
-  import { LABEL_COLORS, fmtBytes, fmtN, kbd, plural, stars, store } from "../lib/format";
-  import { flushSync, onMount, untrack } from "svelte";
+  import { FLAG_WORDS, LABEL_COLORS, fmtBytes, fmtN, kbd, plural, stars, store } from "../lib/format";
+  import { flushSync, onMount, tick, untrack } from "svelte";
   import { bind } from "../lib/keys";
   import { undo } from "../lib/undo";
   import KeyHints from "./KeyHints.svelte";
@@ -34,8 +36,9 @@
   import type { Profile, Subject, SuggestionView_Serialize as SuggestionView } from "../lib/bindings";
   import type { SpotView } from "../lib/gpu/spots";
   import type { LensCorrection, Spot_Serialize as SpotT } from "../lib/bindings";
-  import { revealLabel } from "../lib/menu.svelte"; // stream G
+  import { loupeMenu, revealLabel } from "../lib/menu.svelte"; // stream G; Safelight: the photo's menu
   import { announce, shotWords } from "../lib/announce"; // stream F
+  import { say } from "../lib/messages.svelte"; // ADR 0030
   // stream G (G-X6): the aesthetic hint for the photo shown.
   let aesthetic = $state<import("../lib/bindings").AestheticHint | null>(null);
   let aestheticFor = $state("");
@@ -51,6 +54,7 @@
   import { editZoomable, filmWindow, pannable } from "../lib/cull.svelte"; // stream E2: J3-13, filmstrip window
   import { LEVELS, MAX_K, contained, estimateFull, fillK, fitK, fractionAt, kOf, levelAt, levelLabel, percent, scrollFor, stepLevel, type Level, type Size } from "../lib/zoom"; // stream DESKUI
   import CullToggles from "./CullToggles.svelte"; // stream E2: Auto-advance, Show latest
+  import LoupeReadings from "./LoupeReadings.svelte"; // Safelight: the verdicts as readings
 
   const v = $derived(app.viewer!);
   const shot = $derived(v.list[v.index]);
@@ -95,8 +99,8 @@
     if (!inLibrary.length) return; // a timeline or a .cube: the panel lists it with Show in folder
     const first = inLibrary[0];
     const clips = app.viewer?.list.find((s) => s.files.some((f) => f.path === first))?.kind === "video";
-    app.showToast(`${plural(inLibrary.length, clips ? "new clip" : "new photo")}, each with its original.`, false,
-      app.viewer ? ["Show", () => { const j = app.viewer!.list.findIndex((s) => s.files.some((f) => f.path === first)); if (j >= 0) go(j); }] : undefined);
+    say.note(`${plural(inLibrary.length, clips ? "new clip" : "new photo")}, each with its original.`,
+      app.viewer ? { label: "Show", run: () => { const j = app.viewer!.list.findIndex((s) => s.files.some((f) => f.path === first)); if (j >= 0) go(j); } } : undefined);
   }
 
   // ---- Develop ----
@@ -193,7 +197,7 @@
       const sh = v.list.find((x) => x.view === p.path);
       if (sh) sh.edited = !noEdit(p.edit); // the grid's Edited badge and filter (J5-09)
       words = commands.saveEdit(p.path, p.edit);
-      lastSave = words.then(() => { if (editFor?.view === p.path) refreshAfterSave(p.path); }, (e) => app.showToast(`Couldn't save the edit: ${e}`, true));
+      lastSave = words.then(() => { if (editFor?.view === p.path) refreshAfterSave(p.path); }, (e) => { say.fail("save the edit", e); });
     }
     const g = gesture;
     if (end && g) {
@@ -337,7 +341,7 @@
         crop = e.crop ?? [0, 0, 1, 1];
         queueRender();
         refreshAfterSave(s.view);
-      }).catch((e) => { if (shot === s) app.showToast(`Couldn't read the edit: ${e}`, true); });
+      }).catch((e) => { if (shot === s) say.fail("read the edit", e); });
     } else untrack(queueRender);
   });
   /** The window came back: the open photo's edit is read again, so a change made outside the app
@@ -361,7 +365,7 @@
     commands.exif(s.view).then((m) => { if (shot === s) orient = m?.orientation ?? 1; if (gl && shot === s) { gl.orientation = m?.orientation ?? 1; queueRender(); } }).catch(() => {});
     if (gl) { gl.viz = dustViz; gl.marks = []; }
     if (dustViz) commands.dustPhoto(s.view).then((d) => { if (gl && shot === s) { gl.orientation = d.orientation; orient = d.orientation; gl.marks = d.specks; queueRender(); } })
-      .catch((e) => app.showToast(`Couldn't find dust: ${e}`, true));
+      .catch((e) => say.fail("find dust", e));
   }
   function toggleDustViz() { dustViz = !dustViz; dustShow(shot); queueRender(); }
   async function removeDust() {
@@ -373,13 +377,13 @@
       saved.set(s.view, e);
       if (shot === s) { edit = { ...NO_EDIT, ...e }; queueRender(); }
       const n = (e.spots ?? []).filter((x) => x.auto).length;
-      app.showToast(n ? `Removed ${n} dust spot${n === 1 ? "" : "s"}` : "No dust found on this photo");
+      say.note(n ? `Removed ${n} dust spot${n === 1 ? "" : "s"}` : "No dust found on this photo");
       undo.push(`Remove dust (${s.name})`, async () => {
         await commands.saveEdit(s.view, was);
         saved.set(s.view, was);
         if (app.viewer && shot === s) { edit = { ...was }; queueRender(); }
       });
-    } catch (e) { app.showToast(`Couldn't remove dust: ${e}`, true); } finally { dustBusy = false; }
+    } catch (e) { say.fail("remove dust", e); } finally { dustBusy = false; }
   }
   // ---- end Dust
 
@@ -429,7 +433,7 @@
   /** Spot actions finished and saved, their undo steps named (the overlay's `data-done`, for the UI test). */
   let spotsDone = $state(0);
   function spotOp(fn: () => Promise<void>) {
-    spotQueue = spotQueue.then(fn).then(() => lastSave).catch((e) => app.showToast(`Couldn't place the spot: ${e}`, true)).finally(() => { spotsDone++; });
+    spotQueue = spotQueue.then(fn).then(() => lastSave).catch((e) => say.fail("place the spot", e)).finally(() => { spotsDone++; });
   }
   /** The edit as it is now, with spot `i` replaced (or removed: `null`). */
   function withSpot(i: number, sp: SpotT | null): Edit {
@@ -538,7 +542,7 @@
     try {
       const a = await commands.applySuggestion(s.view);
       s.suggestion = null; suggestion = null; showSuggestion = false;
-      await reloadEdit(s);
+      // Said as soon as it's saved: the new render follows (it can take a moment on a big raw).
       const what = `Suggested edit applied (${s.name})`;
       undo.push(what, async () => {
         await commands.saveEdit(s.view, a.before);
@@ -552,9 +556,9 @@
         if (shot === s) { suggestion = null; showSuggestion = false; }
         await reloadEdit(s);
       });
-      app.showToast(what, false, ["Undo", () => { undo.pop().catch(() => {}); }, "undo"]);
-      announce(what);
-    } catch (e) { app.showToast(`Couldn't apply the suggestion: ${e}`, true); }
+      say.done(what, () => { undo.pop().catch(() => {}); });
+      await reloadEdit(s);
+    } catch (e) { say.fail("apply the suggestion", e); }
   }
   async function dismissSuggestion() {
     if (!suggestion) return;
@@ -572,7 +576,7 @@
         if (shot === s) { suggestion = null; showSuggestion = false; queueRender(); }
       });
       announce("Suggestion dismissed");
-    } catch (e) { app.showToast(`Couldn't dismiss the suggestion: ${e}`, true); }
+    } catch (e) { say.fail("dismiss the suggestion", e); }
   }
 
   // Subjects marked by hand: in the cropped output's coordinates (the overlay covers just that).
@@ -612,7 +616,7 @@
       const kept = await commands.setSubjects(s.view, l, aspect);
       if (shot === s) subjects = kept;
     };
-    subjectQueue = subjectQueue.then(put(now)).catch((e) => app.showToast(`Couldn't mark the subject: ${e}`, true)).finally(() => { subjectsDone++; });
+    subjectQueue = subjectQueue.then(put(now)).catch((e) => say.fail("mark the subject", e)).finally(() => { subjectsDone++; });
     undo.push(`${words} (${s.name})`, put(was), put(now));
     announce(`${words}. ${now.length === 1 ? "1 subject" : `${now.length} subjects`} marked.`);
   }
@@ -648,7 +652,7 @@
       changed({ ...NO_EDIT, ...m.edit } as Edit, true);
       lookApplied = { path: s.view, name: m.name, before: { ...NO_EDIT, ...m.before } as Edit, made: { ...NO_EDIT, ...m.edit } as Edit, amount: 100, why };
       announce(`${m.name} applied${why ? `. Needs a look: ${why}` : ""}`);
-    } catch (e) { app.showToast(`Couldn't apply ${name}: ${e}`, true); }
+    } catch (e) { say.fail(`apply ${name}`, e); }
     finally { lookBusy = null; }
   }
   let amountSeq = 0;
@@ -692,7 +696,7 @@
     renderTimer = setTimeout(async () => {
       const s = shot, seq = ++renderSeq;
       const e = cropping ? { ...drawnEdit(), crop: null } : drawnEdit();
-      try { const url = await commands.developPreview(s.view, e, 1600); if (seq === renderSeq && shot === s) devSrc = url; } catch (err) { app.showToast(String(err), true); }
+      try { const url = await commands.developPreview(s.view, e, 1600); if (seq === renderSeq && shot === s) devSrc = url; } catch (err) { say.fail("draw the edit", err); }
     }, 50);
   }
   /** A change from the panel: `commit` false while a slider is still moving (saved as it goes,
@@ -747,7 +751,7 @@
     if (!editable) { clipNote(); return; }
     if (developing !== on) toggleDevelop();
   }
-  const clipNote = () => app.showToast("Clips can't be edited here: Edit, crop and export are for photos.");
+  const clipNote = () => say.note("Clips can't be edited here: Edit, crop and export are for photos.");
   // A link's view (siftshot://open?path=…&view=edit|loupe): Edit on or off for the photo it opened.
   $effect(() => {
     const v = app.openView;
@@ -824,7 +828,7 @@
   function measure() {
     if (ez.k > 1) return;
     const el: HTMLElement | undefined = gpu ? canvas : img;
-    const nw = gpu ? canvas!.width : img?.naturalWidth, nh = gpu ? canvas!.height : img?.naturalHeight;
+    const nw = gpu ? canvas?.width : img?.naturalWidth, nh = gpu ? canvas?.height : img?.naturalHeight; // the canvas may be gone mid-switch
     if (!el || !stage || !nw || !nh) return;
     const r = el.getBoundingClientRect(), sr = stage.getBoundingClientRect();
     const s2 = Math.min(r.width / nw, r.height / nh);
@@ -886,7 +890,7 @@
         selected: sel.length > 1 && sel.some((x) => x.thumb === s.thumb) ? sel.filter(photo).map((x) => x.view) : [],
         event: dayEvent(),
       };
-    } catch (e) { app.showToast(String(e), true); }
+    } catch (e) { say.fail("open the export", e); }
     exporting = false;
   }
   // stream DUST2 (J5-18, named hunk): "Save frame": the clip's frame at the player's time as a JPEG
@@ -908,8 +912,8 @@
           app.dayChanged = { path: day, n: (app.dayChanged?.n ?? 0) + 1 };
         } catch { /* the day view says why */ }
       }
-      app.showToast(`Saved the frame at ${at.toFixed(2)} s as ${name}`, false, [revealLabel, () => commands.reveal(f)]);
-    } catch (e) { app.showToast(`Couldn't save the frame: ${e}`, true); } finally { savingFrame = false; }
+      say.note(`Saved the frame at ${at.toFixed(2)} s as ${name}`, { label: revealLabel, run: () => commands.reveal(f) });
+    } catch (e) { say.fail("save the frame", e); } finally { savingFrame = false; }
   }
   /** The day's event name ("Fiesta del Sol"), for sequence names. */
   function dayEvent() {
@@ -924,16 +928,16 @@
     try {
       const l = await commands.autoStraighten(s.view);
       if (shot !== s) return;
-      if (l.angle == null) app.showToast("No horizon or upright lines found: use the Straighten tool or the Angle slider.");
-      else { changed({ ...edit, angle: Math.round(l.angle * 10) / 10 }, true); app.showToast(`Straightened ${l.angle > 0 ? "+" : ""}${l.angle.toFixed(1)}°`); }
-    } catch (e) { app.showToast(`Couldn't straighten: ${e}`, true); } finally { autoBusy = false; }
+      if (l.angle == null) say.note("No horizon or upright lines found: use the Straighten tool or the Angle slider.");
+      else { changed({ ...edit, angle: Math.round(l.angle * 10) / 10 }, true); say.note(`Straightened ${l.angle > 0 ? "+" : ""}${l.angle.toFixed(1)}°`); }
+    } catch (e) { say.fail("straighten the photo", e); } finally { autoBusy = false; }
   }
   /** Reset: light, colour, crop and straighten; dust spots and the lens choice stay (J5-16). */
   function resetEdit() {
     if (!editLoaded) return;
     crop = [0, 0, 1, 1];
     changed({ ...NO_EDIT, spots: edit.spots ?? [], lens: edit.lens ?? "auto" }, true);
-    app.showToast(`Reset light, colour, crop and straighten (${shot.name})`, false, ["Undo", () => { undo.pop().catch(() => {}); }, "undo"]);
+    say.done(`Reset light, colour, crop and straighten (${shot.name})`, () => { undo.pop().catch(() => {}); });
   }
   /** History: go back to a saved step (as a new change, so Undo returns). */
   function goToStep(h: Step_Serialize) {
@@ -1122,10 +1126,17 @@
   const imgSrc = $derived(developing && editable ? (before ? plainUrl : devSrc ?? (cropping ? plainUrl : src))
     : toolsOpen && toolSrc && !toolBefore ? toolSrc : shown);
   const win = $derived(filmWindow(v.list.length, v.index)); // stream E2: long days don't draw every frame
+  // The filmstrip follows the photo: one step glides, a held key or a jump (> 3 frames) is there at once,
+  // so the strip never lags behind the keys.
+  let stripAt = -1;
+  const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   $effect(() => {
     const i = v.index;
     const el = strip?.children[i - win[0]] as HTMLElement | undefined;
-    if (el && strip) strip.scrollLeft = el.offsetLeft - strip.clientWidth / 2 + el.offsetWidth / 2;
+    if (!el || !strip) return;
+    const jump = stripAt < 0 || Math.abs(i - stripAt) > 3 || held || still;
+    stripAt = i;
+    strip.scrollTo({ left: el.offsetLeft - strip.clientWidth / 2 + el.offsetWidth / 2, behavior: jump ? "instant" : "smooth" });
   });
 
   let held = false; // stream H: the step came from a repeating key
@@ -1136,7 +1147,7 @@
     if (i >= v.list.length || i < 0) {
       if (i >= v.list.length && v.list.length) {
         const left = v.list.filter((s) => !s.status && !markStore.of(s).flag).length;
-        app.showToast(left ? `Last photo. ${fmtN(left)} still without a flag.` : "Last photo: every one has a flag. Day done.");
+        say.note(left ? `Last photo. ${fmtN(left)} still without a flag.` : "Last photo: every one has a flag. Day done.");
       }
       return;
     }
@@ -1310,7 +1321,7 @@
     copyTools = tools; store.set("copyTools", tools);
     const e = editLoaded ? ($state.snapshot(edit) as Edit) : { ...NO_EDIT, ...(await commands.getEdit(shot.view)) };
     copied = { edit: e, tools, from: shot.name };
-    app.showToast(tools.length ? `Copied ${toolNames(tools)} from ${shot.name}` : "Nothing ticked to copy");
+    say.note(tools.length ? `Copied ${toolNames(tools)} from ${shot.name}` : "Nothing ticked to copy");
   }
   /** Where a paste goes: the selection when this photo is in it, else this photo. */
   const pasteTargets = $derived.by(() => {
@@ -1334,7 +1345,7 @@
     await reload();
     const what = `Paste ${toolNames(c.tools)} (${targets.length === 1 ? targets[0].name : `${targets.length} photos`})`;
     undo.push(what, async () => { await commands.saveEdits(before); await reload(); }, async () => { await commands.pasteEdit(paths, c.edit, c.tools); await reload(); });
-    app.showToast(`Pasted ${toolNames(c.tools)} onto ${targets.length === 1 ? targets[0].name : `${targets.length} photos`}`, false, ["Undo", () => { undo.pop().catch(() => {}); }, "undo"]);
+    say.done(`Pasted ${toolNames(c.tools)} onto ${targets.length === 1 ? targets[0].name : `${targets.length} photos`}`, () => { undo.pop().catch(() => {}); });
   }
   onMount(() => bind({
     zoom: () => { if (shot.kind === "video") return false; zoom(); },
@@ -1353,15 +1364,15 @@
     "rotate-left": () => { if (!developing || !editable) return false; rotate(-1); },
     "rotate-right": () => { if (!developing || !editable) return false; rotate(1); },
     "crop-nudge": (e) => { if (!cropping) return false; nudge(e); },
-    "copy-settings": () => { copySettings().catch((e) => app.showToast(String(e), true)); },
-    "paste-settings": () => { pasteSettings().catch((e) => app.showToast(String(e), true)); },
-    export: () => { if (!editable) { app.showToast("Clips can't be exported here: only photos."); return; } if (exporting) return false; exportThis(); },
+    "copy-settings": () => { copySettings().catch((e) => say.fail("copy the settings", e)); },
+    "paste-settings": () => { pasteSettings().catch((e) => say.fail("paste the settings", e)); },
+    export: () => { if (!editable) { say.note("Clips can't be exported here: only photos."); return; } if (exporting) return false; exportThis(); },
     // A pending edit is saved first, so Ctrl/⌘+Z takes back the latest change (App does the undo).
-    undo: () => { commitCrop(); flushSave(); return false; },
+    undo: () => { commitCrop(); flushSave(); undoAt = performance.now(); return false; },
     // stream E: C / N from the loupe: this photo's stack (or the grid's selection) in Compare / Survey.
     compare: () => { if (app.compare) return false; return openCompare(compareSet(shot, grid.sel?.targets() ?? [], v.list), shot); },
     survey: () => { if (app.compare) return false; return openCompare(compareSet(shot, grid.sel?.targets() ?? [], v.list), shot, true); },
-    redo: () => { commitCrop(); flushSave(); return false; },
+    redo: () => { commitCrop(); flushSave(); undoAt = performance.now(); return false; },
     // stream DUST2 (J5-11): the Spot tool's keys (Lightroom's Q, H, [ ], Delete).
     "spot-tool": () => { toggleSpotTool(); },
     // ADR 0029: the HDR preview on and off (only where it can be shown).
@@ -1375,6 +1386,12 @@
     "spot-smaller": () => { if (subjectTool) return subjSel < 0 ? false : resizeSubject(1 / 1.25); if (!spotTool) return false; resizeBy(1 / 1.25); },
     "spot-bigger": () => { if (subjectTool) return subjSel < 0 ? false : resizeSubject(1.25); if (!spotTool) return false; resizeBy(1.25); },
     "spot-delete": () => { if (subjectTool) return subjSel < 0 ? false : deleteSubject(); if (!spotTool || spotSel < 0) return false; return deleteSpot(); },
+    "loupe-lights": () => { cycleLights(); },
+    "loupe-info": () => { toggleInfo(); },
+    // Lights dimmed or off: a flag, stars or a label also shows briefly in the middle (the views mark;
+    // these only look, then pass the key on).
+    ...Object.fromEntries((["pick", "reject", "unflag", "pick-next", "reject-next", "unflag-next", "flag-toggle", "flag-up", "flag-down",
+      "rate", "rate-next", "rate-up", "rate-down", "label", "label-next"] as const).map((id) => [id, (e: KeyboardEvent) => { if (!e.repeat) markHud(id); return false; }])),
   }));
   const exif = $derived(meta ? [
     meta.model && ["", meta.model], meta.lens && ["", meta.lens], meta.focal && ["", `${Math.round(meta.focal)} mm`],
@@ -1382,15 +1399,198 @@
     meta.shutter && ["", meta.shutter >= 1 ? `${+meta.shutter.toFixed(1)} s` : `1/${Math.round(1 / meta.shutter)} s`],
     meta.iso && ["ISO ", String(meta.iso)],
   ].filter(Boolean) as [string, string][] : []);
+  // ---- Safelight: the chrome steps back while you look, and comes back when you reach for it ----
+  /** L (Lightroom's Lights Out): the panels dimmed (full again under the pointer), then only the photo.
+   *  The whole window follows (<html data-lights>: the sidebar and title bar too, App.svelte). */
+  const lightsState = new Lights(); // lib/lights.svelte.ts, shared with Compare
+  const lights = $derived(lightsState.level);
+  function cycleLights() { lightsState.cycle(); }
+  /** With the lights down, a flag, stars or a label shows for a moment in the middle ("Pick ✓ · 4 of 15").
+   *  For the eyes only: marks are said already (announce). */
+  let hud = $state<string | null>(null), hudKey = $state(0);
+  let hudTimer: ReturnType<typeof setTimeout> | undefined;
+  function markHud(id: string) {
+    if (!lights || !markable) return;
+    const s = shot, list = v.list;
+    // After the view has marked it (and maybe moved on): the photo's marks as they are now.
+    queueMicrotask(() => {
+      const m = markStore.of(s), i = list.indexOf(s);
+      const what = /^(pick|reject|unflag|flag)/.test(id)
+        ? (m.flag === "pick" ? `${FLAG_WORDS.pick} ✓` : m.flag === "reject" ? `${FLAG_WORDS.reject} ✕` : "Flag cleared")
+        : id.startsWith("rate") ? (m.rating ? stars(m.rating) : "No stars")
+        : (m.label ? `${m.label} label` : "No label");
+      hud = i >= 0 ? `${what} · ${i + 1} of ${fmtN(list.length)}` : what;
+      hudKey++;
+      clearTimeout(hudTimer);
+      hudTimer = setTimeout(() => (hud = null), 700);
+    });
+  }
+  /** I: the photo's file name and exposure over its top-left corner. */
+  let infoOn = $state(store.get("loupeInfo", false));
+  function toggleInfo() { infoOn = !infoOn; store.set("loupeInfo", infoOn); announce(infoOn ? `Info shown: ${infoWords || shot.name}` : "Info hidden"); }
+  const infoWords = $derived([
+    shot.name,
+    meta?.shutter ? (meta.shutter >= 1 ? `${+meta.shutter.toFixed(1)} s` : `1/${Math.round(1 / meta.shutter)} s`) : "",
+    meta?.aperture ? `f/${+meta.aperture.toFixed(1)}` : "",
+    meta?.iso ? `ISO ${meta.iso}` : "",
+    meta?.focal ? `${Math.round(meta.focal)} mm` : "",
+  ].filter(Boolean).join(" · "));
+  /** The floating chrome (the arrows over the photo; the header and footer step back to 0.35) dissolves
+   *  after 2 s without a pointer move. */
+  let idle = $state(false);
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  function wake() {
+    if (idle) idle = false;
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => (idle = true), 2000);
+  }
+  onMount(() => {
+    // Idle starts with the first pointer move (keys alone never fade the chrome, and nothing fades while
+    // nobody has touched the mouse yet).
+    // The stage changes size without the window (the filmstrip, the panels): the photo's box follows.
+    const stopSize = onResize([stage], () => { if (!zoomed) measure(); });
+    return () => { clearTimeout(idleTimer); clearTimeout(hudTimer); stopSize(); };
+  });
+
+  // ---- The header on one row, the photo first: the secondary buttons fold into More, one by one (the
+  // rarest first), when they don't fit; Grid, the name, Edit and the zoom always stay ----
+  let bar = $state<HTMLElement>(), titleEl = $state<HTMLElement>();
+  let moreOpen = $state(false), moreBtn = $state<HTMLButtonElement>(), morePop = $state<HTMLElement>();
+  type Slot = "dust-remove" | "dust-visualize" | "hdr" | "save-frame" | "export" | "tools" | "advance" | "filmstrip";
+  /** The secondary buttons there are now, in the row's order. */
+  const slots = $derived<Slot[]>([
+    ...(developing && editable ? ["dust-remove", ...(glFailed ? [] : ["dust-visualize"]), ...(hdrReady ? ["hdr"] : [])] as Slot[] : []),
+    ...(shot.kind === "video" ? ["save-frame"] as Slot[] : []),
+    ...(editable ? ["export"] as Slot[] : []),
+    "tools", ...(markable ? ["advance"] as Slot[] : []), "filmstrip",
+  ]);
+  /** Which fold first. */
+  const FOLD: Slot[] = ["dust-visualize", "dust-remove", "hdr", "filmstrip", "advance", "export", "save-frame", "tools"];
+  let foldN = $state(0);
+  const folded = $derived(new Set(FOLD.filter((x) => slots.includes(x)).slice(0, foldN)));
+  /** Each button's width when it was last in the row (to know when it fits again). */
+  const slotW = new Map<Slot, number>();
+  function fitBar() {
+    if (!bar) return;
+    // What the row needs: its items at their own widths (the title whole, the spacer nothing) and the gaps.
+    const cs = getComputedStyle(bar), gap = parseFloat(cs.columnGap) || 0;
+    const kids = [...bar.children] as HTMLElement[];
+    let need = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) + gap * Math.max(0, kids.length - 1);
+    for (const k of kids) need += k === titleEl ? k.scrollWidth : k.classList.contains("spacer") ? 0 : k.offsetWidth;
+    for (const el of bar.querySelectorAll<HTMLElement>(".group > [data-slot]")) slotW.set(el.dataset.slot as Slot, el.offsetWidth);
+    const order = FOLD.filter((x) => slots.includes(x));
+    if (foldN > order.length) { foldN = order.length; return; }
+    if (need > bar.clientWidth + 1) { if (foldN < order.length) foldN++; return; }
+    // Room again for the last one folded (8 px to spare: no flicker at the edge)?
+    const back = order[foldN - 1];
+    if (back && need + (slotW.get(back) ?? Infinity) + gap + 8 <= bar.clientWidth) foldN--;
+  }
+  $effect(() => {
+    const b = bar;
+    if (!b) return;
+    return onResize([b], fitBar);
+  });
+  // What the row holds changes with the photo and the mode (and each fold): measured again once drawn.
+  $effect(() => {
+    void [shot.name, inStack, slots, foldN, before, showSuggestion, toolsOpen, toolSrc, marks?.flag, marks?.rating, marks?.label, app.tether?.running, exporting, savingFrame, dustBusy, app.panels];
+    tick().then(fitBar);
+  });
+  function toggleMore() {
+    moreOpen = !moreOpen;
+    if (moreOpen) tick().then(() => (morePop?.querySelector("button:not(:disabled), select") as HTMLElement | null)?.focus());
+  }
+  function closeMore(focusBack = false) { moreOpen = false; if (focusBack) moreBtn?.focus(); }
+  function moreKey(e: KeyboardEvent) {
+    const items = [...(morePop?.querySelectorAll<HTMLElement>("button:not(:disabled)") ?? [])];
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeMore(true); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); e.stopPropagation(); items[(i + 1) % items.length]?.focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); items[(i - 1 + items.length) % items.length]?.focus(); }
+    else if (e.key === "Tab") closeMore();
+  }
+  /** The photo's menu (right-click; Control-click on the Mac): Find similar, its day, its folder… */
+  const inDay = $derived(app.view.kind === "library" && !!app.view.day);
+  function photoMenu(e: MouseEvent) {
+    if (cropping || spotTool || subjectTool) return;
+    const s = shot;
+    loupeMenu(e, s, v.list, { inDay: inDay || s.kind === "video", leave: () => { app.viewer = null; }, exportThis: s.kind === "video" ? undefined : () => { exportThis(); } });
+  }
+  function findSimilar() { const s = shot; closeMore(); app.viewer = null; app.findSimilar(s); }
+  function showDay() { const s = shot; closeMore(); app.viewer = null; app.showDayOf(s); }
+  function reveal() { closeMore(); commands.reveal(shot.thumb).catch((e) => say.fail("show the file", e)); }
+
+  // ---- The footer: the camera's words in the UI's font, a date people say ("Sun 8 Nov · 14:27") ----
+  const taken = $derived.by(() => {
+    const d = new Date(shot.taken);
+    if (Number.isNaN(d.getTime())) return shot.taken.replace("T", " ");
+    const sameYear = d.getFullYear() === new Date().getFullYear();
+    const day = d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) });
+    return `${day} · ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
+  });
+  /** The lens line in a word or two ("Manual lens", "FE 85mm F1.4 GM · corrected"); the sentence in its tooltip. */
+  const lensShort = $derived.by(() => {
+    const r = lensRep;
+    if (!r) return "";
+    if (!r.identified) return "Manual lens";
+    const n = r.note;
+    const state = /^Not corrected/.test(n) ? "not corrected" : /^Corrected (with|from)/.test(n) ? "corrected" : /^(Already corrected|Corrected in camera)/.test(n) ? "corrected in camera" : "";
+    return [r.lens ?? "Lens", state].filter(Boolean).join(" · ");
+  });
+
+  // ---- Undo feedback: an undo or redo that changes another photo outlines its frame in the filmstrip ----
+  let undoAt = 0;
+  let flashed = $state<Set<string>>(new Set());
+  const markSig = (s: Shot) => { const m = markStore.of(s); return `${m.flag}|${m.rating}|${m.label}|${stampOf(s) ?? ""}`; };
+  let sigs = new Map<string, string>();
+  $effect(() => {
+    const list = v.list.slice(win[0], win[1]);
+    const now = new Map(list.map((s) => [s.thumb, markSig(s)] as [string, string]));
+    untrack(() => {
+      const recent = performance.now() - undoAt < 1500;
+      const changed = recent ? [...now].filter(([k, sig]) => sigs.has(k) && sigs.get(k) !== sig && k !== shot.thumb).map(([k]) => k) : [];
+      sigs = now;
+      if (!changed.length) return;
+      flashed = new Set([...flashed, ...changed]);
+      setTimeout(() => { flashed = new Set([...flashed].filter((k) => !changed.includes(k))); }, 900);
+    });
+  });
+  /** Where the photo is drawn on the stage (fit, not zoomed): the overlays sit on its corners. */
+  const photoBox = $derived(!zoomed && !(developing && ez.k > 1) ? fit : null);
+  /** The pick stamp: a photo picked here gets it with one bounce, then it settles into the badge. Only
+   *  decoration: the flag is set at once and said by marks. */
+  let stampKey = $state(0), stampFresh = $state(false);
+  let flagShot: Shot | null = null, flagWas: string | null = null;
+  $effect(() => {
+    const s = shot, f = marks?.flag ?? null;
+    untrack(() => {
+      if (s === flagShot && f === "pick" && flagWas !== "pick") { stampFresh = true; stampKey++; }
+      else if (s !== flagShot || f !== "pick") stampFresh = false;
+      flagShot = s; flagWas = f;
+    });
+  });
   const dimmed = (i: number) => { const s = v.list[i]; return !!s.status && (s.status !== "new" || (app.imp?.sel ? !app.imp.sel.has(s.id) : false)); };
 </script>
 
-<svelte:window onresize={() => { ez = { k: 1, ox: 0, oy: 0 }; measure(); }} onfocus={reloadIfChanged} onkeyup={spaceUp} onblur={() => { spaceHeld = false; }} />
+<svelte:window onresize={() => { ez = { k: 1, ox: 0, oy: 0 }; measure(); }} onfocus={reloadIfChanged} onkeyup={spaceUp} onblur={() => { spaceHeld = false; }}
+  onpointermove={wake} onpointerdowncapture={(e) => { if (moreOpen && !(e.target as HTMLElement)?.closest?.(".more")) closeMore(); }} />
 
-<section id="viewer" class="viewer on-stage" class:dev={((developing && editable) || (toolsOpen && !developing)) && app.panels} aria-label={shot.kind === "video" ? "Clip" : "Photo"} tabindex="-1">
-  <header class="bar">
+<section id="viewer" class="viewer on-stage" class:dev={((developing && editable) || (toolsOpen && !developing)) && app.panels}
+  class:lights-dim={lights === 1} class:lights-off={lights === 2} class:idle={idle && !moreOpen} data-lights={["on", "dim", "off"][lights]} aria-label={shot.kind === "video" ? "Clip" : "Photo"} tabindex="-1">
+  <!-- Safelight: one row, the photo first. Grid, the name, Edit and the zoom stay; the rest folds into
+       More when the row is short (More always holds Find similar, the photo's day and its folder). -->
+  {#snippet slot(id: Slot)}
+    {#if id === "dust-remove"}<button class="btn ghost" id="dust-remove" type="button" disabled={dustBusy || !editLoaded} onclick={removeDust}>{dustBusy ? "Removing dust…" : "Remove dust"}</button>
+    {:else if id === "dust-visualize"}<button class="btn ghost" id="dust-visualize" type="button" aria-pressed={dustViz} onclick={toggleDustViz}>Visualize spots</button>
+    {:else if id === "hdr"}<button class="btn ghost" id="develop-hdr" type="button" aria-pressed={hdrOn} onclick={toggleHdr} title="Show the photo's light above white, as far as this screen reaches (HDR exports keep it)">HDR <kbd>{kbd("hdr")}</kbd></button>
+    {:else if id === "save-frame"}<button class="btn ghost" id="viewer-save-frame" type="button" disabled={savingFrame} onclick={saveFrame} title="The frame on screen as a JPEG beside the clip, with the clip's time and camera">{savingFrame ? "Saving frame…" : "Save frame"}</button>
+    {:else if id === "export"}<button class="btn ghost" id="viewer-export" type="button" disabled={exporting} onclick={exportThis}>Export… <kbd>{kbd("export")}</kbd></button>
+    {:else if id === "tools"}<button class="btn ghost" id="tools-toggle" type="button" aria-pressed={toolsOpen && !(developing && editable)} onclick={toggleTools}>Tools</button>
+    {:else if id === "advance"}<CullToggles latest />
+    {:else if id === "filmstrip"}<button class="btn ghost" id="filmstrip-toggle" type="button" aria-pressed={film} onclick={toggleFilm}><Icon name="film" /> Filmstrip <kbd>{kbd("filmstrip")}</kbd></button>{/if}
+  {/snippet}
+  <header class="bar" bind:this={bar}>
     <button class="btn ghost" id="viewer-close" type="button" onclick={close}><Icon name="back" /> Grid <kbd>{kbd("grid")}</kbd></button>
-    <span class="name" id="viewer-title">{shot.name}  ·  {v.index + 1} of {fmtN(v.list.length)}{inStack}</span>
+    <span class="name" id="viewer-title" bind:this={titleEl}>{shot.name}  ·  {v.index + 1} of {fmtN(v.list.length)}{inStack}</span>
     {#if marks}<span class="marks" id="viewer-marks">
       {#if marks.flag === "pick"}<span class="flag pick">Pick</span>{:else if marks.flag === "reject"}<span class="flag rej">Rejected</span>{/if}
       {#if marks.rating}<span class="stars" title={`${marks.rating} of 5 stars`}>{stars(marks.rating)}</span>{/if}
@@ -1400,19 +1600,25 @@
     {#if showSuggestion && suggestion && !before}<span class="before" id="viewer-suggestion">Suggested edit</span>{/if}
     {#if toolsOpen && toolSrc}<span class="before" id="viewer-tool-state">{toolBefore ? "Before" : "Tool preview"}</span>{/if}
     <span class="spacer"></span>
-    {#if developing && editable}<button class="btn ghost" id="dust-remove" type="button" disabled={dustBusy || !editLoaded} onclick={removeDust}>{dustBusy ? "Removing dust…" : "Remove dust"}</button>
-      {#if !glFailed}<button class="btn ghost" id="dust-visualize" type="button" aria-pressed={dustViz} onclick={toggleDustViz}>Visualize spots</button>{/if}
-      {#if hdrReady}<button class="btn ghost" id="develop-hdr" type="button" aria-pressed={hdrOn} onclick={toggleHdr} title="Show the photo's light above white, as far as this screen reaches (HDR exports keep it)">HDR <kbd>{kbd("hdr")}</kbd></button>{/if}{/if}
-    {#if shot.kind === "video"}<button class="btn ghost" id="viewer-save-frame" type="button" disabled={savingFrame} onclick={saveFrame} title="The frame on screen as a JPEG beside the clip, with the clip's time and camera">{savingFrame ? "Saving frame…" : "Save frame"}</button>{/if}
-    {#if editable}<button class="btn ghost" id="viewer-export" type="button" disabled={exporting} onclick={exportThis}>Export… <kbd>{kbd("export")}</kbd></button>{/if}
-        {#if editable}<button class="btn ghost" id="develop-toggle" type="button" aria-pressed={developing} onclick={toggleDevelop}>Edit <kbd>{kbd("develop")}</kbd></button>{/if}
-        <button class="btn ghost" id="tools-toggle" type="button" aria-pressed={toolsOpen && !(developing && editable)} onclick={toggleTools}>Tools</button>
-    {#if markable}<CullToggles latest />{/if}
+    <span class="group">{#each slots.filter((x) => !folded.has(x)) as id (id)}<span class="slot" data-slot={id}>{@render slot(id)}</span>{/each}</span>
+    {#if editable}<button class="btn ghost" id="develop-toggle" type="button" aria-pressed={developing} onclick={toggleDevelop}>Edit <kbd>{kbd("develop")}</kbd></button>{/if}
     {#if editable}<label class="zoom-pick"><span class="sr">Zoom</span><select id="viewer-zoom" value={pickerValue} onchange={(e) => pickLevel((e.currentTarget as HTMLSelectElement).value)} title={`Zoom: a click, ${kbd("zoom")} or Space goes between Fit and the level chosen here (${kbd("zoom-in")} / ${kbd("zoom-out")} step)`}>
       {#if pickerValue === ""}<option value="">{percent(kNow())}</option>{/if}
       {#each LEVELS as l (l)}<option value={String(l)}>{levelLabel(l)}</option>{/each}
     </select></label>{/if}
-    <button class="btn ghost" id="filmstrip-toggle" type="button" aria-pressed={film} onclick={toggleFilm}><Icon name="film" /> Filmstrip <kbd>{kbd("filmstrip")}</kbd></button>
+    <span class="more">
+      <button class="btn ghost" id="viewer-more" type="button" aria-expanded={moreOpen} aria-controls="viewer-more-menu" bind:this={moreBtn} onclick={toggleMore}
+        title="More: Find similar, the photo's day, its folder{folded.size ? ', and the buttons that don’t fit' : ''}"><span aria-hidden="true">•••</span><span class="sr">More</span></button>
+      {#if moreOpen}
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions (arrow keys move between its buttons, Esc closes it; each item is a button) -->
+        <div class="more-pop" id="viewer-more-menu" role="group" aria-label="More" bind:this={morePop} onkeydown={moreKey}>
+          {#if folded.size}<div class="more-row">{#each slots.filter((x) => folded.has(x)) as id (id)}<span class="slot">{@render slot(id)}</span>{/each}</div><hr />{/if}
+          {#if shot.kind !== "video"}<button class="item" type="button" id="viewer-similar" onclick={findSimilar}>Find similar photos</button>{/if}
+          {#if shot.kind !== "video" && !inDay}<button class="item" type="button" id="viewer-day" onclick={showDay}>Show in its day</button>{/if}
+          <button class="item" type="button" id="viewer-reveal" onclick={reveal}>{revealLabel} <kbd>{kbd("reveal")}</kbd></button>
+        </div>
+      {/if}
+    </span>
   </header>
   <!-- svelte-ignore a11y_no_static_element_interactions (drag to move around a zoomed photo in Edit; the arrow keys and Z work by keyboard) -->
   <div class="viewer-stage" class:zoomed={zoomed && !developing} class:dev-zoomed={developing && ez.k > 1} class:loading={loadingFull && !developing} bind:this={stage} use:pannable={() => zoomed && !developing}
@@ -1423,34 +1629,46 @@
       {#key shot.view}<VideoPlayer path={shot.view} poster={thumbUrl(shot.thumb, 1280)} start={moments.get(shot.view) ?? 0} />{/key}
     {:else}
     <img id="viewer-img" alt={shot.name} class:under={gpu} style={developing ? zoomStyle : imgZoomStyle} src={imgSrc} data-edited={/[?&]e=/.test(imgSrc) ? "" : undefined} data-zoom={zoomed && !developing ? zk : undefined}
-      draggable={!developing && !zoomed} ondragstart={(e) => dragOut(e, shot, [shot])} bind:this={img} onclick={(e) => { if (developing) devClick(e); else zoom(e); }} onload={shownLoaded} />
+      draggable={!developing && !zoomed} ondragstart={(e) => dragOut(e, shot, [shot])} bind:this={img} onclick={(e) => { if (developing) devClick(e); else zoom(e); }} onload={shownLoaded} oncontextmenu={photoMenu} />
     {/if}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (click to zoom, as the picture outside Edit; Z and Space zoom by keyboard) -->
-    {#if developing && editable && !glFailed}<canvas id="viewer-canvas" class:under={!gpu} style={zoomStyle} data-path={shot.view} data-gpu={gpuKind} bind:this={canvas} aria-label={shot.name} onclick={devClick}></canvas>{/if}
+    {#if developing && editable && !glFailed}<canvas id="viewer-canvas" class:under={!gpu} style={zoomStyle} data-path={shot.view} data-gpu={gpuKind} bind:this={canvas} aria-label={shot.name} onclick={devClick} oncontextmenu={photoMenu}></canvas>{/if}
     {#if cropping && box}<CropOverlay rect={box} bind:crop aspect={aspectRatio()} {ruler} onlevel={level} onorient={cropTurned} />{/if}
     {#if spotTool && box && spotView && !before && editLoaded}<SpotOverlay rect={box} view={spotView} spots={(edit.spots ?? []) as SpotT[]} {brush} bind:selected={spotSel}
       shown={spotsShown} done={spotsDone} aspect={sensorAspect} onadd={addSpot} onmove={moveSpot} onsource={sourceSpot} onwheel={resizeBy} />{/if}
     {#if subjectTool && box && !before && !cropping && subjectsFor === shot}<SubjectOverlay rect={box} {subjects} bind:selected={subjSel} done={subjectsDone} onchange={subjectsChanged} />{/if}
   </div>
+  <!-- Safelight: over the photo's corners (the stage's grid area, never scrolled with a zoom). -->
+  <div class="over">
+    {#if infoOn}<p class="info-chip" id="viewer-info-chip" style:left={`${(photoBox?.left ?? 64) + 8}px`} style:top={`${(photoBox?.top ?? 16) + 8}px`}>{infoWords}</p>{/if}
+    {#if marks?.flag === "pick" || marks?.flag === "reject"}
+      {#key stampKey}
+        <span class="stamp" class:pick={marks.flag === "pick"} class:rej={marks.flag === "reject"} class:fresh={stampFresh && marks.flag === "pick"} aria-hidden="true"
+          style:left={photoBox ? `${photoBox.left + photoBox.width - 48}px` : undefined} style:right={photoBox ? undefined : "72px"} style:top={`${(photoBox?.top ?? 16) + 8}px`}>
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+            {#if marks.flag === "pick"}<path d="M5 12.5l4.5 4.5L19 7.5" />{:else}<path d="M7 7l10 10M17 7L7 17" />{/if}
+          </svg>
+        </span>
+      {/key}
+    {/if}
+  </div>
   {#if pctShown}<div class="zoom-pct" id="viewer-zoom-pct" aria-hidden="true">{pctShown}</div>{/if}
+  {#if hud}{#key hudKey}<div class="hud" id="viewer-hud" aria-hidden="true">{hud}</div>{/key}{/if}
   <button class="nav prev" id="viewer-prev" type="button" aria-label="Previous" onclick={() => step(-1)}>‹</button>
   <button class="nav next" id="viewer-next" type="button" aria-label="Next" onclick={() => step(1)}>›</button>
   <footer class="info" id="viewer-info">
-    <span class="exif num"><span>{shot.taken.replace("T", " ")}</span><span>{shot.files.map((f) => f.name.split(".").pop()!.toUpperCase()).join(" + ")}</span><span>{fmtBytes(shot.files.reduce((a, f) => a + f.size, 0))}</span></span>
+    <span class="exif"><span title={shot.taken.replace("T", " ")}>{taken}</span><span>{shot.files.map((f) => f.name.split(".").pop()!.toUpperCase()).join(" + ")}</span><span>{fmtBytes(shot.files.reduce((a, f) => a + f.size, 0))}</span></span>
     <span class="exif" id="viewer-exif">{#each exif as [pre, val] (pre + val)}<span>{pre}<b>{val}</b></span>{/each}</span>
-    {#if lensRep}<span class="exif" id="viewer-lens" title={lensRep.note}>Lens <b>{lensRep.lens ?? "unknown"}</b> · {lensRep.note}</span>{/if}
-    {#if chips.length}<span class="why" id="viewer-why">{#each chips as ch (ch.text)}<span class="verdict" class:bad={ch.bad}><b>{ch.text}</b>{ch.why ? ` · ${ch.why}` : ""}</span>{/each}</span>{/if}
+    {#if lensRep}<span class="exif" id="viewer-lens" title={lensRep.lens ? `${lensRep.lens}: ${lensRep.note}` : lensRep.note}>{lensShort}</span>{/if}
+    {#if chips.length}{#key shot.id}<LoupeReadings id="viewer-why" {chips} />{/key}{/if}
     {#if tags.length}<span class="tags">{#each tags as t (t.tag)}<button type="button" class="tag" title={`${Math.round(t.p * 100)}% · find more`} onclick={() => app.search(t.tag)}>{t.tag}</button>{/each}</span>{/if}
     <!-- stream G (G-X6, named hunk): the aesthetic hint, apart from the technical verdicts. -->
     {#if aesthetic && aestheticFor === shot.thumb}<span class="look aesthetic" id="viewer-aesthetic" title={`${aesthetic.words} (score ${aesthetic.score.toFixed(2)}). A hint only: it never changes picks or the cull.`}>{aesthetic.level[0].toUpperCase() + aesthetic.level.slice(1)} picture</span>{/if}
     {#if shot.kind !== "video"}<span class="look" title={shot.kind === "raw" ? "The camera's own rendering, from the preview built into the RAW. Lightroom renders the RAW its own way." : "The camera's own JPEG rendering."}>In-camera colour</span>{/if}
     <span class="spacer"></span>
-    {#if shot.kind !== "video"}<KeyHints class="hint" items={["prev", "next", developing ? "before" : "zoom", ...(markable ? ["pick", "reject", "unflag", "rate", "label"] : []), ...(inStack ? ["compare"] : []), "grid", "help"]} />{/if}
-    {#if shot.kind === "video"}<KeyHints class="hint" items={["video-play", "video-back", "video-forward", "video-skip-forward", ...(markable ? ["rate", "pick", "reject"] : []), "help"]} />{/if}
-    <!-- stream G (named hunk): Find similar, the photo's day (J4-07), and the OS's own words (M11). -->
-    {#if shot.kind !== "video" && app.view.kind !== "library"}<button class="btn" type="button" id="viewer-day" onclick={() => { const s = shot; app.viewer = null; app.showDayOf(s); }}>Show its day</button>{/if}
-    {#if shot.kind !== "video"}<button class="btn" type="button" id="viewer-similar" onclick={() => { const s = shot; app.viewer = null; app.findSimilar(s); }}>Find similar</button>{/if}
-    <button class="btn" type="button" onclick={() => commands.reveal(shot.thumb)}>{revealLabel}</button>
+    <!-- A few keys for what you do here, on one line (every key: ? or the Help menu). -->
+    {#if shot.kind !== "video"}<KeyHints class="hint" items={[...(developing ? ["before"] : []), ...(markable ? ["pick", "reject", "unflag"] : []), "prev", "next", ...(inStack ? ["compare"] : []), "loupe-lights", "loupe-info", ["help", -1]]} />{/if}
+    {#if shot.kind === "video"}<KeyHints class="hint" items={["video-play", "video-back", "video-forward", ...(markable ? ["pick", "reject"] : []), "prev", "next", ["help", -1]]} />{/if}
   </footer>
   {#if toolsOpen && !(developing && editable) && app.panels}
     <ToolsPanel {shot} targets={toolTargets} picks={toolPicks} before={toolBefore} onbefore={() => (toolBefore = !toolBefore)}
@@ -1459,9 +1677,9 @@
   {#if developing && editable && app.panels}
     <DevelopPanel {edit} disabled={!editLoaded} {cropping} {aspect} {portrait} {custom} onchange={(e, c) => { lookApplied = null; changed(e, c); }} looks={editLoaded ? looksHooks : null} oncrop={toggleCrop} onaspect={setAspect}
       onswap={swapCrop} onrotate={rotate} oncustom={setCustom} {ruler} onruler={toggleRuler} onreset={resetEdit} onexport={exportThis}
-      onauto={autoStraighten} {autoBusy} lensNote={lensRep ? `${lensRep.lens ?? "Lens not identified"}: ${lensRep.note}` : null}
+      onauto={autoStraighten} {autoBusy} lensNote={lensRep ? (!lensRep.identified ? "Manual lens: not corrected." : lensRep.lens ? `${lensRep.lens}: ${lensRep.note}` : lensRep.note) : null}
       {before} onbefore={() => { before = !before; if (!before) queueRender(); }} {history} onhistory={goToStep}
-      oncopy={(t) => { copySettings(t).catch((e) => app.showToast(String(e), true)); }} onpaste={() => { pasteSettings().catch((e) => app.showToast(String(e), true)); }}
+      oncopy={(t) => { copySettings(t).catch((e) => say.fail("copy the settings", e)); }} onpaste={() => { pasteSettings().catch((e) => say.fail("paste the settings", e)); }}
       pasteCount={pasteTargets.length} canPaste={!!copied?.tools.length} {sizeNote} {origin}
       {spotTool} {spotsShown} {brush} {handCount} spotSelected={spotSel >= 0} onspottool={toggleSpotTool} onspotsshown={() => (spotsShown = !spotsShown)}
       ondeletespot={() => { deleteSpot(); }}
@@ -1473,11 +1691,13 @@
     {#each v.list.slice(win[0], win[1]) as s, k (s.id + (win[0] + k))}
       {@const i = win[0] + k}
       {@const sid = stackId(s)}
-      <button class="film" class:dim={dimmed(i)} class:rej={!s.status && markStore.of(s).flag === "reject"} class:pick={!s.status && markStore.of(s).flag === "pick"}
+      <button class="film" class:flash={flashed.has(s.thumb)} class:dim={dimmed(i)} class:rej={!s.status && markStore.of(s).flag === "reject"} class:pick={!s.status && markStore.of(s).flag === "pick"}
         class:stacked={!!sid} class:stack-start={!!sid && (i === 0 || stackId(v.list[i - 1]) !== sid)} class:stack-end={!!sid && (i === v.list.length - 1 || stackId(v.list[i + 1]) !== sid)}
         type="button" tabindex="-1" title={s.name} aria-current={i === v.index ? "true" : undefined}
-        style:--ar={(s.aspect || 1.5).toFixed(3)} onclick={() => go(i)} draggable="true" ondragstart={(e) => dragOut(e, s, [s])}>
-        <!-- stream D2: with its edit (the grid's tile has usually drawn it already) -->
+        style:--ar={(s.aspect || 1.5).toFixed(3)} style:--camera={stampOf(s) ? `url("${thumbUrl(s.thumb, 240)}")` : undefined}
+        onclick={() => go(i)} draggable="true" ondragstart={(e) => dragOut(e, s, [s])}>
+        <!-- stream D2: with its edit (the grid's tile has usually drawn it already); the camera's picture
+             shows under it until the edited one arrives, never an empty frame -->
         <img src={thumbUrl(s.thumb, 240, stampOf(s) ? "edit" : undefined, 0, stampOf(s))} alt="" loading="lazy" decoding="async" draggable="false" />
         {#if app.dayCull[s.id]?.suggested}<span class="sug" aria-label="Suggested"></span>{/if}
       </button>
@@ -1490,9 +1710,25 @@
   .viewer.dev > :global(.develop) { grid-column: 2; grid-row: 1 / -1; }
   .viewer.dev > :not(:global(.develop)) { grid-column: 1; }
   .viewer:focus { outline: none; /* focus moves into it */ }
-  .viewer { position: absolute; inset: 0; z-index: 20; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; background: var(--stage); color: var(--stage-fg); }
-  .bar { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid oklch(1 0 0 / 0.07); }
-  .bar .name { font: 600 var(--step-1) var(--font-display); white-space: pre; }
+  .viewer { position: absolute; inset: 0; z-index: 20; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto; background: var(--stage); color: var(--stage-fg); }
+  /* One row: a long name ends in an ellipsis; the secondary buttons fold into More (fitBar) before that. */
+  .bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 12px; padding: 8px 14px; min-width: 0; border-bottom: 1px solid var(--stage-raised); }
+  .bar .name { font: 600 var(--step-1) var(--font-display); white-space: pre; min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+  .bar > :not(.name, .spacer) { flex: none; }
+  .bar .spacer { min-width: 0; }
+  .group, .slot { display: flex; align-items: center; gap: 12px; }
+  .group:empty { display: none; }
+  .more { position: relative; display: inline-flex; }
+  .more-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 14rem; display: flex; flex-direction: column; gap: 2px; padding: 4px;
+    border-radius: var(--r2); background: var(--stage-raised); border: 1px solid var(--stage-line); box-shadow: var(--e-overlay); animation: pop-in var(--t-quick) var(--ease-out); }
+  @keyframes pop-in { from { opacity: 0; translate: 0 -4px; } }
+  .more-row, .more-row .slot { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
+  .more-row :global(.btn) { justify-content: flex-start; }
+  .more-pop hr { border: 0; border-top: 1px solid var(--stage-line); margin: 4px 2px; width: auto; }
+  .more-pop .item { display: flex; justify-content: space-between; gap: 18px; padding: 6px 10px; border: 0; border-radius: var(--r2); background: none; color: var(--stage-fg); text-align: left; font: inherit; cursor: default; }
+  .more-pop .item:hover, .more-pop .item:focus-visible { background: var(--accent); color: var(--accent-ink); outline: 2px solid var(--focus); outline-offset: -2px; }
+  .more-pop .item kbd { color: inherit; font-size: var(--step--1); }
+  .info { min-width: 0; }
   .spacer { flex: 1; }
   .bar :global(.btn.ghost) { color: var(--stage-muted); }
   .bar :global(.btn.ghost:hover) { background: var(--stage-raised); color: var(--stage-fg); }
@@ -1512,42 +1748,81 @@
   .zoom-pct { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; padding: 6px 12px; border-radius: var(--r2); background: var(--scrim); color: var(--scrim-fg); font: 600 var(--step-1) var(--font-ui); pointer-events: none; }
   .zoom-pick select { min-height: var(--target); padding: 2px 6px; border-radius: var(--r2); border: 1px solid var(--stage-line); background: var(--stage-well); color: var(--stage-fg); font: inherit; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .viewer-stage.loading::after { content: "Loading full size…"; position: absolute; left: 50%; top: 50%; translate: -50% -50%; padding: 6px 12px; border-radius: var(--r2); background: oklch(0 0 0 / 0.6); color: oklch(0.9 0 0); font-size: var(--step--1); }
-  .nav { position: absolute; top: 45%; translate: 0 -50%; width: 40px; height: 60px; border: 0; border-radius: var(--r2); font-size: 1.875rem; line-height: 1; background: oklch(1 0 0 / 0.05); color: oklch(0.94 0 0); cursor: default; }
-  .nav:hover { background: oklch(1 0 0 / 0.12); }
+  .viewer-stage.loading::after { content: "Loading full size…"; position: absolute; left: 50%; top: 50%; translate: -50% -50%; padding: 6px 12px; border-radius: var(--r2); background: var(--scrim); color: var(--scrim-fg); font-size: var(--step--1); }
+  .nav { position: absolute; top: 45%; translate: 0 -50%; width: 40px; height: 60px; border: 0; border-radius: var(--r2); font-size: 1.875rem; line-height: 1; background: var(--stage-well); color: var(--stage-fg); cursor: default; }
+  .nav:hover { background: var(--stage-raised); }
   .prev { left: 12px; } .next { right: 12px; }
-  .info { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 8px 16px; border-top: 1px solid oklch(1 0 0 / 0.07); font-variant-numeric: tabular-nums; }
-  .exif { display: flex; gap: 14px; flex-wrap: wrap; color: var(--stage-muted); font-family: var(--font-mono); font-size: var(--step--1); }
-  .exif b { color: oklch(0.96 0 0); font-weight: 600; }
+  .info { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 8px 16px; border-top: 1px solid var(--stage-raised); font-variant-numeric: tabular-nums; }
+  /* The camera's words in the UI's font, numbers lined up (tabular), never the code font. */
+  .exif { display: flex; gap: 12px; flex-wrap: wrap; color: var(--stage-muted); font-family: var(--font-ui); font-size: var(--step--1); font-variant-numeric: tabular-nums; }
+  .exif b { color: var(--stage-fg); font-weight: 600; }
   .tags { display: flex; gap: 4px; flex-wrap: wrap; }
-  .tag { font-size: var(--step--1); padding: 2px 8px; border-radius: 99px; border: 0; background: oklch(1 0 0 / 0.09); color: oklch(0.92 0 0); cursor: default; }
+  .tag { font-size: var(--step--1); padding: 2px 8px; border-radius: 99px; border: 0; background: var(--stage-raised); color: var(--stage-fg); cursor: default; }
   .tag:hover { background: var(--accent); color: var(--accent-ink); }
-  .look { font-size: var(--step--1); padding: 2px 8px; border-radius: 99px; border: 1px solid oklch(1 0 0 / 0.18); color: oklch(0.9 0 0); }
-  .info :global(.hint) { color: var(--stage-muted); }
+  .look { font-size: var(--step--1); padding: 2px 8px; border-radius: 99px; border: 1px solid var(--stage-raised); color: var(--stage-muted); }
+  /* The hint bar is one line: what doesn't fit is left out, never wrapped. */
+  .info :global(.hint) { color: var(--stage-muted); flex-wrap: nowrap; white-space: nowrap; overflow: hidden; min-width: 0; max-width: 100%; }
   .info :global(.hint kbd) { color: var(--stage-muted); border-color: var(--stage-line); }
   .marks { display: flex; align-items: center; gap: 8px; font-size: var(--step--1); }
   .marks .flag { font-weight: 600; padding: 2px 8px; border-radius: var(--r1); }
   .marks .pick { background: var(--accent); color: var(--accent-ink); }
-  .marks .rej { background: oklch(0.55 0.17 28 / 0.9); }
-  .marks .stars { color: oklch(0.9 0.14 90); letter-spacing: 0.08em; }
+  .marks .rej { background: var(--stage-danger); color: var(--accent-ink); }
+  .marks .stars { color: var(--accent); letter-spacing: 0.08em; }
   .marks .label::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: var(--r1); margin-right: 5px; background: var(--label); vertical-align: -1px; }
-  .before { font-size: var(--step--1); font-weight: 600; padding: 2px 8px; border-radius: var(--r1); background: oklch(1 0 0 / 0.14); }
+  .before { font-size: var(--step--1); font-weight: 600; padding: 2px 8px; border-radius: var(--r1); background: var(--stage-raised); }
   .info :global(.btn) { background: var(--stage-raised); border-color: var(--stage-line); color: var(--stage-fg); padding: 5px 12px; }
-  .filmstrip { display: flex; gap: 4px; align-items: center; height: 92px; padding: 8px 12px; overflow-x: auto; overflow-y: hidden; scroll-behavior: smooth; background: oklch(0.14 0.002 260); border-top: 1px solid oklch(1 0 0 / 0.07); scrollbar-width: thin; }
-  .film { flex: none; height: 72px; aspect-ratio: var(--ar); padding: 0; border: 0; border-radius: var(--r1); overflow: hidden; background: oklch(0.2 0 0); opacity: 0.62; cursor: default; outline: 2px solid transparent; outline-offset: 1px; transition: opacity 0.12s; }
+  /* Scrolled by the step's effect (a glide for one step, at once for a held key or a jump): no CSS smoothing. */
+  .filmstrip { display: flex; gap: 4px; align-items: center; height: 92px; padding: 8px 12px; overflow-x: auto; overflow-y: hidden; background: var(--stage-well); border-top: 1px solid var(--stage-raised); scrollbar-width: thin; }
+  .film { flex: none; height: 72px; aspect-ratio: var(--ar); padding: 0; border: 0; border-radius: var(--r1); overflow: hidden; background: var(--stage); opacity: 0.62; cursor: default; outline: 2px solid transparent; outline-offset: 1px; transition: opacity var(--t-quick), outline-color var(--t-glide) var(--ease-out); }
+  /* Undo changed this photo (not the one on screen): its frame lights up for a moment. */
+  .film.flash { opacity: 1; outline-color: var(--stage-focus); }
   .film:hover { opacity: 0.9; }
   .film[aria-current="true"] { opacity: 1; outline-color: var(--accent); }
   .film.dim { filter: grayscale(0.6) brightness(0.7); }
   .film img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .film { background-image: var(--camera, none); background-size: cover; background-position: center; }
   /* stream E: marks and stacks in the filmstrip (a bracket under each stack's frames, J3-03). */
   .film { position: relative; }
   .film.rej img { opacity: 0.4; filter: grayscale(0.7); }
   .film.pick { box-shadow: inset 0 0 0 2px var(--accent); }
-  .film.stacked { box-shadow: 0 5px 0 -2px oklch(0.75 0.12 80 / 0.7); }
+  .film.stacked { box-shadow: 0 5px 0 -2px var(--accent-soft); }
   .film.stack-start { margin-left: 8px; }
   .film.stack-end { margin-right: 8px; }
   .film .sug { position: absolute; right: 3px; top: 3px; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--accent); box-sizing: border-box; }
-  .why { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: var(--step--1); color: var(--stage-muted); }
-  .verdict.bad b { color: oklch(0.85 0.1 60); }
   .viewer.dev .next { right: calc(18.75rem + 12px); }
+
+  /* ---- Safelight ---- */
+  /* Tile → loupe: the opened tile's picture grows into this one (Tile.svelte's zoomOpen). */
+  /* Overlays on the stage's grid area: they don't scroll with a zoomed photo. */
+  .over { position: absolute; grid-row: 2; grid-column: 1; inset: 0; pointer-events: none; overflow: hidden; z-index: 4; }
+  .info-chip { position: absolute; margin: 0; max-width: calc(100% - 144px); padding: 4px 10px; border-radius: var(--r2); background: var(--scrim); color: var(--scrim-fg);
+    font: 500 var(--step--1) var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* The pick stamp: 40 px, one bounce in, a hold, then it settles to the badge it stays as. Reject: a ✕ (shape, not only colour). */
+  .stamp { position: absolute; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; box-sizing: border-box; scale: 0.6; transform-origin: top right; box-shadow: var(--e-float); }
+  .stamp.pick { background: var(--accent); color: var(--accent-ink); }
+  .stamp.rej { background: var(--scrim); color: var(--danger); border: 2px solid var(--danger); }
+  .stamp.fresh { animation: stamp-in var(--t-zoom) var(--ease-spring) both, stamp-settle var(--t-glide) var(--ease-out) calc(var(--t-zoom) + var(--t-dissolve)) forwards; }
+  @keyframes stamp-in { from { scale: 0; opacity: 0; } to { scale: 1; opacity: 1; } }
+  @keyframes stamp-settle { from { scale: 1; } to { scale: 0.6; } }
+  /* Floating chrome dissolves while you look (2 s without a pointer move): the arrows go, the header and
+     footer step back to 0.35; all back at once under the pointer, and never while focus is inside. */
+  .nav { transition: opacity var(--t-quick) var(--ease-out); }
+  .viewer.idle .viewer-stage:not(.zoomed, .dev-zoomed) { cursor: none; }
+  .viewer.idle .nav:not(:focus-visible) { opacity: 0; transition-duration: var(--t-dissolve); }
+  /* The header and footer stay readable when idle (WCAG 1.4.3: a control you can use must meet contrast);
+     they recede only when you lower the lights (L). */
+  /* L: dimmed, the panels step back (full under the pointer or with focus inside); off, only the photo, its
+     pick stamp and info chip (.over) and the brief HUD. Down slowly (--t-dissolve), back at once (--t-quick). */
+  .viewer { transition: background-color var(--t-quick) var(--ease-out); }
+  .viewer > :global(:not(.viewer-stage, .over, .zoom-pct, .hud, .nav)) { transition: opacity var(--t-quick) var(--ease-out); }
+  .viewer:is(.lights-dim, .lights-off) > :global(:not(.viewer-stage, .over, .zoom-pct, .hud, .nav)) { transition-duration: var(--t-dissolve); }
+  .viewer.lights-dim > :global(:not(.viewer-stage, .over, .zoom-pct, .hud, :hover, :focus-within)) { opacity: 0.25; }
+  .viewer.lights-off > :global(:not(.viewer-stage, .over, .zoom-pct, .hud, :focus-within)) { opacity: 0; pointer-events: none; }
+  .viewer.lights-off { background: var(--stage-well); transition-duration: var(--t-dissolve); }
+  /* The HUD with the lights down: a flag, stars or a label, for 700 ms, in the middle. */
+  .hud { position: absolute; left: 50%; top: 50%; translate: -50% -50%; z-index: 6; padding: 10px 18px; border-radius: var(--r3); background: var(--scrim); color: var(--scrim-fg);
+    font: 600 var(--step-2) var(--font-ui); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; box-shadow: var(--e-float); animation: hud-in var(--t-quick) var(--ease-out); }
+  .viewer.dev .hud { left: calc(50% - 9.375rem); }
+  @keyframes hud-in { from { opacity: 0; scale: 0.96; } }
+  @media (forced-colors: active) { .stamp { border: 2px solid CanvasText; } .info-chip { border: 1px solid CanvasText; } }
 </style>

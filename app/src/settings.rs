@@ -69,7 +69,7 @@ pub(crate) async fn app_info(app: AppHandle) -> Res<AppInfo> {
     tauri::async_runtime::spawn_blocking(move || -> Res<AppInfo> {
         // UI test hook: while this file exists, starting fails (the "couldn't start" screen, J12-05).
         if std::env::var_os("SIFTSHOT_TEST_FAIL_BOOT").is_some_and(|f| Path::new(&f).exists()) {
-            return Err("test: the settings folder can't be read (SIFTSHOT_TEST_FAIL_BOOT)".to_string());
+            return Err(Problem::said("test: the settings folder can't be read (SIFTSHOT_TEST_FAIL_BOOT)"));
         }
         let state = app.state::<AppState>();
         let first_run = !Settings::path().exists();
@@ -145,7 +145,7 @@ pub(crate) fn save_settings(app: AppHandle, mut settings: Settings) -> Res<Setti
     settings.watermarks = std::mem::take(&mut settings.watermarks)
         .into_iter()
         .enumerate()
-        .map(|(i, w)| keep_watermark(w).map_err(|e| format!("Watermark {}: {e}", i + 1)))
+        .map(|(i, w)| keep_watermark(w).map_err(|e| Problem::said(format!("Watermark {}: {e}", i + 1))))
         .collect::<Res<_>>()?;
     settings.save().map_err(err)?;
     crate::thumbs::apply_settings(&settings);
@@ -207,7 +207,7 @@ pub(crate) fn set_autostart(app: AppHandle, on: bool) -> Res<bool> {
         }
         return Ok(on);
     }
-    crate::platform::set_login_item(&app, on) // stream MAC
+    crate::platform::set_login_item(&app, on).map_err(Problem::said) // stream MAC
 }
 
 // ---------- the first close (stream ONBOARD, J1-07) ----------
@@ -413,7 +413,7 @@ pub(crate) async fn open_path(app: AppHandle, path: String) -> Res<()> {
         let p = local_path(&path).ok_or("Not a local file or folder.")?;
         let media = matches!(siftshot::media::classify(&p), Some(Kind::Raw | Kind::Jpeg | Kind::Video | Kind::Rendered)) && p.is_file();
         if !(p.is_dir() || media) {
-            return Err("Siftshot only opens folders, photos and clips.".to_string());
+            return Err("Siftshot only opens folders, photos and clips.".into());
         }
         app.opener().open_path(p.display().to_string(), None::<&str>).map_err(err)
     })

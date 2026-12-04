@@ -6,6 +6,7 @@ import { tick } from "svelte";
 import { app } from "./state.svelte";
 import { thumbUrl } from "./api";
 import { flush, mark, now } from "./perf";
+import { problemOf } from "./messages.svelte";
 
 type Args = { idle_s?: number; steps?: number; zooms?: number; marks?: number; scroll_s?: number; browse_days?: number; page_s?: number };
 
@@ -233,7 +234,7 @@ export async function run(script: string, args: Record<string, unknown>) {
     else if (script === "day") await day(a);
     else mark(`unknown script: ${script}`);
   } catch (e) {
-    mark(`script_error: ${e}`);
+    mark(`script_error: ${problemOf(e).detail}`);
   }
   mark("script_done");
   await flush();

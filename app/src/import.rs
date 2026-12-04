@@ -90,7 +90,7 @@ pub(crate) async fn preview_import(
         let state = app.state::<AppState>();
         let root = PathBuf::from(root);
         if let Some(gone) = card_gone(&root) {
-            return Err(gone);
+            return Err(gone.into());
         }
         let (items, left) = scan_roots(&state, &root, rescan);
         let left_out = left_out_of(&accepted);
@@ -225,7 +225,7 @@ pub(crate) fn start_import(
     // The card on screen must be the card in the reader (J2-01, J2-03): never import (or report
     // on) a card that was pulled, or another card in the same slot.
     if let Some(gone) = card_gone(&root) {
-        return Err(gone);
+        return Err(gone.into());
     }
     if let Some(want) = card_id.filter(|w| !w.is_empty())
         && card_info(&root).id != want
@@ -277,7 +277,7 @@ pub(crate) fn start_import(
             Ok(p) => p,
             Err(e) => {
                 drop(slot);
-                return stop(err(e));
+                return stop(err(e).to_string());
             }
         };
         // Drives connected and big enough for everything that lands on each (J2-08, J2-09).
@@ -390,7 +390,7 @@ pub(crate) async fn eject_card(app: AppHandle, root: String) -> Res<String> {
         let refusals: Vec<EjectRefused> = roots_of(&root).iter().filter_map(|r| eject(r).err()).collect();
         match refusals.first() {
             None => Ok(format!("{label} ejected. You can take it out.")),
-            Some(r) => Err(eject_refused(cfg!(target_os = "macos"), &label, r.holder.as_deref())),
+            Some(r) => Err(eject_refused(cfg!(target_os = "macos"), &label, r.holder.as_deref()).into()),
         }
     })
     .await

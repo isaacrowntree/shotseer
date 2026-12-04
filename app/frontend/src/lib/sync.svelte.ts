@@ -1,5 +1,6 @@
 // Main library ⇄ travel machine: this computer's role, pairing, sending, freeing space.
 import { commands } from "./bindings";
+import { say, problemOf, problemText } from "./messages.svelte";
 import type { AppState } from "./state.svelte";
 import type { Freed, Keep, Role, ServerEvent, SyncDone, SyncProgress, SyncStatus } from "./types";
 
@@ -39,17 +40,17 @@ export class SyncFeature {
       this.status = await commands.syncStatus(); this.error = null;
       // The last send's report is kept across restarts: its freeing choice stays open.
       if (!this.done && !this.pushing && this.status.last) this.done = this.status.last as SyncDone;
-    } catch (e) { this.error = String(e); }
+    } catch (e) { this.error = problemText(e, "read the sync settings"); }
     this.loading = false;
   }
   async setRole(role: Role, name: string | null = null) {
-    try { await commands.setSync(role, name, null, null); } catch (e) { this.app.showToast(String(e), true); }
+    try { await commands.setSync(role, name, null, null); } catch (e) { say.fail("change this computer's sync role", e); }
     this.code = null;
     await this.refresh();
   }
   async setKeepDays(days: number) {
     if (!this.status || !(days >= 1)) return;
-    try { await commands.setSync(this.status.role, null, null, Math.round(days)); } catch (e) { this.app.showToast(String(e), true); }
+    try { await commands.setSync(this.status.role, null, null, Math.round(days)); } catch (e) { say.fail("change how long travel copies are kept", e); }
     await this.refresh();
   }
   async showPairCode() {
@@ -66,22 +67,22 @@ export class SyncFeature {
   async forget(id: string, name: string) {
     try {
       await commands.syncForget(id);
-      this.app.showToast(`Forgot ${name}.`);
+      say.note(`Forgot ${name}.`);
       this.done = null; this.freed = null;
-    } catch (e) { this.app.showToast(String(e), true); }
+    } catch (e) { say.fail(`forget ${name}`, e); }
     await this.refresh();
   }
   async pairWith(addr: string, code: string) {
     try {
       const name = await commands.pairWith(addr, code);
-      this.app.showToast(`Paired with ${name}. This computer sends its shots there.`);
+      say.note(`Paired with ${name}. This computer sends its shots there.`);
       await this.refresh();
       return true;
     } catch (e) {
-      const msg = String(e);
-      this.app.showToast(/wrong code|expired|five times|no pairing code/i.test(msg)
-        ? "That code didn't work. On the main library, open Sync and press Pair a travel computer for a new one."
-        : msg, true);
+      const p = problemOf(e);
+      if (/wrong code|expired|five times|no pairing code/i.test(`${p.sentence} ${p.detail}`))
+        say.problem("That code didn't work. On the main library, open Sync and press Pair a travel computer for a new one.");
+      else say.fail("pair with the main library", e);
       return false;
     }
   }
@@ -90,7 +91,7 @@ export class SyncFeature {
     this.pushing = true;
     this.done = null; this.freed = null; this.keptAll = false; this.confirmFree = false; this.error = null; this.started = null;
     this.progress = { files_done: 0, files_total: 0, bytes_done: 0, bytes_total: 0, current: "Finding the main library…" };
-    try { await commands.syncPush(); } catch (e) { this.progress = null; this.error = String(e); this.pushing = false; }
+    try { await commands.syncPush(); } catch (e) { this.progress = null; this.error = problemText(e, "send to the main library"); this.pushing = false; }
   }
   onProgress(p: SyncProgress) {
     if (!this.started && p.bytes_done > 0) this.started = { at: Date.now(), bytes: p.bytes_done };
@@ -124,26 +125,26 @@ export class SyncFeature {
       await this.app.refreshLibraries();
       this.app.dayCache.clear();
       await this.refresh();
-    } catch (e) { this.app.showToast(String(e), true); }
+    } catch (e) { say.fail("free the travel copies", e); }
     this.freeing = false;
   }
   private receivedTimer: ReturnType<typeof setTimeout> | undefined;
   onServerEvent(e: ServerEvent) {
-    if (e.kind === "paired") { this.app.showToast(`Paired with ${e.name}.`); this.code = null; clearInterval(this.codeTimer); this.refresh(); }
+    if (e.kind === "paired") { say.note(`Paired with ${e.name}.`); this.code = null; clearInterval(this.codeTimer); this.refresh(); }
     else if (e.kind === "receiving") {
       this.receiving = { from: e.from, files: (this.receiving?.from === e.from ? this.receiving.files : 0), current: e.rel };
     } else if (e.kind === "received" && !e.existed) {
       this.received++; this.receivingFrom = e.from;
       this.receiving = { from: e.from, files: (this.receiving?.files ?? 0) + 1, current: e.rel };
-      if (e.backup_error) this.app.showToast(`${e.rel} arrived, but wasn't backed up: ${e.backup_error}`, true);
+      if (e.backup_error) say.problem(`${e.rel} arrived, but wasn't backed up: ${e.backup_error}`);
       clearTimeout(this.receivedTimer);
       // One quiet notice per batch, once arrivals pause.
       this.receivedTimer = setTimeout(() => {
-        this.app.showToast(`Received ${this.received.toLocaleString()} new shots from ${this.receivingFrom}. In Lightroom Classic, Synchronize Folder to see them.`);
+        say.note(`Received ${this.received.toLocaleString()} new shots from ${this.receivingFrom}. In Lightroom Classic, Synchronize Folder to see them.`);
         this.received = 0; this.receiving = null; this.app.refreshLibraries(); this.app.dayCache.clear();
       }, 4000);
     } else if (e.kind === "meta" && e.kept) {
-      this.app.showToast(`${e.from}: ${e.kept.toLocaleString()} marks were changed more recently here; kept this computer's.`);
-    } else if (e.kind === "failed") this.app.showToast(e.rel ? `${e.from}: ${e.rel} failed (${e.error})` : `${e.from} tried to send: ${e.error}`, true);
+      say.note(`${e.from}: ${e.kept.toLocaleString()} marks were changed more recently here; kept this computer's.`);
+    } else if (e.kind === "failed") say.problem(e.rel ? `${e.from}: ${e.rel} failed (${e.error})` : `${e.from} tried to send: ${e.error}`);
   }
 }

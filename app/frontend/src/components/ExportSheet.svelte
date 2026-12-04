@@ -5,12 +5,13 @@
   // watermark (stream D2: text, shadow; stream WATERMARK: your saved watermarks, ticked while they're on in
   // Settings, unticked here for this export only; "Save as my watermark" keeps the one made here), and where the files go; then progress with Cancel and a result that stays until you
   // close it, with Show in folder and Copy path. The last choices are remembered.
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { app } from "../lib/state.svelte";
   import { commands, events, EXPORT_PRESETS } from "../lib/bindings";
   import type { Clash, Corner, ExportPlan_Serialize as Plan, ExportReport_Serialize as Report, Naming, Options_Serialize as Options, Size } from "../lib/bindings";
-  import { plural, platform, store } from "../lib/format";
+  import { plural, os, store } from "../lib/format";
   import { announce, announceProgress } from "../lib/announce"; // stream F
+  import { say, problemText } from "../lib/messages.svelte";
   import { CORNERS, cornerText, markOf } from "../lib/watermarks"; // stream WATERMARK
   import type { SavedWatermark } from "../lib/types";
 
@@ -51,6 +52,14 @@
     if (r) announce(`${r.cancelled ? "Stopped: " : ""}${plural(r.written, "photo")} exported${r.failed ? `, ${r.failed} failed` : ""}.`, r.failed > 0);
   });
   let problem = $state<string | null>(null);
+  // The result shows at the top of the sheet and is brought into view when the export ends (the body
+  // may be scrolled down to the watermark by then).
+  let resultEl = $state<HTMLDivElement>();
+  async function showResult() {
+    await tick();
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    resultEl?.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+  }
 
   function applyPreset(id: string) {
     const p = EXPORT_PRESETS.find((x) => x.id === id);
@@ -88,8 +97,8 @@
       const ticks = list.map((m) => { const i = marks.findIndex((o) => o.name.toLowerCase() === m.name.toLowerCase()); return i >= 0 && m.name.toLowerCase() !== name.toLowerCase() ? useSaved[i] : true; });
       marks = list; useSaved = ticks; useMark = false; problem = null;
       if (app.settings) app.settings.watermarks = list;
-      app.showToast(`Saved as your watermark: Settings › Watermarks`);
-    } catch (e) { problem = String(e); } finally { savingMark = false; }
+      say.note(`Saved as your watermark: Settings › Watermarks`);
+    } catch (e) { problem = problemText(e, "save the watermark"); } finally { savingMark = false; }
   }
 
   $effect(() => {
@@ -115,7 +124,8 @@
     remember();
     try {
       report = (await commands.exportPhotos([...photos], finalOptions(), dest)) as Report;
-    } catch (e) { problem = String(e); } finally { running = false; }
+    } catch (e) { problem = problemText(e, "export the photos"); } finally { running = false; }
+    showResult();
   }
   function close() {
     if (running) commands.exportCancel();
@@ -123,7 +133,7 @@
     app.exportOpen = null;
     if (report?.written) {
       const r = report, out = r.results.find((x) => x.out && !x.skipped)?.out ?? null;
-      app.showToast(`Exported ${plural(r.written, "photo")} to ${r.folders[0] ?? "your exports folder"}`, false, out ? [reveal, () => commands.reveal(out)] : undefined);
+      say.note(`Exported ${plural(r.written, "photo")} to ${r.folders[0] ?? "your exports folder"}`, out ? { label: reveal, run: () => commands.reveal(out) } : undefined);
     }
   }
   async function chooseFolder() {
@@ -136,11 +146,16 @@
   }
   const name = (p: string) => p.split(/[\\/]/).pop() ?? p;
   const name_ = name;
-  const reveal = platform === "mac" ? "Show in Finder" : platform === "windows" ? "Show in File Explorer" : "Show in folder";
+  const reveal = os.reveal;
   const firstOut = $derived(report?.results.find((r) => r.out)?.out ?? null);
+  /** The export went through (something written, nothing failed): Done leads, Export again steps back. */
+  const finished = $derived(!running && !!report && report.written > 0 && !report.failed && !report.cancelled);
+  let doneBtn = $state<HTMLButtonElement>();
+  // The focus moves to Done once the export ends (Enter closes the sheet; never while it runs).
+  $effect(() => { if (finished && doneBtn) doneBtn.focus({ preventScroll: true }); });
   let copiedPath = $state(false);
   async function copyPath() {
-    try { await navigator.clipboard.writeText(report?.folders[0] ?? ""); copiedPath = true; setTimeout(() => (copiedPath = false), 1500); } catch (e) { problem = String(e); }
+    try { await navigator.clipboard.writeText(report?.folders[0] ?? ""); copiedPath = true; setTimeout(() => (copiedPath = false), 1500); } catch (e) { problem = problemText(e, "copy the folder's path"); }
   }
   const sizeText = (s: Size) => s.kind === "full" ? "full size" : s.kind === "long_edge" ? `${s.px} px long edge` : `fits ${s.w} × ${s.h}`;
 </script>
@@ -152,6 +167,19 @@
   </header>
   <div class="body">
     {#if problem}<p class="problem" role="alert" id="export-problem">{problem}</p>{/if}
+    {#if report}
+      <div class="result" id="export-result" bind:this={resultEl}>
+        <p><b>{report.cancelled ? "Stopped: " : ""}{plural(report.written, "photo")} exported{report.skipped ? `, ${report.skipped} already there (skipped)` : ""}{report.failed ? `, ${report.failed} failed` : ""}.</b></p>
+        {#each report.folders as f (f)}<p class="folder" data-folder={f}>{f}</p>{/each}
+        {#if report.failed}<ul class="failures">{#each report.results.filter((r) => r.error) as r (r.photo)}<li>{name(r.photo)}: {r.error}</li>{/each}</ul>{/if}
+        <!-- stream D2: photos exported with Lightroom's edit read back, and what of it couldn't be carried -->
+        {#if report.results.some((r) => r.note)}<ul class="notes" id="export-notes">{#each report.results.filter((r) => r.note) as r (r.photo)}<li>{name(r.photo)}: {r.note}</li>{/each}</ul>{/if}
+        <p class="row">
+          {#if firstOut}<button class="btn" type="button" id="export-show" onclick={() => commands.reveal(firstOut!)}>{reveal}</button>{/if}
+          {#if report.folders.length}<button class="btn" type="button" id="export-copy-path" onclick={copyPath}>{copiedPath ? "Copied" : "Copy path"}</button>{/if}
+        </p>
+      </div>
+    {/if}
     <fieldset disabled={running}>
       <legend>What</legend>
       {#if src.current.length}<label><input type="radio" name="export-what" id="export-what-current" value="current" bind:group={what} /> This photo</label>{/if}
@@ -208,7 +236,7 @@
         </select>
         <span>To</span>
         <span class="dest">
-          <span class="path" id="export-folder" title={dest ?? plan?.folder ?? ""}>{dest ?? (plan?.folder ? `${plan.folder}` : "Your exports folder, by year and day")}</span>
+          <span class="folder" id="export-folder" title={dest ?? plan?.folder ?? ""}>{dest ?? (plan?.folder ? `${plan.folder}` : "Your exports folder, by year and day")}</span>
           <span class="row">
             <button class="link" type="button" id="export-choose" onclick={chooseFolder}>Choose a folder…</button>
             {#if dest}<button class="link" type="button" onclick={() => (dest = null)}>Exports folder (by year and day)</button>{/if}
@@ -241,7 +269,7 @@
           </span>
           {#if mark.kind === "picture"}
             <span>Picture</span>
-            <span class="row"><span class="path">{mark.image ? name(mark.image) : "None chosen"}</span><button class="link" type="button" onclick={chooseMark}>Choose…</button></span>
+            <span class="row"><span class="folder">{mark.image ? name(mark.image) : "None chosen"}</span><button class="link" type="button" onclick={chooseMark}>Choose…</button></span>
           {:else}
             <label for="export-mark-text">Text</label>
             <input id="export-mark-text" type="text" placeholder="© Your name 2026" bind:value={mark.text} />
@@ -261,6 +289,9 @@
       {/if}
     </fieldset>
 
+  </div>
+  <footer>
+    <!-- Progress lives in the footer, outside the scrolling body, so it's in view the whole time. -->
     {#if running}
       <div class="progress" id="export-progress">
         <div class="bar" role="progressbar" aria-label="Export" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}><span style:width={`${total ? Math.round((done / total) * 100) : 0}%`}></span></div>
@@ -268,28 +299,19 @@
         <button class="btn small" type="button" id="export-cancel" onclick={() => commands.exportCancel()}>Cancel</button>
       </div>
     {/if}
-    {#if report}
-      <div class="result" id="export-result">
-        <p><b>{report.cancelled ? "Stopped: " : ""}{plural(report.written, "photo")} exported{report.skipped ? `, ${report.skipped} already there (skipped)` : ""}{report.failed ? `, ${report.failed} failed` : ""}.</b></p>
-        {#each report.folders as f (f)}<p class="path" data-folder={f}>{f}</p>{/each}
-        {#if report.failed}<ul class="failures">{#each report.results.filter((r) => r.error) as r (r.photo)}<li>{name(r.photo)}: {r.error}</li>{/each}</ul>{/if}
-        <!-- stream D2: photos exported with Lightroom's edit read back, and what of it couldn't be carried -->
-        {#if report.results.some((r) => r.note)}<ul class="notes" id="export-notes">{#each report.results.filter((r) => r.note) as r (r.photo)}<li>{name(r.photo)}: {r.note}</li>{/each}</ul>{/if}
-        <p class="row">
-          {#if firstOut}<button class="btn" type="button" id="export-show" onclick={() => commands.reveal(firstOut!)}>{reveal}</button>{/if}
-          {#if report.folders.length}<button class="btn" type="button" id="export-copy-path" onclick={copyPath}>{copiedPath ? "Copied" : "Copy path"}</button>{/if}
-        </p>
-      </div>
+    {#if finished && report}
+      <!-- Safelight: after an export the next step is to leave (or look at the files); Export again is the quiet one. -->
+      <button class="btn ghost" type="button" id="export-go" disabled={!photos.length} onclick={go}>Export again</button>
+      <button class="btn primary" type="button" id="export-close" bind:this={doneBtn} onclick={close}>Done</button>
+    {:else}
+      <button class="btn" type="button" id="export-close" onclick={close}>{running ? "Stop and close" : report ? "Done" : "Cancel"}</button>
+      <button class="btn primary" type="button" id="export-go" disabled={running || !photos.length} onclick={go}>Export {plural(photos.length, "photo")}</button>
     {/if}
-  </div>
-  <footer>
-    <button class="btn" type="button" id="export-close" onclick={close}>{running ? "Stop and close" : report ? "Done" : "Cancel"}</button>
-    <button class="btn primary" type="button" id="export-go" disabled={running || !photos.length} onclick={go}>Export {plural(photos.length, "photo")}</button>
   </footer>
 </dialog>
 
 <style>
-  .sheet { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: var(--r3); background: var(--panel); color: var(--fg); box-shadow: 0 30px 80px oklch(0 0 0 / 0.45); }
+  .sheet { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: var(--r3); background: var(--panel); color: var(--fg); box-shadow: var(--e-overlay); }
   .sheet::backdrop { background: oklch(0.1 0 0 / 0.55); backdrop-filter: blur(3px); }
   .sheet[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; } /* stream F: one scroller, the body */
   header { padding: 20px 24px 6px; }
@@ -308,16 +330,20 @@
   select, input[type="text"] { padding: 5px 8px; border-radius: var(--r2); border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; max-width: 100%; }
   .px { width: 72px; }
   .dest { display: grid; gap: 2px; min-width: 0; }
-  .path { font-family: var(--font-mono); font-size: var(--step--1); overflow-wrap: anywhere; margin: 0; }
+  /* Not the global .path (a bordered picker control): a plain path in text. */
+  .folder { font-family: var(--font-mono); font-size: var(--step--1); overflow-wrap: anywhere; margin: 0; }
   .muted { color: var(--muted); margin: 0; font-size: var(--step--1); }
   .num { font-variant-numeric: tabular-nums; }
-  .problem { margin: 0; color: var(--danger, oklch(0.65 0.2 25)); }
-  .progress { display: grid; gap: 6px; }
+  .problem { margin: 0; color: var(--danger); }
+  .progress { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; }
+  .progress .bar { grid-column: 1 / -1; }
   .progress p { margin: 0; color: var(--muted); font-size: var(--step--1); }
   .bar { height: 6px; border-radius: var(--r1); background: var(--well); overflow: hidden; }
-  .bar span { display: block; height: 100%; background: var(--accent); transition: width 0.2s; }
-  .result { display: grid; gap: 4px; }
+  .bar span { display: block; height: 100%; background: var(--accent); transition: width var(--t-glide); }
+  .result { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--ok); border-radius: var(--r2); background: var(--well); scroll-margin: 8px; }
   .result p { margin: 0; }
   .failures, .notes { margin: 0; padding-left: 18px; font-size: var(--step--1); }
-  footer { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px 18px; border-top: 1px solid var(--line); }
+  /* A primary that can't act reads as neutral, never as washed-out amber. */
+  footer .btn.primary:disabled { background: var(--well); color: var(--muted); border-color: var(--control-border); opacity: 1; }
+  footer { display: flex; justify-content: flex-end; align-items: center; gap: 10px; padding: 14px 24px 18px; border-top: 1px solid var(--line); }
 </style>

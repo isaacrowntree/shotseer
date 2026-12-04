@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app } from "../lib/state.svelte";
-  import { clone, fmtBytes, platform } from "../lib/format";
+  import { say } from "../lib/messages.svelte";
+  import { clone, fmtBytes, os } from "../lib/format";
   import StreamPreset from "./StreamPreset.svelte";
   import PeopleSetup from "./PeopleSetup.svelte"; // stream PEOPLE
   import TetherSetup from "./TetherSetup.svelte"; // stream C2
@@ -29,14 +30,14 @@
   let storageBusy = $state(false);
   async function checkStorage() { storageBusy = true; try { storage = await commands.storageReport(); } finally { storageBusy = false; } }
   async function clearCache(id: string) {
-    try { const n = await commands.clearCache(id); app.showToast(`Cleared ${fmtBytes(n)}.`); storage = await commands.storageReport(); } catch (e) { app.showToast(String(e), true); }
+    try { const n = await commands.clearCache(id); say.note(`Cleared ${fmtBytes(n)}.`); storage = await commands.storageReport(); } catch (e) { say.fail("clear the cache", e); }
   }
   $effect(() => { commands.lightroomCatalogs().then((c) => (lrCatalogs = c)).catch(() => {}); });
   async function save(e: SubmitEvent) {
     e.preventDefault();
     const v = (e.submitter as HTMLButtonElement | null)?.value;
     if (v === "save") {
-      try { await app.saveSettings($state.snapshot(work) as Settings, autostart); } catch (err) { app.showToast(String(err), true); return; }
+      try { await app.saveSettings($state.snapshot(work) as Settings, autostart); } catch (err) { say.fail("save the settings", err); return; }
       if (work.tether.enabled) await refreshTether();
       people.refresh(); // stream PEOPLE
     }
@@ -111,7 +112,7 @@
           <TetherSetup value={work.tether} info={tether} saved={app.settings?.tether ?? work.tether} {usb} />
         {/if}
         <!-- stream A2 (named hunk): WCAG 2.1.4, single-key shortcuts can be switched off. -->
-        <label class="check"><input type="checkbox" id="set-single-keys" bind:checked={work.single_key_shortcuts} />Single-key shortcuts (P, X, 0–5, G…; off: hold {platform === "mac" ? "⌥" : "Alt"} with them)</label>
+        <label class="check"><input type="checkbox" id="set-single-keys" bind:checked={work.single_key_shortcuts} />Single-key shortcuts (P, X, 0–5, G…; off: hold {os.alt} with them)</label>
         <!-- stream F (J13-04): text size for the whole window (every size is relative to it). -->
         <div class="row"><label for="set-text-size">Text size</label>
           <select id="set-text-size" bind:value={work.text_scale}>{#each [100, 125, 150, 175, 200] as n (n)}<option value={n}>{n}%</option>{/each}</select>
@@ -119,7 +120,7 @@
         <!-- stream MAP (ADR 0022): the map's OpenStreetMap tiles, on by default; off, the offline outline only. -->
         <label class="check"><input type="checkbox" id="set-map-tiles" bind:checked={work.map.tiles} />Map tiles from OpenStreetMap</label>
         <span class="hint">Only the part of the map on screen is fetched (it says nothing about your photos) and kept on this computer. Off: the map draws plain outlines and asks no server.</span>
-        <label class="check"><input type="checkbox" id="set-autostart" bind:checked={autostart} />{platform === "mac" ? "Open at login" : "Start with Windows (in the tray)"}</label>
+        <label class="check"><input type="checkbox" id="set-autostart" bind:checked={autostart} />{os.openAtLoginLong}</label>
         {#if app.info?.autostart_note}<span class="hint" id="autostart-note">{app.info.autostart_note}</span>{/if}
         <!-- stream E (named hunk, E-A5): the culling profile -->
         {#if !first}<CullingProfile />{/if}
@@ -140,9 +141,9 @@
         <span class="hint mono">{app.info?.settings_path}</span>
         <!-- stream ONBOARD (J12-15, J12-04): moving to a new computer; logs and problem reports. -->
         <div class="row"><span class="hint">Moving to a new computer? Save your settings here, then choose "Use the settings you saved there" when Siftshot first opens on the new one. Your library comes with its folder.</span>
-          <span class="acts"><button class="btn" type="button" id="export-settings" onclick={() => commands.exportSettings().then((p) => p && app.showToast(`Saved to ${p}`)).catch((e) => app.showToast(String(e), true))}>Save settings to a file…</button>
-          <button class="btn" type="button" onclick={() => commands.showLogs().catch((e) => app.showToast(String(e), true))}>Show logs</button>
-          <button class="btn" type="button" title="Siftshot's own data: downloads, caches, logs. Never your photos." onclick={() => commands.showDataFolder().catch((e) => app.showToast(String(e), true))}>Show data folder</button>
+          <span class="acts"><button class="btn" type="button" id="export-settings" onclick={() => commands.exportSettings().then((p) => p && say.note(`Saved to ${p}`)).catch((e) => say.fail("save the settings to a file", e))}>Save settings to a file…</button>
+          <button class="btn" type="button" onclick={() => commands.showLogs().catch((e) => say.fail("show the logs", e))}>Show logs</button>
+          <button class="btn" type="button" title="Siftshot's own data: downloads, caches, logs. Never your photos." onclick={() => commands.showDataFolder().catch((e) => say.fail("show the data folder", e))}>Show data folder</button>
           <button class="btn" type="button" onclick={() => (app.reportOpen = true)}>Report a problem…</button></span></div>
         <!-- Acknowledgements (stream OSS): the licences the binaries owe; the full texts ship beside the app. -->
         <span class="hint" id="set-licences">Siftshot is open source (MIT) and built on open-source software. Licences: THIRD_PARTY_NOTICES.md beside the app, or isaacrowntree.com/siftshot/licenses.html.
@@ -162,8 +163,6 @@
 <style>
   .sheet { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: var(--r3); background: var(--panel); color: var(--fg); box-shadow: 0 30px 80px oklch(0 0 0 / 0.45); }
   .sheet::backdrop { background: oklch(0.1 0 0 / 0.55); backdrop-filter: blur(3px); }
-  .sheet[open] { animation: rise 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
-  @keyframes rise { from { opacity: 0; transform: translateY(10px) scale(0.985); } }
   form { display: grid; max-height: calc(100vh - 50px); grid-template-rows: auto minmax(0, 1fr) auto; }
   .sheet[open] { overflow: hidden; } /* stream F: one scroller, the body */
   header { padding: 20px 24px 6px; }

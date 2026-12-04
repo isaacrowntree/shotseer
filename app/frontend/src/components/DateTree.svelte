@@ -70,14 +70,14 @@
   details { min-width: 0; }
   summary { list-style: none; display: flex; align-items: center; min-height: var(--target); gap: 6px; padding: 3px 8px; border-radius: var(--r2); cursor: default; font-variant-numeric: tabular-nums; }
   summary::-webkit-details-marker { display: none; }
-  summary::before { content: "›"; display: inline-block; width: 10px; transition: transform 0.15s; color: var(--faint); }
+  summary::before { content: "›"; display: inline-block; width: 10px; transition: transform var(--t-quick) var(--ease-out); color: var(--faint); }
   details[open] > summary::before { transform: rotate(90deg); }
   summary:hover { background: var(--raised); }
   .year > summary { color: var(--muted); font-weight: 600; }
   .month > summary { padding-left: 18px; color: var(--fg); }
   .ml { flex: 1; }
   .ml:hover { text-decoration: underline; text-underline-offset: 3px; }
-  summary[aria-current="true"], .day[aria-current="true"] { background: var(--raised); box-shadow: inset 2px 0 0 var(--accent-text); }
+  summary[aria-current="true"], .day[aria-current="true"] { background: var(--raised); box-shadow: inset 2px 0 0 var(--fg); }
   .n { margin-left: auto; color: var(--muted); font-size: var(--step--1); }
   .day, .day-row { display: flex; align-items: center; width: 100%; min-height: var(--target); gap: 8px; padding: 4px 8px 4px 36px; border: 0; border-radius: var(--r2); background: none; text-align: left; cursor: default; font-size: var(--step--1); }
   .day:hover, .day-row:hover { background: var(--raised); }

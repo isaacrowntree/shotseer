@@ -3,6 +3,8 @@
 // messages within a moment of each other are spoken as one ("Pick. DSC09814, 4 of 15"; at most the last
 // three), and progress says itself at most every few seconds per kind.
 
+import { FLAG_WORDS } from "./format";
+
 const SETTLE_MS = 120;
 let pending: { polite: string[]; alert: string[] } = { polite: [], alert: [] };
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -51,7 +53,7 @@ export function announceProgress(kind: string, text: string, force = false, ever
  *  a chip is here, so nothing is told by colour alone. */
 export function shotWords(s: { name: string; kind: string; edited?: boolean; exported?: boolean; made_by?: string | null },
   o: {
-    marks?: { flag: string | null; rating: number; label: string | null } | null;
+    marks?: { flag: "pick" | "reject" | null; rating: number; label: string | null } | null;
     verdicts?: { text: string; bad: boolean }[];
     suggested?: boolean;
     /** "Burst of 5, 1 pick", "Burst of 5, open". */
@@ -68,7 +70,7 @@ export function shotWords(s: { name: string; kind: string; edited?: boolean; exp
     o.position ? `${o.position[0]} of ${o.position[1]}` : null,
     o.ticked === true ? "ticked for import" : o.ticked === false ? "not ticked" : null,
     o.reason ?? null,
-    m?.flag === "pick" ? "Pick" : m?.flag === "reject" ? "Rejected" : null,
+    m?.flag ? FLAG_WORDS[m.flag] : null,
     m?.rating ? `${m.rating} star${m.rating === 1 ? "" : "s"}` : null,
     m?.label ? `${m.label} label` : null,
     ...(o.verdicts ?? []).filter((v) => v.bad).map((v) => v.text),

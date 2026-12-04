@@ -7,7 +7,14 @@
 //   - a focus style never just removes the outline (WCAG 2.4.7): it must leave a ring, a border or a
 //     background in its place (a container focused only to pass focus on says `/* focus moves into it */`);
 //   - colours are tokens, never a raw amber that the light theme can't read (D7);
-//   - every `svelte-ignore a11y_*` says why, in brackets after the codes.
+//   - every `svelte-ignore a11y_*` says why, in brackets after the codes;
+//   - motion uses Safelight's tokens (--t-quick, --t-glide, --t-zoom, --t-dissolve, --t-pulse, --t-spin): a `transition` or
+//     `animation` never names its own ms/s (0s is fine; a spinner or other endless loader whose rule says
+//     `/* motion: loader */` keeps its own beat), so every duration is tuned in one place;
+//   - messages have one owner (ADR 0030): a caught error is never shown as `String(e)` / `${e}` (it's a
+//     Problem: `say.fail(action, e)` or `problemText(e)` word it), and nothing but lib/messages.svelte.ts
+//     builds a toast (`showToast`, `app.toast =`);
+//   - size changes are answered through lib/observe.ts (`onResize`: once per frame, so no observer loops).
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,6 +36,11 @@ function css(path, src) {
   for (const m of src.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)) out.push({ text: m[1], line: src.slice(0, m.index).split("\n").length });
   return out;
 }
+
+/** Files with motion not on the tokens yet, until they're moved over (the motion rule skips them). */
+const MOTION_LATER = new Set([
+]);
+const MOTION = /^(transition|animation)(-duration|-delay)?$/;
 
 const problems = [];
 const SMALLEST_REM = 0.6875; // --step--2
@@ -55,6 +67,10 @@ for (const path of files) {
         if (p === "border-radius" && !/^(var\(--r[123]\)|99px|50%|0|inherit)( |$)/.test(v)) problems.push(`${at}: border-radius ${v}: use var(--r1|r2|r3) (3/6/10 px), 99px or 50%`);
         if (/^outline$/.test(p) && /^(none|0)$/.test(v) && /:focus(?!-within)/.test(selector) && !/background|box-shadow|border|focus moves into it/.test(body))
           problems.push(`${at}: removes the focus outline without another visible focus (WCAG 2.4.7)`);
+        if (MOTION.test(p) && !MOTION_LATER.has(rel) && !body.includes("motion: loader")) {
+          const bare = v.replace(/var\(--[\w-]+\)/g, "").match(/(?<![\w.-])(?:\d*\.)?\d+m?s\b/g)?.filter((t) => !/^0*\.?0+m?s$/.test(t));
+          if (bare?.length) problems.push(`${at}: ${p} ${v}: use the motion tokens (--t-quick/--t-glide/--t-zoom/--t-dissolve/--t-pulse/--t-spin), not ${bare.join(", ")}`);
+        }
         if (/oklch\(0\.(7\d|8\d) 0\.1[45]\d? (6\d|7\d)/.test(v) && !path.endsWith("global.css")) problems.push(`${at}: raw amber ${v}: use --accent / --accent-text (D7)`);
       }
     }
@@ -64,8 +80,29 @@ for (const path of files) {
   }
 }
 
+// Messages (ADR 0030): over the scripts too.
+const code = [];
+(function walk(d) {
+  for (const n of readdirSync(d)) {
+    const p = join(d, n);
+    if (statSync(p).isDirectory()) walk(p);
+    else if (/\.(svelte|ts)$/.test(n) && !/bindings\.ts$|messages\.svelte\.ts$|\.gen\.ts$/.test(n)) code.push(p);
+  }
+})(root);
+const RAW_ERROR = /String\((e|err|error|why)\)|\$\{(e|err|error)\}|\b(e|err|error) as string\b/;
+const OWN_TOAST = /\bshowToast\(|\bapp\.toast\s*=|\bthis\.toast\s*=/;
+for (const path of code) {
+  const rel = relative(root, path);
+  if (rel.startsWith("phone/")) continue; // the phone PWA has its own small status line
+  readFileSync(path, "utf8").split("\n").forEach((l, i) => {
+    if (RAW_ERROR.test(l)) problems.push(`${rel}:${i + 1}: a caught error shown raw: use say.fail(action, e) or problemText(e) (ADR 0030)`);
+    if (/new ResizeObserver\(/.test(l) && !rel.endsWith("observe.ts")) problems.push(`${rel}:${i + 1}: a ResizeObserver of its own: use onResize from lib/observe.ts (once per frame, no observer loops)`);
+    if (OWN_TOAST.test(l)) problems.push(`${rel}:${i + 1}: a toast built here: use say.note/done/offer/fail from lib/messages.svelte.ts (ADR 0030)`);
+  });
+}
+
 if (problems.length) {
   console.error(`a11y-check: ${problems.length} problem(s):\n  ${problems.join("\n  ")}`);
   process.exit(1);
 }
-console.log(`a11y-check: ${files.length} files: type scale, radii, focus styles, colours and a11y ignores are in order`);
+console.log(`a11y-check: ${files.length} files: type scale, radii, focus styles, colours, motion tokens, messages and a11y ignores are in order${MOTION_LATER.size ? ` (motion not checked yet in ${[...MOTION_LATER].join(", ")})` : ""}`);

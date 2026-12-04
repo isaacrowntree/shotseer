@@ -523,7 +523,13 @@ pub(crate) fn tether_phone_forget(id: String) -> Res<()> {
 }
 
 fn importer(state: &AppState) -> Res<Arc<tether::Importer>> {
-    state.tether.importer.lock().unwrap_or_else(|p| p.into_inner()).clone().ok_or_else(|| "Receiving from the camera is off.".to_string())
+    state
+        .tether
+        .importer
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone()
+        .ok_or_else(|| Problem::said("Receiving from the camera is off."))
 }
 
 /// Start the next segment of today's shoot (Space / Ctrl+Shift+T while tethered).

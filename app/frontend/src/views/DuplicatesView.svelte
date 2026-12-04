@@ -3,6 +3,7 @@
   // libraries plugged in and the cards in; look-alikes inside the library (with the AI). Show me and
   // Keep the best only: Siftshot never deletes a copy (rejects go to the Trash only from their button).
   import { app } from "../lib/state.svelte";
+  import { say, problemText } from "../lib/messages.svelte";
   import { commands } from "../lib/bindings";
   import { thumbUrl } from "../lib/api";
   import { fmtBytes, plural } from "../lib/format";
@@ -16,7 +17,7 @@
   let error = $state<string | null>(null);
   $effect(() => {
     const places = app.cards.map((c) => c.root).filter((r) => !r.includes("|"));
-    commands.duplicates(places).then((d) => (res = d)).catch((e) => (error = String(e)));
+    commands.duplicates(places).then((d) => (res = d)).catch((e) => (error = problemText(e)));
   });
   const where = (f: string) => {
     const p = res?.places.find((p) => f.startsWith(p));
@@ -26,7 +27,7 @@
   /** Keep the best: it becomes a pick and the others rejects (undo with Ctrl/⌘+Z; nothing is deleted). */
   async function keepBest(shots: Shot[], best: number) {
     for (const [i, s] of shots.entries()) await marks.set(s, { flag: i === best ? "pick" : "reject" });
-    app.showToast(`Kept ${shots[best].name}; ${plural(shots.length - 1, "look-alike")} marked as rejects (nothing deleted)`);
+    say.note(`Kept ${shots[best].name}; ${plural(shots.length - 1, "look-alike")} marked as rejects (nothing deleted)`);
   }
 </script>
 
@@ -45,7 +46,7 @@
             <li>
               <img src={thumbUrl(f, 160)} alt="" loading="lazy" />
               <span class="path" title={f}><b>{i === 0 ? `Keep (${g.keep})` : "Copy"}</b> {where(f)}<span class="place">{placeOf(f)}</span></span>
-              <button type="button" class="btn ghost" onclick={() => commands.reveal(f).catch((e) => app.showToast(String(e), true))}>{revealLabel}</button>
+              <button type="button" class="btn ghost" onclick={() => commands.reveal(f).catch((e) => say.fail("show the file", e))}>{revealLabel}</button>
             </li>
           {/each}
         </ul>

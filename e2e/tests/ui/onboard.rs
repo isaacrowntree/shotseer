@@ -137,6 +137,9 @@ async fn components_health(c: &mut Ctx) {
     s.wait_js("document.querySelector('#health-download')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("Downloading")))
         .await;
     s.click("#health-download .x").await;
+    // Stopping a download asks first (Safelight review: the ✕ used to cancel at once).
+    s.wait_js("document.querySelector('#confirm')?.open", 5, TRUE).await;
+    s.click("#confirm button[value=go]").await;
     s.wait_js("document.querySelector('#toast')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("cancelled"))).await;
     s.wait_js("!document.querySelector('#health-download')", 10, TRUE).await;
     assert!(comps.join("test-slow").join("component.json").exists(), "the working copy stays");

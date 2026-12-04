@@ -96,7 +96,7 @@ pub fn meaningful(s: &str) -> bool {
 pub fn read(path: &Path) -> Option<FileLens> {
     let (mut r, t) = open_tiff(path)?;
     let mut f = FileLens { orientation: 1, ..Default::default() };
-    f.is_dng = crate::media::format(path) == Some(crate::media::Format::Dng);
+    f.is_dng = crate::media::confirmed(path) == Some(crate::media::Format::Dng);
     let ifd0 = t.ifd(&mut r, t.ifd0);
     let find = |ifd: &[Entry], tag: u16| ifd.iter().find(|e| e.tag == tag).cloned();
     let text = |r: &mut std::io::BufReader<std::fs::File>, e: Option<Entry>| e.and_then(|e| t.ascii(r, &e)).filter(|s| meaningful(s));

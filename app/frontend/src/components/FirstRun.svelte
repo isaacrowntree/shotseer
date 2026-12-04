@@ -6,8 +6,10 @@
   import { onMount } from "svelte";
   import { app } from "../lib/state.svelte";
   import { commands } from "../lib/bindings";
-  import { clone, fmtBytes, fmtN, kbd, platform, plural } from "../lib/format";
+  import { clone, fmtBytes, fmtN, kbd, os, platform, plural } from "../lib/format";
   import PathButton from "./PathButton.svelte";
+  import { announce } from "../lib/announce";
+  import { say, problemText } from "../lib/messages.svelte";
   import type { ComponentStatus, LibraryFound, LightroomLibrary, Settings } from "../lib/types";
 
   const STEPS = ["welcome", "library", "backup", "ready", "downloads"] as const;
@@ -45,12 +47,22 @@
       found = await commands.inspectLibrary(path);
       // New imports follow the folder's own layout (J1-02).
       work.photos.layout = found.layout ?? defaults.photos.layout;
-    } catch (e) { lookError = String(e); }
+    } catch (e) { lookError = problemText(e, "look in that folder"); }
     looking = false;
   }
   async function chooseExisting() {
     const p = await commands.pickFolder("Choose the folder your photos are in", work.photos.dest);
     if (p) { mode = "existing"; await adopt(p); }
+    else syncRadios(); // cancelled: the choice stays what it was, and the radios show it
+  }
+  /** The radios follow `mode` one way; a click whose picker was cancelled leaves `mode` unchanged, so
+   *  Svelte has nothing to redraw: put every radio back to what `mode` says. */
+  function syncRadios() {
+    for (const r of dlg.querySelectorAll<HTMLInputElement>('input[name="lib"]')) {
+      r.checked = r.id === "fr-lib-new" ? mode === "new"
+        : r.id === "fr-lib-existing" ? mode === "existing"
+        : mode === "lightroom" && work.photos.dest === r.dataset.folder;
+    }
   }
   async function chooseNew() {
     const p = await commands.pickFolder("Where should Siftshot keep your photos?", work.photos.dest);
@@ -65,8 +77,12 @@
   async function importSettings() {
     try {
       const s = await commands.importSettings();
-      if (s) { work = s; imported = true; step = "library"; mode = "existing"; if (s.photos.dest) adopt(s.photos.dest); }
-    } catch (e) { app.showToast(String(e), true); }
+      if (s) {
+        work = s; imported = true; step = "library"; mode = "existing";
+        announce("Settings from your other computer are filled in. Check the folders: drive letters and names may differ here.");
+        if (s.photos.dest) adopt(s.photos.dest);
+      }
+    } catch (e) { say.fail("import the settings", e); }
   }
   const years = $derived(found?.first_year ? (found.first_year === found.last_year ? found.first_year : `${found.first_year}–${found.last_year}`) : "");
 
@@ -75,6 +91,22 @@
     const p = await commands.pickFolder("Where should the second copy of your photos go?", work.photos.backup);
     if (p) work.photos.backup = p;
   }
+  /** The drive a path is on, as far as its path tells: a Windows drive letter or share, a Mac volume under
+   *  /Volumes (else the startup disk), a Linux mount under /media, /run/media or /mnt (else the system disk). */
+  function driveOf(p: string): string {
+    const w = /^([a-z]):/i.exec(p) ?? /^(\\\\[^\\]+\\[^\\]+)/.exec(p);
+    if (w) return w[1].toLowerCase();
+    const m = /^\/Volumes\/[^/]+/.exec(p) ?? /^\/run\/media\/[^/]+\/[^/]+/.exec(p) ?? /^\/media\/[^/]+\/[^/]+/.exec(p) ?? /^\/mnt\/[^/]+/.exec(p);
+    return m ? m[0] : "/";
+  }
+  // A backup on the library's own drive dies with it: said, not refused (a second internal folder is
+  // still better than nothing). Same drive by path, or by the exact same free space.
+  const sameDrive = $derived.by(() => {
+    const a = work.photos.dest, b = work.photos.backup;
+    if (!a || !b) return false;
+    if (driveOf(a) === driveOf(b)) return true;
+    return free[a] != null && free[a] === free[b];
+  });
 
   // ---------- optional downloads ----------
   const c = $derived(app.comp);
@@ -101,44 +133,72 @@
 
   // ---------- finish ----------
   let saving = $state(false);
+  // A card already in: it can be imported straight away with the usual folders, set up after.
+  const card = $derived(app.allCards() ?? app.cards[0] ?? null);
   async function finish(download: boolean) {
     saving = true;
-    try { await app.saveSettings($state.snapshot(work) as Settings, autostart); } catch (e) { app.showToast(String(e), true); saving = false; return; }
+    try { await app.saveSettings($state.snapshot(work) as Settings, autostart, null); } catch (e) { say.fail("save the settings", e); saving = false; return; }
     const ids = chosen.map((r) => r.id);
     if (download && ids.length) app.comp.install(ids); // in the background: the window is free at once
     // Asked once: not offered again at startup, only where a feature needs it (search, a clip) (J1-06).
     if (app.info?.needs_components) app.comp.later();
     dlg.close();
     app.settingsOpen = false;
+    whatsNext();
+  }
+  /** "Import now, set up later": the defaults (or the settings brought from another computer) saved as
+   *  they are, straight to the card. Settings has every choice; the downloads are offered later. */
+  async function importNow() {
+    if (!card) return;
+    saving = true;
+    try { await app.saveSettings($state.snapshot(work) as Settings, autostart, null); } catch (e) { say.fail("save the settings", e); saving = false; return; }
+    dlg.close();
+    app.settingsOpen = false;
+    whatsNext();
+  }
+  /** The first run ends on what happens next, not on "Settings saved". */
+  function whatsNext() {
+    const c = app.allCards() ?? app.cards[0];
+    if (c) {
+      app.openImport(c);
+      say.note(`You're set up. ${c.label} is ready to import.`);
+    } else say.note(`You're set up. Put a camera card in and it shows up here, under Devices.`);
   }
   function next() { step = STEPS[Math.min(at + 1, STEPS.length - 1)]; }
   function back() { step = STEPS[Math.max(at - 1, 0)]; }
   const gb = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`);
   const freeLine = (p: string | null | undefined) => (p && free[p] != null ? `${fmtBytes(free[p]!)} free` : "");
-  const where = platform === "mac" ? "menu bar" : "tray";
+  const where = os.tray;
 </script>
 
 <dialog id="first-run" class="sheet" data-step={step} bind:this={dlg} oncancel={(e) => e.preventDefault()}>
   <header>
     <ol class="steps" aria-label="Setup steps">
-      {#each ["Welcome", "Library", "Backup", "Stay ready", "Downloads"] as s, i (s)}<li class:on={i === at} class:done={i < at} aria-current={i === at ? "step" : undefined}>{s}</li>{/each}
+      {#each ["Welcome", "Library", "Backup", "Stay ready", "Downloads"] as s, i (s)}<li class:on={i === at} class:done={i < at} aria-current={i === at ? "step" : undefined}><i aria-hidden="true"></i>{s}</li>{/each}
     </ol>
   </header>
 
   <div class="body">
     {#if step === "welcome"}
-      <h1>Welcome to Siftshot</h1>
+      <h1 class="moment">Welcome to Siftshot</h1>
+      <p class="lead">A few quick choices and you're ready; you can change any of them later in Settings ({kbd("settings")}).</p>
       <ul class="points">
         <li><b>Copies your camera cards</b> into a folder per shooting day, and checks every copy. It never deletes or changes anything on the card.</li>
         <li><b>Sift the keepers</b> with P (pick), X (reject) and 0–5 stars, with blurry shots, closed eyes and bursts pointed out.</li>
         <li><b>Works with what you already use:</b> your folders stay ordinary folders, and picks, stars and edits reach Lightroom Classic through its .xmp sidecars.</li>
       </ul>
-      <p class="muted">A few quick choices and you're ready. You can change all of them later in Settings ({kbd("settings")}).</p>
+      {#if card}
+        <div class="now" id="fr-import-now">
+          <p><b>{card.label} is in.</b> Import it now with the usual folders, and set the rest up later in Settings.</p>
+          <span class="hint">Photos go to {work.photos.dest ?? "your Pictures folder"}{work.videos.dest ? `, clips to ${work.videos.dest}` : ""}.</span>
+          <button class="btn" type="button" onclick={importNow} disabled={saving}>Import now, set up later</button>
+        </div>
+      {/if}
       <p class="muted">Moving from another computer? <button class="link" type="button" id="fr-import-settings" onclick={importSettings}>Use the settings you saved there…</button></p>
 
     {:else if step === "library"}
       <h1>Where do your photos live?</h1>
-      {#if imported}<p class="ok" role="status">Settings from your other computer are filled in. Check the folders below: drive letters and names may differ here.</p>{/if}
+      {#if imported}<p class="ok">Settings from your other computer are filled in. Check the folders below: drive letters and names may differ here.</p>{/if}
       <div class="choices" role="radiogroup" aria-label="Library">
         <label class="choice" class:on={mode === "new"}>
           <input type="radio" name="lib" id="fr-lib-new" checked={mode === "new"} onchange={useNew} />
@@ -173,7 +233,7 @@
         {#each catalogs as cat (cat.catalog)}
           {@const top = cat.folders[0]}
           <label class="choice" class:on={mode === "lightroom" && work.photos.dest === top[0]}>
-            <input type="radio" name="lib" data-catalog={cat.catalog} checked={mode === "lightroom" && work.photos.dest === top[0]} onchange={() => useCatalog(top[0])} />
+            <input type="radio" name="lib" data-catalog={cat.catalog} data-folder={top[0]} checked={mode === "lightroom" && work.photos.dest === top[0]} onchange={() => useCatalog(top[0])} />
             <span><b>Use my Lightroom Classic folder</b><span class="muted">“{cat.name}” keeps {fmtN(top[1])} photos in {top[0]}. Siftshot files new shoots there, and Lightroom reads your picks and stars from the sidecars (Metadata › Read Metadata from Files).</span></span>
           </label>
         {/each}
@@ -190,14 +250,15 @@
         <PathButton path={work.photos.backup ?? null} placeholder="No backup" action={work.photos.backup ? "Change" : "Choose…"} onpick={chooseBackup} />
         <span class="hint">{work.photos.backup ? freeLine(work.photos.backup) : "Optional. Without one, keep the card until your usual backup has run."}</span>
       </div>
+      {#if sameDrive}<p class="warn" id="fr-backup-same">That looks like the same drive as your library. If the drive fails, both copies go with it: choose another drive if you can.</p>{/if}
       {#if work.photos.backup}<button class="link" type="button" onclick={() => (work.photos.backup = null)}>No backup for now</button>{/if}
 
     {:else if step === "ready"}
       <h1>Stay ready for cards</h1>
       <p>Siftshot notices a card the moment it goes in, as long as it's running.</p>
       <label class="check"><input type="checkbox" id="fr-autostart" bind:checked={autostart} disabled={!app.info?.autostart_possible} />
-        {platform === "mac" ? "Open at login" : "Start with Windows"}, so cards are noticed after a restart</label>
-      {#if !app.info?.autostart_possible}<span class="hint">{platform === "mac" ? "Move Siftshot to Applications first: only an installed copy can open at login." : "Only the installed Siftshot can start with your computer."}</span>{/if}
+        {os.openAtLogin}, so cards are noticed after a restart</label>
+      {#if !app.info?.autostart_possible}<span class="hint">{os.loginNeedsInstall}</span>{/if}
       {#if app.info?.autostart_note}<span class="hint">{app.info.autostart_note}</span>{/if}
       <p class="where" id="fr-tray-hint">{app.info?.tray_hint}</p>
       {#if platform === "mac"}<p class="muted">The first time a card goes in, macOS asks whether Siftshot may read removable volumes: choose Allow, or the card won't show up.</p>{/if}
@@ -238,32 +299,42 @@
 </dialog>
 
 <style>
-  .sheet { width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: var(--r3); background: var(--panel); color: var(--fg); box-shadow: 0 30px 80px oklch(0 0 0 / 0.45); }
+  .sheet { width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: var(--r3); background: var(--panel); color: var(--fg); box-shadow: var(--e-overlay); }
   .sheet::backdrop { background: oklch(0.1 0 0 / 0.55); backdrop-filter: blur(3px); }
   .sheet[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; } /* stream F: one scroller, the body */
-  @media (prefers-reduced-motion: no-preference) { .sheet[open] { animation: rise 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); } }
-  @keyframes rise { from { opacity: 0; transform: translateY(10px) scale(0.985); } }
   header { padding: 16px 24px 0; }
-  .steps { display: flex; gap: 6px; list-style: none; margin: 0; padding: 0; font-size: var(--step--1); color: var(--faint); flex-wrap: wrap; }
-  .steps li { padding: 2px 8px; border-radius: 99px; }
-  .steps li.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  /* Safelight: the steps are a quiet progress line (a hairline per step, lit up to here), not pills. */
+  .steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; list-style: none; margin: 0; padding: 0; font-size: var(--step--2); color: var(--faint); letter-spacing: 0.02em; }
+  .steps li { display: grid; gap: 6px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color var(--t-glide) var(--ease-out); }
+  .steps li i { display: block; height: 2px; border-radius: 99px; background: var(--line); transition: background var(--t-glide) var(--ease-out); }
   .steps li.done { color: var(--muted); }
+  .steps li.done i { background: var(--muted); }
+  .steps li.on { color: var(--fg); font-weight: 600; }
+  .steps li.on i { background: var(--fg); }
   .body { overflow: auto; padding: 14px 24px 18px; display: grid; gap: 12px; align-content: start; }
   h1 { margin: 0; font: 600 var(--step-3)/1.2 var(--font-display); }
+  /* The welcome is a moment: the serif, larger, then one sentence. */
+  h1.moment { font: 500 var(--step-3)/1.15 var(--font-moment); font-size: calc(var(--step-3) * 1.25); letter-spacing: -0.01em; text-wrap: balance; }
+  .lead { color: var(--muted); font-size: var(--step-1); margin-top: -4px; }
+  .points { color: var(--muted); }
+  .points b { color: var(--fg); }
   p { margin: 0; max-width: 62ch; }
   .muted { color: var(--muted); display: block; }
   .points { margin: 0; padding-left: 18px; display: grid; gap: 8px; }
   .choices { display: grid; gap: 8px; }
   .choice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r3); background: var(--well); }
-  .choice.on { border-color: var(--accent-text); }
+  .choice { transition: border-color var(--t-quick) var(--ease-out); }
+  .choice.on { border-color: var(--fg); }
   .choice input { margin-top: 3px; }
   .sub { display: grid; gap: 6px; padding: 0 12px 4px 34px; }
   .found { color: var(--fg); }
   .row { display: grid; gap: 5px; }
   .lbl { color: var(--muted); font-size: var(--step--1); }
   .hint { color: var(--muted); font-size: var(--step--1); }
-  .err { color: var(--danger, oklch(0.65 0.2 25)); }
-  .ok { color: var(--accent-text); }
+  .err { color: var(--danger); }
+  .ok { color: var(--ok); }
+  .warn { color: var(--warn); }
+  .now { display: grid; gap: 6px; justify-items: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r3); background: var(--well); }
   .where { padding: 10px 12px; border-radius: var(--r3); background: var(--raised); }
   .banner { padding: 10px 12px; border-radius: var(--r3); background: var(--raised); }
   .dl { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }

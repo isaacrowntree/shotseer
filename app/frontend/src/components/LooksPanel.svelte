@@ -26,10 +26,11 @@
   // Recommended looks are left out: the culling profile learns which photos you keep, not how you
   // edit them, so it can't rank looks (ADR 0028).
   import { commands, COPY_TOOLS, type LookInfo, type LookPreview_Serialize as LookPreview, type SavedLook_Serialize as SavedLook, type Tool } from "../lib/bindings";
-  import { app } from "../lib/state.svelte";
   import { undo } from "../lib/undo";
   import { announce } from "../lib/announce";
+  import { say } from "../lib/messages.svelte";
   import { store } from "../lib/format";
+  import { thumbUrl } from "../lib/api";
 
   let { hooks }: { hooks: LooksHooks } = $props();
   const PROFILES: [Profile, string, string][] = [
@@ -77,24 +78,24 @@
       saving = false; saveName = "";
       loadList();
       announce(`Look saved: ${l.name}`);
-    } catch (e) { app.showToast(`Couldn't save the look: ${e}`, true); }
+    } catch (e) { say.fail("save the look", e); }
   }
   async function favourite(l: LookInfo) {
-    try { await commands.looksFavourite(l.name, !l.favourite); loadList(); } catch (e) { app.showToast(String(e), true); }
+    try { await commands.looksFavourite(l.name, !l.favourite); loadList(); } catch (e) { say.fail(l.favourite ? "remove the look from your favourites" : "add the look to your favourites", e); }
   }
   async function rename(l: LookInfo) {
     const to = renameTo.trim();
     renaming = null;
     if (!to || to === l.name) return;
-    try { await commands.looksRename(l.name, to); loadList(); } catch (e) { app.showToast(`Couldn't rename it: ${e}`, true); }
+    try { await commands.looksRename(l.name, to); loadList(); } catch (e) { say.fail("rename the look", e); }
   }
   async function remove(l: LookInfo) {
     try {
       const gone: SavedLook = await commands.looksDelete(l.name);
       loadList();
       undo.push(`Look deleted (${l.name})`, async () => { await commands.looksRestore(gone); loadList(); }, async () => { await commands.looksDelete(l.name); loadList(); });
-      app.showToast(`Look "${l.name}" deleted`, false, ["Undo", () => { undo.pop(); }]);
-    } catch (e) { app.showToast(String(e), true); }
+      say.done(`Look "${l.name}" deleted`, () => { undo.pop(); });
+    } catch (e) { say.fail("delete the look", e); }
   }
 </script>
 
@@ -105,7 +106,11 @@
       title={`${l.about}${l.adaptive ? ". Made for this photo: who is lifted, faces kept out, then checked" : ""}`}
       onmouseenter={() => hover(l.id)} onmouseleave={leave} onfocus={() => hover(l.id)} onblur={leave}
       onclick={() => { leave(); hooks.apply(l.id, l.name); }}>
-      {#if p?.thumb}<img src={p.thumb} alt="" draggable="false" />{:else}<span class="ph" aria-hidden="true"></span>{/if}
+      <!-- Safelight: while the look is made, the photo itself, dimmed under a slow shimmer; the look fades in over it. -->
+      <span class="thumb" class:ready={!!p?.thumb} aria-hidden="true">
+        <img class="base" src={thumbUrl(hooks.path, 400)} alt="" draggable="false" />
+        {#if p?.thumb}<img class="made" src={p.thumb} alt="" draggable="false" />{/if}
+      </span>
       <span class="name">{hooks.busy === l.id ? "Making…" : l.name}{l.favourite ? " ★" : ""}</span>
     </button>
     {#if l.group === "yours"}
@@ -170,28 +175,39 @@
   h4 { margin: 2px 0 0; font: 600 var(--step--1) var(--font-ui); color: oklch(0.72 0 0); }
   .profiles { flex-wrap: wrap; background: oklch(1 0 0 / 0.05); }
   .profiles button { color: oklch(0.82 0 0); font-size: var(--step--1); padding: 3px 7px; }
-  .profiles button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+  /* The chosen profile: neutral and raised, like every segment (amber is your pick, focus and the one primary action). */
+  .profiles button[aria-pressed="true"] { background: var(--raised); color: var(--fg); border-color: var(--control-border); }
   .grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   .look { display: grid; gap: 2px; }
-  .pick { display: grid; gap: 3px; padding: 3px; border: 1px solid oklch(1 0 0 / 0.1); border-radius: var(--r2); background: oklch(0 0 0 / 0.2); color: oklch(0.9 0 0); font: inherit; cursor: pointer; }
-  .pick:hover, .pick:focus-visible { border-color: var(--accent); }
-  .pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .pick img, .ph { width: 100%; aspect-ratio: 3 / 2; object-fit: cover; border-radius: var(--r1); background: oklch(0.3 0 0); display: block; }
+  .pick { display: grid; gap: 3px; padding: 3px; border: 1px solid oklch(1 0 0 / 0.1); border-radius: var(--r2); background: oklch(0 0 0 / 0.2); color: oklch(0.9 0 0); font: inherit; cursor: pointer; transition: border-color var(--t-quick) var(--ease-out); }
+  .pick:hover { border-color: var(--control-border); }
+  .pick:focus-visible { border-color: var(--control-border); outline: 2px solid var(--focus); outline-offset: 1px; }
+  .thumb { position: relative; display: block; width: 100%; aspect-ratio: 3 / 2; border-radius: var(--r1); background: var(--well); overflow: hidden; }
+  .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb .base { opacity: 0.4; filter: saturate(0.6); transition: opacity var(--t-glide) var(--ease-out); }
+  .thumb.ready .base { opacity: 1; }
+  .thumb .made { animation: made-in var(--t-glide) var(--ease-out); }
+  @keyframes made-in { from { opacity: 0; } }
+  .thumb:not(.ready)::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, oklch(1 0 0 / 0.14) 50%, transparent 70%); background-size: 250% 100%;
+    animation: shimmer calc(var(--t-dissolve) * 2.5) linear infinite; /* motion: loader */ }
+  @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+  @media (prefers-reduced-motion: reduce) { .thumb::after { animation: none; } }
   .name { font-size: var(--step--1); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .acts { display: flex; justify-content: center; gap: 2px; }
   .mini { border: 0; background: none; color: oklch(0.7 0 0); font-size: var(--step--1); padding: 0 4px; cursor: pointer; border-radius: var(--r1); }
-  .mini:hover, .mini[aria-pressed="true"] { color: var(--accent); }
-  .mini:focus-visible { outline: 2px solid var(--accent); }
+  .mini:hover, .mini[aria-pressed="true"] { color: var(--fg); }
+  .mini:focus-visible { outline: 2px solid var(--focus); }
   .rename { width: 100%; box-sizing: border-box; padding: 2px 4px; border-radius: var(--r1); border: 1px solid oklch(1 0 0 / 0.2); background: oklch(0 0 0 / 0.25); color: inherit; font: inherit; font-size: var(--step--1); }
   .amount { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 8px; font-size: var(--step--1); color: oklch(0.86 0 0); }
-  .amount input { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); }
-  .amount input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .amount input { grid-column: 1 / -1; width: 100%; accent-color: var(--fg); }
+  .amount input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .num { font-variant-numeric: tabular-nums; }
   .note { margin: 0; font-size: var(--step--1); color: oklch(0.75 0 0); }
-  .note.warn { color: oklch(0.85 0.12 75); }
+  .note.warn { color: var(--warn); }
   .savebox { display: grid; gap: 4px; padding: 8px 10px; border-radius: var(--r2); background: oklch(0 0 0 / 0.2); font-size: var(--step--1); }
   .savebox input[type="text"] { padding: 3px 6px; border-radius: var(--r1); border: 1px solid oklch(1 0 0 / 0.2); background: oklch(0 0 0 / 0.25); color: inherit; font: inherit; }
   .savebox .row { display: flex; gap: 6px; justify-content: flex-end; }
   .btn.small { padding: 4px 10px; font-size: var(--step--1); background: oklch(1 0 0 / 0.06); border-color: oklch(1 0 0 / 0.1); color: oklch(0.9 0 0); justify-self: start; }
   .btn.small.primary { background: var(--accent); color: var(--accent-ink); }
+  .btn.small.primary:disabled { background: oklch(1 0 0 / 0.06); color: oklch(0.9 0 0); }
 </style>

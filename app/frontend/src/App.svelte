@@ -6,6 +6,7 @@
   import Sidebar from "./components/Sidebar.svelte";
   import Inspector from "./components/Inspector.svelte";
   import Loupe from "./components/Loupe.svelte";
+  import { zoomOpen } from "./components/Tile.svelte"; // stream SAFELIGHT: the loupe grows out of its tile
   import Compare from "./components/Compare.svelte"; // stream E
   import SettingsSheet from "./components/SettingsSheet.svelte";
   import ConfirmDialog from "./components/ConfirmDialog.svelte";
@@ -40,14 +41,15 @@
   import { bind, dispatch, run, setSingleKeys } from "./lib/keys";
   import { undo } from "./lib/undo";
   import { grid, tileEl, type Direction } from "./lib/selection.svelte";
-  import { store } from "./lib/format";
+  import { kbd, store } from "./lib/format";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { announce } from "./lib/announce"; // stream F
+  import { problemText, say } from "./lib/messages.svelte"; // ADR 0030
 
   let loupe = $state<ReturnType<typeof Loupe>>();
   let main: HTMLElement;
-  onMount(() => { app.boot().catch((e) => (window as any).__siftshotErrors?.push(String(e))); });
+  onMount(() => { app.boot().catch((e) => (window as any).__siftshotErrors?.push(problemText(e, "start Siftshot"))); });
   // A new page starts at the top; the same page changing in place (a tethered batch) keeps its scroll (R7).
   const page = $derived.by(() => {
     const v = app.view;
@@ -84,6 +86,29 @@
   // R10: the loupe takes focus (the grid behind it is inert, so Space/Enter/Tab can't reach hidden
   // tiles); closing it puts focus back on the shot it showed (the selection's focus).
   const open = $derived(!!app.viewer || !!app.compare);
+
+  // ---- Safelight stage mode: with the loupe, Edit or Compare open the window is the photo's (Lightroom,
+  // Capture One): the sidebar takes the stage's colours and glides shut; F7 opens it again. Each mode
+  // remembers its own choice (the grid's is app.sidebar, the stage's is kept here).
+  let stageSide = $state(store.get("stageSidebar", false));
+  const sideShown = $derived(open ? stageSide : app.sidebar);
+  function setSide(on: boolean) {
+    if (open) { stageSide = on; store.set("stageSidebar", on); } else app.setSidebar(on);
+  }
+  // The grid behind the stage keeps the width it had (no columns reflowing under the loupe, nor when it
+  // comes back while the sidebar glides in): measured as the stage opens, let go once the glide is over.
+  let gridW = $state<number | null>(null);
+  let wasOpen = false, thaw: ReturnType<typeof setTimeout> | undefined;
+  $effect.pre(() => {
+    const o = open;
+    untrack(() => {
+      if (o === wasOpen) return;
+      wasOpen = o;
+      clearTimeout(thaw);
+      if (o) { const w = main?.getBoundingClientRect().width; if (w) gridW = w; }
+      else thaw = setTimeout(() => (gridW = null), 400); // past --t-glide: the sidebar is back in place
+    });
+  });
   $effect(() => {
     if (open) {
       tick().then(() => {
@@ -141,10 +166,10 @@
   let full = $state(false);
   async function setFullscreen(on: boolean) {
     const w = getCurrentWindow();
-    try { await w.setFullscreen(on); full = await w.isFullscreen(); } catch (e) { app.showToast(String(e), true); }
+    try { await w.setFullscreen(on); full = await w.isFullscreen(); } catch (e) { say.fail("change full screen", e); }
   }
   async function toggleFullscreen() {
-    try { await setFullscreen(!(await getCurrentWindow().isFullscreen())); } catch (e) { app.showToast(String(e), true); }
+    try { await setFullscreen(!(await getCurrentWindow().isFullscreen())); } catch (e) { say.fail("change full screen", e); }
   }
   /** The loupe's photo (the selection's focus), or the grid's. */
   const current = () => app.viewer ? app.viewer.list[app.viewer.index] ?? null : grid.sel?.focusShot() ?? grid.sel?.targets()[0] ?? null;
@@ -155,19 +180,27 @@
     await tick();
     return !!loupe;
   }
-  const clipNote = () => app.showToast("Clips can't be edited here: Edit, crop and export are for photos.");
+  /** Enter, Space or E from the grid: the loupe grows out of the focused tile (Safelight). */
+  function openFromGrid(): boolean {
+    if (!gridFocus() || !grid.sel) return false;
+    const s = grid.sel.focusShot();
+    if (!s) return !!grid.sel.open();
+    zoomOpen(s.thumb, () => { grid.sel?.open(); });
+    return true;
+  }
+  const clipNote = () => say.note("Clips can't be edited here: Edit, crop and export are for photos.");
   onMount(() => bind({
     "new-segment": (e) => { if (!e.repeat) app.newSegment(); },
     help: () => { app.helpOpen = !app.helpOpen; },
     undo: () => {
-      undo.pop().then((what) => app.showToast(what ? `Undone: ${what}` : "Nothing to undo")).catch((err) => app.showToast(String(err), true));
+      undo.pop().then((what) => say.note(what ? `Undone: ${what}` : "Nothing to undo")).catch((err) => say.fail("undo", err));
     },
     redo: () => {
-      undo.redo().then((what) => app.showToast(what ? `Redone: ${what}` : "Nothing to redo")).catch((err) => app.showToast(String(err), true));
+      undo.redo().then((what) => say.note(what ? `Redone: ${what}` : "Nothing to redo")).catch((err) => say.fail("redo", err));
     },
-    sidebar: () => { app.setSidebar(!app.sidebar); },
-    // Stream G: Ctrl/⌘+F, the search box (J4-11).
-    find: () => { app.focusSearch(); },
+    sidebar: () => { setSide(!sideShown); },
+    // Stream G: Ctrl/⌘+F, the search box (J4-11); on the stage the sidebar opens for it too.
+    find: () => { if (open && !stageSide) setSide(true); app.focusSearch(); },
     // Stream G: the keyword sheet for the selection, or the loupe's photo (J10-15).
     keywords: () => {
       const list = app.viewer ? [app.viewer.list[app.viewer.index]] : grid.sel?.targets() ?? [];
@@ -187,11 +220,11 @@
     import: () => { app.onMenu("import"); }, // stream F (J13-06)
     back: () => { app.back(); },
     forward: () => { app.forward(); },
-    reveal: () => { const s = current(); if (!s) return false; commands.reveal(s.thumb).catch((err) => app.showToast(String(err), true)); },
+    reveal: () => { const s = current(); if (!s) return false; commands.reveal(s.thumb).catch((err) => say.fail("show the file", err)); },
     // ---- views (Lightroom: G grid, E loupe, D develop, R crop, Z zoom; only D toggles, the owner's choice) ----
     grid: () => { if (!app.viewer) return false; if (loupe) loupe.close(); else app.viewer = null; },
     loupe: () => {
-      if (!app.viewer) { if (!gridFocus()) return false; grid.sel?.open(); return; }
+      if (!app.viewer) { if (!openFromGrid()) return false; return; }
       loupe?.leaveTools(true);
     },
     develop: () => {
@@ -231,7 +264,7 @@
     last: (e) => gridFocus() && grid.sel?.edge(true, e.shiftKey) ? undefined : false,
     "select-all": () => { if (!grid.sel || !gridFocus()) return false; grid.sel.all(); },
     "select-none": () => { if (!grid.sel || !gridFocus()) return false; grid.sel.none(); },
-    open: () => gridFocus() && grid.sel?.open() ? undefined : false,
+    open: () => openFromGrid() ? undefined : false,
     bigger: () => { app.setTile(app.tile + 24); },
     smaller: () => { app.setTile(app.tile - 24); },
     prev: (e) => { loupe?.step(-1, e.repeat); },
@@ -270,11 +303,11 @@
 }} />
 <svelte:window onmousedown={mouse} onmouseup={mouse} onauxclick={(e) => (e.button === 3 || e.button === 4) && e.preventDefault()} />
 
-<div class="shell" class:no-left={!app.sidebar} class:no-right={!app.panels}>
+<div class="shell" class:no-left={!sideShown} class:no-right={!app.panels} class:stage={open}>
   <Titlebar />
   <Sidebar />
   <div class="center">
-    <main id="main" class="main" tabindex="-1" bind:this={main} inert={open}>
+    <main id="main" class="main" tabindex="-1" bind:this={main} inert={open} style:width={gridW ? `${gridW}px` : undefined}>
       {#if v.kind === "import" && app.imp}<ImportView />
       {:else if v.kind === "tidy" && app.tidy.job && app.tidy.old}<TidyView />
       {:else if v.kind === "sync"}<SyncView />
@@ -291,6 +324,8 @@
     {#if app.viewer}<Loupe bind:this={loupe} />{/if}
     {#if app.compare}<Compare />{/if}
     {#if app.tether?.enabled}<TetherBar />{/if}
+    <!-- Safelight: the shut sidebar's edge on the stage (Lightroom's panel triangle); F7 does the same. -->
+    {#if open && !stageSide}<button class="edge" type="button" id="stage-sidebar" aria-label="Show the sidebar" title={`Show the sidebar (${kbd("sidebar")})`} onclick={() => setSide(true)}><i aria-hidden="true"></i></button>{/if}
   </div>
   {#if v.kind === "import" && app.imp}<Inspector />{/if}
 </div>
@@ -311,7 +346,8 @@
 <ContextMenu />
 
 <style>
-  .shell { display: grid; grid-template-columns: min(15rem, 30vw) minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); height: 100vh; }
+  .shell { display: grid; grid-template-columns: min(15rem, 30vw) minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); height: 100vh; overflow: hidden;
+    transition: grid-template-columns var(--t-glide) var(--ease-out), background-color var(--t-dissolve) var(--ease-out); }
   .shell > :global(.sidebar), .shell > .center, .shell > :global(.inspector) { grid-row: 2; }
   :global(:root.linux) .shell { grid-template-rows: minmax(0, 1fr); }
   :global(:root.linux) .shell > :global(.sidebar), :global(:root.linux) .shell > .center, :global(:root.linux) .shell > :global(.inspector) { grid-row: 1; }
@@ -319,7 +355,37 @@
   .shell.no-left { grid-template-columns: 0 minmax(0, 1fr) auto; }
   .shell.no-right { grid-template-columns: min(15rem, 30vw) minmax(0, 1fr) 0; }
   .shell.no-left.no-right { grid-template-columns: 0 minmax(0, 1fr) 0; }
-  .shell.no-left > :global(.sidebar), .shell.no-right > :global(.inspector) { display: none; }
+  .shell.no-right > :global(.inspector) { display: none; }
+  /* The sidebar glides shut (and open) with its column: it keeps its width and slides out as the column
+     closes, then leaves the layout (display: none at the end of the glide). */
+  .shell > :global(.sidebar) { width: min(15rem, 30vw); box-sizing: border-box; grid-column: 1;
+    transition: transform var(--t-glide) var(--ease-out), opacity var(--t-quick) var(--ease-out), display var(--t-glide) allow-discrete; }
+  .shell.no-left > :global(.sidebar) { display: none; transform: translateX(-100%); }
+  @starting-style { .shell:not(.no-left) > :global(.sidebar) { transform: translateX(-100%); } }
   .center { position: relative; min-width: 0; min-height: 0; display: grid; overflow: hidden; background: var(--bg); }
   .main { overflow: auto; min-width: 0; min-height: 0; outline: none; scroll-padding-top: var(--day-head-top, 64px); scroll-padding-bottom: 3rem; /* stream F: never under the pinned hint bar (WCAG 2.4.11) */ }
+  /* Stage mode: the window's chrome darkens around the photo too (the title bar's tokens, as .on-stage). */
+  .shell.stage > :global(.titlebar) {
+    --bg: var(--stage); --panel: var(--stage); --raised: var(--stage-raised); --well: var(--stage-well);
+    --fg: var(--stage-fg); --muted: var(--stage-muted); --faint: var(--stage-muted);
+    --line: var(--stage-raised); --accent-text: var(--stage-focus); --focus: var(--stage-focus);
+    color: var(--fg); transition: background-color var(--t-glide) var(--ease-out), opacity var(--t-quick) var(--ease-out);
+  }
+  .shell.stage .center { background: var(--stage); }
+  /* A 24 px target on the stage's left edge, drawn as a slim tab (above the loupe's arrows, never on them). */
+  .edge { position: absolute; left: 0; top: 24%; translate: 0 -50%; z-index: 30; width: var(--target); height: 96px; padding: 0; border: 0; background: none; cursor: default;
+    opacity: 0.35; transition: width var(--t-quick) var(--ease-out), opacity var(--t-quick) var(--ease-out); }
+  .edge i { position: absolute; left: 0; top: 0; bottom: 0; width: 8px; border-radius: 0 var(--r2) var(--r2) 0; background: var(--stage-line); transition: width var(--t-quick) var(--ease-out); }
+  .edge:hover, .edge:focus-visible { opacity: 1; }
+  .edge:hover i, .edge:focus-visible i { width: 12px; }
+  /* Lights (L, the loupe's): on the whole window, not only the viewer. Dimmed: the chrome steps back until
+     pointed at; off: only the photo. They go down slowly (--t-dissolve) and come back at once (--t-quick). */
+  :global(:root[data-lights]) .shell { background: var(--stage-well); }
+  :global(:root[data-lights]) .shell > :global(:is(.sidebar, .titlebar)),
+  :global(:root[data-lights]) .edge { transition-duration: var(--t-glide), var(--t-dissolve), var(--t-glide); }
+  :global(:root[data-lights="dim"]) .shell > :global(:is(.sidebar, .titlebar):not(:hover, :focus-within)),
+  :global(:root[data-lights="dim"]) .edge:not(:hover, :focus-visible) { opacity: 0.25; }
+  :global(:root[data-lights="off"]) .shell > :global(:is(.sidebar, .titlebar):not(:focus-within)),
+  :global(:root[data-lights="off"]) .edge:not(:focus-visible) { opacity: 0; pointer-events: none; }
+  :global(:root[data-lights="off"]) .center { background: var(--stage-well); }
 </style>

@@ -98,9 +98,12 @@ pub(crate) mod mdns_sd_handle {
     }
 }
 
-pub(crate) type Res<T> = Result<T, String>;
-pub(crate) fn err<E: std::fmt::Display>(e: E) -> String {
-    format!("{e:#}")
+/// Every command's result: a failure is a [`Problem`] (ADR 0030), worded by the UI's messages table.
+pub(crate) type Res<T> = Result<T, Problem>;
+pub(crate) use siftshot::problem::{Problem, ProblemKind};
+/// Any error as a [`Problem`]: classified by its kind, the raw chain kept for Details.
+pub(crate) fn err<E: Into<anyhow::Error>>(e: E) -> Problem {
+    Problem::of(&e.into())
 }
 
 /// Every module's commands, in one line: each module lists its own (`<module>_commands!`, next to the

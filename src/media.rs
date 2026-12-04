@@ -46,34 +46,72 @@ pub enum Format {
     /// Sony's clip metadata (C0001M01.XML).
     ClipXml,
     Xmp,
-    /// TIFF / PNG / PSD.
-    Rendered,
+    Png,
+    Tiff,
+    /// Photoshop's PSD / PSB.
+    Psd,
 }
 
 /// One row of [`FORMATS`].
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, serde::Serialize)]
 pub struct FormatRow {
     pub format: Format,
     pub kind: Kind,
-    /// Lowercase extensions.
+    /// Lowercase extensions, the usual one first (what a file of this format is named when it arrives
+    /// without a name: the phone receiver).
     pub exts: &'static [&'static str],
+    /// Do these first bytes ([`head`]) say the file is this format? Rows are tried in order: raws
+    /// before TIFF and the video brands, whose containers they share. `|_| false`: known by name only.
+    #[serde(skip)]
+    pub magic: fn(&[u8]) -> bool,
+}
+
+/// HEIF brands (`ftyp` major brand) of stills.
+const HEIF_BRANDS: &[&[u8; 4]] = &[b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1"];
+
+fn ftyp_brand(b: &[u8]) -> Option<&[u8]> {
+    (b.len() >= 12 && &b[4..8] == b"ftyp").then(|| &b[8..12])
 }
 
 /// Every format by extension and the [`Kind`] it files under: the one table (also the UI's,
 /// `MEDIA_FORMATS` in bindings.ts).
 pub const FORMATS: &[FormatRow] = &[
+    FormatRow { format: Format::Dng, kind: Kind::Raw, exts: &["dng"], magic: |b| craft_raw::probe(b) == Some(craft_raw::RawFormat::Dng) },
     FormatRow {
         format: Format::CameraRaw,
         kind: Kind::Raw,
         exts: &["arw", "srf", "sr2", "cr2", "cr3", "nef", "nrw", "raf", "orf", "rw2", "pef", "srw"],
+        magic: |b| craft_raw::probe(b).is_some(),
     },
-    FormatRow { format: Format::Dng, kind: Kind::Raw, exts: &["dng"] },
-    FormatRow { format: Format::Jpeg, kind: Kind::Jpeg, exts: &["jpg", "jpeg"] },
-    FormatRow { format: Format::Heif, kind: Kind::Jpeg, exts: &["hif", "heif", "heic"] },
-    FormatRow { format: Format::Video, kind: Kind::Video, exts: &["mp4", "mov", "m4v", "mts", "m2ts", "avi"] },
-    FormatRow { format: Format::ClipXml, kind: Kind::Sidecar, exts: &["xml"] },
-    FormatRow { format: Format::Xmp, kind: Kind::Xmp, exts: &["xmp"] },
-    FormatRow { format: Format::Rendered, kind: Kind::Rendered, exts: &["tif", "tiff", "png", "psd", "psb"] },
+    FormatRow { format: Format::Jpeg, kind: Kind::Jpeg, exts: &["jpg", "jpeg"], magic: |b| b.starts_with(&[0xFF, 0xD8, 0xFF]) },
+    FormatRow {
+        format: Format::Heif,
+        kind: Kind::Jpeg,
+        exts: &["heic", "heif", "hif"],
+        magic: |b| ftyp_brand(b).is_some_and(|br| HEIF_BRANDS.iter().any(|h| &h[..] == br)),
+    },
+    FormatRow {
+        format: Format::Video,
+        kind: Kind::Video,
+        exts: &["mp4", "mov", "m4v", "mts", "m2ts", "avi"],
+        // An ISO media file of any other brand, AVI, or an MPEG transport stream (M2TS: 4 bytes before each packet).
+        magic: |b| {
+            ftyp_brand(b).is_some()
+                || (b.starts_with(b"RIFF") && b.get(8..12) == Some(b"AVI "))
+                || (b.first() == Some(&0x47) && b.get(188) == Some(&0x47))
+                || (b.get(4) == Some(&0x47) && b.get(196) == Some(&0x47))
+        },
+    },
+    FormatRow { format: Format::ClipXml, kind: Kind::Sidecar, exts: &["xml"], magic: |_| false },
+    FormatRow { format: Format::Xmp, kind: Kind::Xmp, exts: &["xmp"], magic: |_| false },
+    FormatRow { format: Format::Png, kind: Kind::Rendered, exts: &["png"], magic: |b| b.starts_with(b"\x89PNG\r\n\x1a\n") },
+    FormatRow {
+        format: Format::Tiff,
+        kind: Kind::Rendered,
+        exts: &["tif", "tiff"],
+        magic: |b| b.starts_with(b"II*\0") || b.starts_with(b"MM\0*"),
+    },
+    FormatRow { format: Format::Psd, kind: Kind::Rendered, exts: &["psd", "psb"], magic: |b| b.starts_with(b"8BPS") },
 ];
 
 fn row(path: &Path) -> Option<&'static FormatRow> {
@@ -89,6 +127,48 @@ pub fn format(path: &Path) -> Option<Format> {
 
 pub fn classify(path: &Path) -> Option<Kind> {
     row(path).map(|r| r.kind)
+}
+
+impl Format {
+    /// The [`Kind`] this format files under.
+    pub fn kind(self) -> Kind {
+        FORMATS.iter().find(|r| r.format == self).map_or(Kind::Rendered, |r| r.kind)
+    }
+
+    /// The usual extension for this format.
+    pub fn ext(self) -> &'static str {
+        FORMATS.iter().find(|r| r.format == self).and_then(|r| r.exts.first()).copied().unwrap_or("bin")
+    }
+}
+
+/// What these first bytes are, by the first row whose test they pass; None: not a format siftshot
+/// knows by content.
+pub fn sniff(head: &[u8]) -> Option<Format> {
+    FORMATS.iter().find(|r| (r.magic)(head)).map(|r| r.format)
+}
+
+/// A file's first bytes, enough for [`sniff`]: 4 KB, or 1 MB for the containers whose raw makers
+/// craft-raw tells apart from their headers (TIFF-shaped, and Canon's CR3).
+pub fn head(path: &Path) -> Option<Vec<u8>> {
+    let mut f = File::open(path).ok()?;
+    let mut b = vec![];
+    (&mut f).take(4096).read_to_end(&mut b).ok()?;
+    if (b.starts_with(b"II") || b.starts_with(b"MM") || ftyp_brand(&b) == Some(b"crx ")) && b.len() == 4096 {
+        f.take((1 << 20) - 4096).read_to_end(&mut b).ok()?;
+    }
+    Some(b)
+}
+
+/// What the file really is, for the decoders (a scan of a card goes by names alone): its content
+/// ([`sniff`]), except between raws: craft-raw's probe says "a raw" for TIFF-shaped files without a
+/// DNGVersion, so a raw's name says which raw (a JPEG named .ARW is still the JPEG it is).
+pub fn confirmed(path: &Path) -> Option<Format> {
+    let named = format(path);
+    match (head(path).as_deref().and_then(sniff), named) {
+        (Some(c), Some(n)) if c.kind() == Kind::Raw && n.kind() == Kind::Raw => Some(n),
+        (Some(c), _) => Some(c),
+        (None, n) => n,
+    }
 }
 
 /// One media file found on a source.

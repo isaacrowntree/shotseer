@@ -4,6 +4,7 @@
   // forgetting acts at once.
   import { app } from "../lib/state.svelte";
   import { people } from "../lib/people.svelte";
+  import { say } from "../lib/messages.svelte";
   import type { PeopleSettings_Serialize as PeopleSettings } from "../lib/bindings";
   let { value }: { value: PeopleSettings } = $props();
   people.init();
@@ -29,8 +30,8 @@
         try {
           await people.forgetAll();
           value.enabled = false;
-          app.showToast("Every face and name is forgotten.");
-        } catch (e) { app.showToast(String(e), true); }
+          say.note("Every face and name is forgotten.");
+        } catch (e) { say.fail("forget the faces", e); }
       },
     };
   }

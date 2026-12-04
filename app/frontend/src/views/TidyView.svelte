@@ -1,6 +1,7 @@
 <script lang="ts">
   import { mark as perfMark } from "../lib/perf";
   import { app } from "../lib/state.svelte";
+  import { say } from "../lib/messages.svelte";
   import { commands } from "../lib/bindings";
   import { fmtBytes, fmtN, plural } from "../lib/format";
   const o = $derived(app.tidy.old!);
@@ -26,7 +27,7 @@
     app.confirm = {
       title: `Move ${fmtN(s.originals + s.exports)} photos into your library?`,
       body: [
-        s.moved_in_place ? `${fmtN(s.moved_in_place)} photos move within the same drive (renamed into day folders: nothing is copied or deleted).` : "",
+        s.moved_in_place ? `${fmtN(s.moved_in_place)} photos move within the same drive: renamed into their day folders, not copied or deleted.` : "",
         crossLine(s),
         s.exports ? `${fmtN(s.exports)} exports move beside the library.` : "",
         s.duplicates ? `${fmtN(s.duplicates)} exact duplicates stay where they are.` : "",
@@ -127,7 +128,7 @@
           {#if d.errors.length}
             <details class="why"><summary>{fmtN(d.errors.length)} left where they were{d.errors[0] ? ` (${d.errors[0][1]}${d.errors.length > 1 ? ", …" : ""})` : ""}</summary>
               <ul class="mono">{#each d.errors.slice(0, 200) as [f, why] (f)}<li>{f}: {why}</li>{/each}</ul>
-              <button class="btn ghost small" type="button" onclick={() => navigator.clipboard.writeText(d.errors.map(([f, why]) => `${f}\t${why}`).join("\n")).then(() => app.showToast(`Copied the list of ${d.errors.length}`)).catch((e) => app.showToast(String(e), true))}>Copy list</button></details>
+              <button class="btn ghost small" type="button" onclick={() => navigator.clipboard.writeText(d.errors.map(([f, why]) => `${f}\t${why}`).join("\n")).then(() => say.note(`Copied the list of ${d.errors.length}`)).catch((e) => say.fail("copy the list", e))}>Copy list</button></details>
           {/if}</div>
       {/if}
       {#if d.log}<div class="btns">

@@ -32,7 +32,8 @@ async fn publish_sign_in(c: &mut Ctx) {
     s.wait_js("document.querySelectorAll('#main .tile').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
     s.press_on("#main .tile", "Mod+a").await;
     s.wait_js("document.querySelectorAll('#main .tile.selected').length", 5, |v| v.as_u64().unwrap_or(0) > 2).await;
-    s.click("#publish-btn").await;
+    s.click("#deliver-btn").await; // Safelight: Publish… is in the day's Deliver menu
+    s.click("#context-menu [data-menu=publish]").await;
     s.wait_js("!!document.querySelector('#publish #publish-signin')", 20, TRUE).await;
     s.click("#publish-signin").await;
     let code = s.wait_js("document.querySelector('#publish-code')?.textContent", 20, Value::is_string).await;
@@ -87,8 +88,9 @@ async fn publish_cancel_then_resume(c: &mut Ctx) {
     assert!(before < total, "cancelled before the end ({before} of {total})");
     c.nexxara.slow_uploads(None);
     s.click("#publish-resume-now").await;
+    // Safelight: a live gallery's Moment says the numbers once, as stats ("17 sent", "2 already there").
     let said = s
-        .wait_js("document.querySelector('#publish-result')?.textContent", 120, |v| {
+        .wait_js("(() => { const r = document.querySelector('#publish-result'); if (!r) return null; const st = [...r.querySelectorAll('.stat')]; return st.length ? st.map(d => d.querySelector('dd').textContent.trim() + ' ' + d.querySelector('dt').textContent.trim()).join(', ') + '.' : r.textContent; })()", 120, |v| {
             v.as_str().is_some_and(|t| !t.starts_with("Cancelled") && t.contains(" sent") && !t.contains("not sent yet"))
         })
         .await;
@@ -126,6 +128,8 @@ async fn publish_again_adds_nothing(c: &mut Ctx) {
     let s = &c.s;
     let n = c.nexxara.photos().len();
     let puts = c.nexxara.puts();
+    // The live gallery's Moment replaced the form: Send more… brings it back.
+    s.click("#publish-send-more").await;
     // The summary before sending: nothing new.
     s.wait_js("document.querySelector('#publish-plan')?.textContent", 30, |v| v.as_str().is_some_and(|t| t.contains("0 new"))).await;
     s.click("#publish-go").await;

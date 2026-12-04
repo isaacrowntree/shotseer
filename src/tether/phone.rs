@@ -902,19 +902,8 @@ fn boundary_of(content_type: &str) -> Option<String> {
 
 /// What a shot is, from its first bytes: `jpg`, `heic` or `png`; `None` for anything else.
 fn sniff(b: &[u8]) -> Option<&'static str> {
-    if b.starts_with(&[0xFF, 0xD8]) {
-        return Some("jpg");
-    }
-    if b.starts_with(b"\x89PNG") {
-        return Some("png");
-    }
-    if b.len() >= 12 && &b[4..8] == b"ftyp" {
-        let brand = &b[8..12];
-        if [&b"heic"[..], b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1"].contains(&brand) {
-            return Some("heic");
-        }
-    }
-    None
+    use crate::media::Format;
+    crate::media::sniff(b).filter(|f| matches!(f, Format::Jpeg | Format::Heif | Format::Png)).map(Format::ext)
 }
 
 /// The name a shot gets in staging: its arrival time, as phone cameras name theirs

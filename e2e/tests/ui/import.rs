@@ -75,16 +75,23 @@ async fn import_run(c: &mut Ctx) {
     if s.js("return !!document.querySelector('#ins-foot .progress')").await == json!(true) {
         s.shot("03b-importing").await;
     }
-    let done = s.wait_js("document.querySelector('#ins-foot .summary .big')?.textContent", 120, Value::is_string).await;
+    // Safelight: the import ends on a Moment card (headline, numbers, next steps) in the import view.
+    s.wait_js("!!document.querySelector('#import-moment')", 120, TRUE).await;
     s.shot("04-done").await;
-    assert_eq!(done, json!("15 photos and 3 clips imported"), "in photos and clips (D10)");
-    let hint = s.js("return document.querySelector('#ins-foot .summary .hint').textContent").await;
-    let hint = hint.as_str().unwrap();
-    assert!(hint.starts_with("36 files, ") && hint.contains("checksums verified") && hint.contains("30 backed up"), "{hint}");
+    let stats = s
+        .js("return [...document.querySelectorAll('#import-moment .stat')].map(d => d.querySelector('dd').textContent.trim() + ' ' + d.querySelector('dt').textContent.trim())")
+        .await;
+    let stats: Vec<String> = serde_json::from_value(stats).unwrap();
+    for want in ["15 photos", "3 clips", "30 backed up"] {
+        assert!(stats.iter().any(|s| s == want), "{want} in {stats:?} (D10)");
+    }
+    assert!(stats.iter().any(|s| s.ends_with("verified")), "checksums verified: {stats:?}");
     // Every day the import filled is listed, each opening in the library (J2-11): one photo day, one clip day.
     let days = s.js("return [...document.querySelectorAll('#imported-days li button')].map(b => b.textContent)").await;
     assert_eq!(days.as_array().map(Vec::len), Some(2), "{days}");
-    // The Import button is back for what's left (J2-02): the unticked photo.
+    // The Moment closes (Esc); then the Import button is back for what's left (J2-02): the unticked photo.
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#import-moment')", 5, TRUE).await;
     let again = s.wait_js("document.querySelector('#import-btn')?.textContent", 30, Value::is_string).await;
     assert_eq!(again, json!("No shots ticked"), "the button stays, for the photo you left unticked");
     // R1/R4: the done state says whether the card can be formatted, and what's only on it: the

@@ -67,7 +67,7 @@ pub fn develops(path: &Path) -> bool {
 
 /// Can this file be developed from raw here, whatever the setting? (Reads the header only.)
 pub fn can_develop(path: &Path) -> bool {
-    if crate::media::format(path) != Some(crate::media::Format::CameraRaw) {
+    if crate::media::confirmed(path) != Some(crate::media::Format::CameraRaw) {
         return false;
     }
     if sensor::readable(path) {

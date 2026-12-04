@@ -77,8 +77,13 @@ async fn loupe(c: &mut Ctx) {
     let films = s.js("return [document.querySelectorAll('#filmstrip .film').length, document.querySelectorAll('#main .tile').length, [...document.querySelectorAll('#filmstrip .film')].findIndex(f => f.getAttribute('aria-current') === 'true')]").await;
     assert_eq!(films[0], films[1], "filmstrip holds every shot in the day");
     assert_eq!(films[2], json!(2), "filmstrip highlights the open shot");
-    let sidebar = s.js("const r = document.querySelector('.sidebar').getBoundingClientRect(), v = document.querySelector('#viewer').getBoundingClientRect(); return r.width > 100 && v.left >= r.right - 1").await;
-    assert_eq!(sidebar, json!(true), "sidebar stays visible beside the loupe");
+    // Stage mode (Safelight): the sidebar glides shut around the loupe; F7 brings it back beside it.
+    s.wait_js("getComputedStyle(document.querySelector('.sidebar')).display", 5, |v| v == &json!("none")).await;
+    s.press("F7").await;
+    let beside = "(() => { const r = document.querySelector('.sidebar').getBoundingClientRect(), v = document.querySelector('#viewer').getBoundingClientRect(); return r.width > 100 && Math.abs(v.left - r.right) < 2; })()";
+    s.wait_js(beside, 5, TRUE).await;
+    s.press("F7").await;
+    s.wait_js("getComputedStyle(document.querySelector('.sidebar')).display", 5, |v| v == &json!("none")).await;
     s.click("#filmstrip .film:first-child").await;
     s.wait_js("document.querySelector('#viewer-title').textContent", 5, |v| v.as_str().is_some_and(|s| s.contains("1 of"))).await;
     s.press("ArrowRight").await;

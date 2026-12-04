@@ -6,7 +6,8 @@ import { grid } from "./selection.svelte";
 import { marks } from "./marks.svelte";
 import { looks } from "./looks.svelte"; // stream UICLUB
 import { commands } from "./bindings";
-import { kbd, platform } from "./format";
+import { say } from "./messages.svelte"; // ADR 0030
+import { kbd, os } from "./format";
 import type { Installed, Shot } from "./types";
 
 export type MenuItem = { label: string; keys?: string; run: () => void; disabled?: boolean; id?: string } | "sep";
@@ -23,12 +24,12 @@ export function openMenu(e: MouseEvent, items: MenuItem[]) {
 export function closeMenu() { menu.items = []; }
 
 /** "Show in Finder" on the Mac, "Show in File Explorer" on Windows, "Show in folder" on Linux (M11). */
-export const revealLabel = platform === "mac" ? "Show in Finder" : platform === "windows" ? "Show in File Explorer" : "Show in folder";
+export const revealLabel = os.reveal;
 
 /** Copy the photo as it looks with its edit (Ctrl/⌘+C): a picture other apps paste. The PNG is
  *  promised to the clipboard at once, so the key press still counts as the user's gesture. */
 export async function copyImage(s: Shot) {
-  if (s.kind === "video") { app.showToast("Clips can't be copied as a picture: Copy path instead."); return; }
+  if (s.kind === "video") { say.note("Clips can't be copied as a picture: Copy path instead."); return; }
   let size = "";
   const png = (async () => {
     const r = await commands.copyImage(s.view);
@@ -41,9 +42,9 @@ export async function copyImage(s: Shot) {
   })();
   try {
     await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
-    app.showToast(`Copied ${s.name} (${size}) as a picture`);
+    say.note(`Copied ${s.name} (${size}) as a picture`);
   } catch (e) {
-    app.showToast(`Couldn't copy the picture: ${String(e).replace(/^Error: /, "")}`, true);
+    say.fail("copy the picture", e);
   }
 }
 
@@ -51,14 +52,14 @@ export async function copyPaths(list: Shot[]) {
   const text = list.map((s) => s.thumb).join("\n");
   try {
     await navigator.clipboard.writeText(text);
-    app.showToast(list.length === 1 ? `Copied the path of ${list[0].name}` : `Copied ${list.length} paths`);
-  } catch (e) { app.showToast(String(e), true); }
+    say.note(list.length === 1 ? `Copied the path of ${list[0].name}` : `Copied ${list.length} paths`);
+  } catch (e) { say.fail("copy the paths", e); }
 }
 
 export async function share(list: Shot[]) {
   const files = list.filter((s) => s.kind !== "video").map((s) => s.view);
   if (!files.length) return;
-  try { await commands.shareFiles(files); } catch (e) { app.showToast(String(e), true); }
+  try { await commands.shareFiles(files); } catch (e) { say.fail("share the photos", e); }
 }
 
 /** Lightroom Classic and LightCraft, when installed (ADR 0019): asked once, for "Open in …". */
@@ -69,29 +70,33 @@ commands.installedEditors().then((e) => { editors = e; }).catch(() => {});
 function openIn(photos: Shot[], n: string): MenuItem[] {
   return editors.map((e) => ({
     id: `open-in-${e.editor}`, label: `Open in ${e.name}${n}`, disabled: !photos.length,
-    run: () => commands.openInEditor(e.editor, photos.map((x) => x.thumb)).catch((err) => app.showToast(`Couldn't open in ${e.name}: ${err}`, true)),
+    run: () => commands.openInEditor(e.editor, photos.map((x) => x.thumb)).catch((err) => say.fail(`open the photos in ${e.name}`, err)),
   }));
 }
 
-/** The menu of a photo tile, on `list` (the grid's shots, for the loupe). */
-export function shotMenu(e: MouseEvent, s: Shot, list: Shot[], opts: { inDay?: boolean } = {}) {
+/** What the photo menus offer. `leave` runs first for the items that go somewhere else (the loupe
+ *  closes itself), `exportThis` replaces the plain Export (the loupe saves its edit first). */
+type MenuOpts = { inDay?: boolean; leave?: () => void; exportThis?: () => void };
+
+function photoItems(s: Shot, list: Shot[], opts: MenuOpts): MenuItem[] {
   const sel = grid.sel?.targets() ?? [];
   const many = sel.length > 1 && sel.some((x) => x.thumb === s.thumb) ? sel : [s];
   const photos = many.filter((x) => x.kind !== "video");
   const n = many.length > 1 ? ` (${many.length})` : "";
-  const items: MenuItem[] = [
-    { id: "open", label: "Open", run: () => { const i = list.findIndex((x) => x.thumb === s.thumb); if (i >= 0) app.viewer = { list, index: i }; } },
-    ...(opts.inDay ? [] : [{ id: "show-day", label: "Show in its day", run: () => app.showDayOf(s) }]),
-    { id: "similar", label: "Find similar photos", run: () => app.findSimilar(s), disabled: s.kind === "video" },
+  const leave = opts.leave ?? (() => {});
+  return [
+    ...(opts.inDay ? [] : [{ id: "show-day", label: "Show in its day", run: () => { leave(); app.showDayOf(s); } }]),
+    { id: "similar", label: "Find similar photos", run: () => { leave(); app.findSimilar(s); }, disabled: s.kind === "video" },
     { id: "keywords", label: `Keywords${n}…`, keys: kbd("keywords"), disabled: !photos.length, run: () => { app.keywordsFor = photos; } },
     { id: "apply-look", label: `Apply a look${n}…`, keys: kbd("apply-look"), disabled: !photos.length, run: () => { looks.show(photos); } },
     "sep",
     { id: "copy-image", label: "Copy picture", keys: kbd("copy-image"), run: () => copyImage(s), disabled: s.kind === "video" },
     { id: "copy-path", label: many.length > 1 ? `Copy paths${n}` : "Copy path", run: () => copyPaths(many) },
-    ...(platform === "mac" || platform === "windows" ? [{ id: "share", label: `Share${n}…`, run: () => share(many), disabled: !photos.length }] : []),
+    ...(os.share ? [{ id: "share", label: `Share${n}…`, run: () => share(many), disabled: !photos.length }] : []),
     {
       id: "export", label: `Export${n}…`, keys: kbd("export"), disabled: !photos.length,
       run: () => {
+        if (opts.exportThis) { opts.exportThis(); return; }
         app.exportOpen = {
           title: many.length > 1 ? `${many.length} photos` : s.name, current: many.length > 1 ? [] : [s.view],
           picks: list.filter((x) => x.kind !== "video" && marks.of(x).flag === "pick").map((x) => x.view),
@@ -101,7 +106,21 @@ export function shotMenu(e: MouseEvent, s: Shot, list: Shot[], opts: { inDay?: b
     },
     "sep",
     ...openIn(photos, n),
-    { id: "reveal", label: revealLabel, keys: kbd("reveal"), run: () => commands.reveal(s.thumb).catch((err) => app.showToast(String(err), true)) },
+    { id: "reveal", label: revealLabel, keys: kbd("reveal"), run: () => commands.reveal(s.thumb).catch((err) => say.fail("show the file", err)) },
+  ];
+}
+
+/** The menu of a photo tile, on `list` (the grid's shots, for the loupe). */
+export function shotMenu(e: MouseEvent, s: Shot, list: Shot[], opts: { inDay?: boolean } = {}) {
+  const items: MenuItem[] = [
+    { id: "open", label: "Open", run: () => { const i = list.findIndex((x) => x.thumb === s.thumb); if (i >= 0) app.viewer = { list, index: i }; } },
+    ...photoItems(s, list, opts),
   ];
   openMenu(e, items);
+}
+
+/** Safelight: the loupe's photo menu (right-click on the picture): Find similar, its day and the
+ *  file's folder live here and in the loupe's More menu, not in its footer. */
+export function loupeMenu(e: MouseEvent, s: Shot, list: Shot[], opts: MenuOpts) {
+  openMenu(e, photoItems(s, list, opts));
 }

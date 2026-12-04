@@ -283,10 +283,9 @@ pub(crate) async fn sync_free(keep: siftshot::config::Keep) -> Res<siftshot::syn
         let rep = siftshot::sync::load_last().ok_or("Send to the main library first: there's nothing it has confirmed yet.")?;
         let peer = s.sync.peers.first().cloned().ok_or("Not paired with a main library.")?;
         // The main library must be here to confirm, file by file, that it has each one right now.
-        let addr = local_network("find the main library")
-            .then(|| siftshot::sync::locate(&peer))
-            .flatten()
-            .ok_or_else(|| format!("Can't reach {} right now, so nothing was deleted. Free space when it's on this network.", peer.name))?;
+        let addr = local_network("find the main library").then(|| siftshot::sync::locate(&peer)).flatten().ok_or_else(|| {
+            Problem::said(format!("Can't reach {} right now, so nothing was deleted. Free space when it's on this network.", peer.name))
+        })?;
         let r = siftshot::sync::free(&addr, &peer, &rep, keep, s.sync.keep_days).map_err(err)?;
         let left = siftshot::sync::after_free(&rep);
         if left.sent.is_empty() {

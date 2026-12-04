@@ -63,7 +63,7 @@ pub(crate) struct FaceCard {
 }
 
 fn library() -> Res<PathBuf> {
-    photo_library().ok_or_else(|| "Set a photo library first.".to_string())
+    photo_library().ok_or_else(|| Problem::said("Set a photo library first."))
 }
 
 fn store() -> Res<Store> {

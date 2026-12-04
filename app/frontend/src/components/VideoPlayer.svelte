@@ -8,6 +8,7 @@
   import { onDestroy, onMount } from "svelte";
   import { commands } from "../lib/bindings";
   import { app } from "../lib/state.svelte"; // stream ONBOARD: the install offer
+  import { problemText } from "../lib/messages.svelte";
   import { bind } from "../lib/keys";
   import { kbd } from "../lib/format";
   import type { PlayerSource, Storyboard } from "../lib/types";
@@ -173,7 +174,7 @@
       const s = await commands.videoSource(path);
       if (destroyed) return;
       src = s;
-    } catch (e) { if (!destroyed) error = String(e); return; }
+    } catch (e) { if (!destroyed) error = problemText(e, "play this clip"); return; }
     duration = src.info.duration;
     // Unprobed (no ffprobe): the webview tries the file itself and reports the duration (J11-04).
     const native = !src.info.needs_preview && !!src.info.mime && (src.unprobed || video.canPlayType(src.info.mime) !== "");
@@ -405,21 +406,23 @@
   video { width: 100%; height: 100%; object-fit: contain; display: block; }
   .big { position: absolute; width: 72px; height: 72px; border-radius: 50%; border: 0; background: oklch(0.15 0 0 / 0.6); color: #fff; display: grid; place-items: center; cursor: default; backdrop-filter: blur(6px); }
   .big svg { width: 34px; height: 34px; fill: currentColor; margin-left: 4px; }
-  .big:hover { background: var(--accent); color: var(--accent-ink); }
-  .spin { position: absolute; width: 44px; height: 44px; border-radius: 50%; border: 3px solid oklch(1 0 0 / 0.25); border-top-color: #fff; animation: spin 0.8s linear infinite; pointer-events: none; }
+  .big { transition: background var(--t-quick) var(--ease-out), color var(--t-quick) var(--ease-out); }
+  .big:hover { background: var(--stage-fg); color: var(--stage-well); }
+  .spin { position: absolute; width: 44px; height: 44px; border-radius: 50%; border: 3px solid oklch(1 0 0 / 0.25); border-top-color: #fff; animation: spin var(--t-spin) linear infinite; /* motion: loader */ pointer-events: none; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .err { position: absolute; max-width: 60ch; padding: 12px 16px; border-radius: var(--r3); background: oklch(0.2 0 0 / 0.9); color: #fff; text-align: center; }
-  .controls { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 14px 8px; background: linear-gradient(transparent, oklch(0 0 0 / 0.7)); transition: opacity 0.25s; color: #fff; }
+  .controls { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 14px 8px; background: linear-gradient(transparent, oklch(0 0 0 / 0.7)); transition: opacity var(--t-glide) var(--ease-out); color: #fff; }
   .hide .controls { opacity: 0; pointer-events: none; }
   /* Stream F (J13-16): a control with keyboard focus never fades out. */
   .hide .controls:focus-within { opacity: 1; pointer-events: auto; }
   .bar { position: relative; height: 18px; display: flex; align-items: center; cursor: default; touch-action: none; }
-  .track { position: relative; width: 100%; height: 4px; border-radius: var(--r1); background: oklch(1 0 0 / 0.25); transition: height 0.1s; }
+  .track { position: relative; width: 100%; height: 4px; border-radius: var(--r1); background: oklch(1 0 0 / 0.25); transition: height var(--t-quick) var(--ease-out); }
   .bar:hover .track { height: 6px; }
   .buf { position: absolute; top: 0; bottom: 0; background: oklch(1 0 0 / 0.4); border-radius: var(--r1); }
-  .played { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); border-radius: var(--r1); }
+  /* Neutral: on a clip, amber would read as a pick. */
+  .played { position: absolute; left: 0; top: 0; bottom: 0; background: var(--stage-fg); border-radius: var(--r1); }
   .hoverline { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: oklch(1 0 0 / 0.7); }
-  .knob { position: absolute; top: 50%; width: 13px; height: 13px; margin: -6.5px 0 0 -6.5px; border-radius: 50%; background: var(--accent); transform: scale(0); transition: transform 0.1s; pointer-events: none; }
+  .knob { position: absolute; top: 50%; width: 13px; height: 13px; margin: -6.5px 0 0 -6.5px; border-radius: 50%; background: var(--stage-fg); box-shadow: 0 1px 3px oklch(0 0 0 / 0.5); transform: scale(0); transition: transform var(--t-quick) var(--ease-out); pointer-events: none; }
   .bar:hover .knob, .player:focus-visible .knob { transform: scale(1); }
   .peek { position: absolute; bottom: 22px; transform: translateX(-50%); display: grid; justify-items: center; gap: 4px; pointer-events: none; }
   .thumb { border-radius: var(--r2); border: 2px solid #fff; background-color: #000; box-shadow: 0 6px 20px oklch(0 0 0 / 0.5); }
@@ -430,7 +433,7 @@
   .ctl:hover { background: oklch(1 0 0 / 0.12); }
   .ctl.text { width: auto; padding: 0 10px; font: 600 var(--step-0) var(--font-ui); }
   .vol { display: flex; align-items: center; }
-  .vol input { width: 0; opacity: 0; transition: width 0.2s, opacity 0.2s; accent-color: #fff; }
+  .vol input { width: 0; opacity: 0; transition: width var(--t-glide) var(--ease-out), opacity var(--t-glide) var(--ease-out); accent-color: var(--stage-fg); }
   .vol:hover input, .vol input:focus-visible { width: 80px; opacity: 1; margin-right: 6px; }
   .time { font: var(--step-0) var(--font-ui); margin-left: 6px; font-variant-numeric: tabular-nums; }
   .spacer { flex: 1; }
@@ -439,5 +442,5 @@
   .menu { position: absolute; bottom: 42px; right: 0; display: grid; min-width: 110px; padding: 6px; border-radius: var(--r3); background: oklch(0.18 0 0 / 0.95); box-shadow: 0 10px 30px oklch(0 0 0 / 0.5); }
   .menu button { text-align: left; padding: 6px 10px; border: 0; border-radius: var(--r2); background: none; color: #fff; font: var(--step-0) var(--font-ui); cursor: default; }
   .menu button:hover { background: oklch(1 0 0 / 0.1); }
-  .menu button[aria-checked="true"] { color: var(--accent); font-weight: 600; }
+  .menu button[aria-checked="true"] { color: var(--stage-fg); font-weight: 600; background: oklch(1 0 0 / 0.08); }
 </style>

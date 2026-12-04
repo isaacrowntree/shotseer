@@ -1,6 +1,6 @@
 <script lang="ts">
   // A hint bar ("P pick · X reject …") from the shortcut table. An item is an id, or [id, n] to
-  // show only the shortcut's n-th key.
+  // show only the shortcut's n-th key (negative: from the end, so ["help", -1] is just "?").
   import { keysOf, shortcut } from "../lib/keys";
   import { platform } from "../lib/format";
   let { items, class: cls = "" }: { items: (string | [string, number])[]; class?: string } = $props();
@@ -9,7 +9,7 @@
     const s = shortcut(id);
     if (!s) return [];
     const keys = keysOf(s, platform === "mac");
-    return [{ id, keys: n == null ? keys.join(" ") : keys[n], hint: s.hint ?? s.label }];
+    return [{ id, keys: n == null ? keys.join(" ") : keys.at(n) ?? keys[0], hint: s.hint ?? s.label }];
   }));
 </script>
 

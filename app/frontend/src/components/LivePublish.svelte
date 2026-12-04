@@ -5,10 +5,10 @@
   // state: waiting for a pick, held (rejected), queued, sending, sent, failed with the reason. Pause
   // on the bar pauses it; switching tethering off finishes the queue.
   import { onMount } from "svelte";
-  import { app } from "../lib/state.svelte";
   import { commands, events } from "../lib/bindings";
   import type { Destination, LiveInfo_Serialize as LiveInfo, LivePublishStatus_Serialize as LiveStatus, LiveFrame_Serialize as Frame } from "../lib/bindings";
   import { announce } from "../lib/announce";
+  import { say, problemText } from "../lib/messages.svelte";
 
   let info = $state<LiveInfo | null>(null);
   let live = $state<LiveStatus | null>(null);
@@ -22,7 +22,7 @@
 
   const on = $derived(!!info?.settings.on);
   async function load() {
-    try { info = await commands.publishLiveStatus(); live = null; } catch (e) { problem = String(e); }
+    try { info = await commands.publishLiveStatus(); live = null; } catch (e) { problem = problemText(e, "check live publishing"); }
   }
   onMount(() => {
     load();
@@ -46,7 +46,7 @@
         dests = await commands.publishDestinations();
         dest = dests.find((d) => d.id === info?.settings.destination?.id)?.id ?? dests.find((d) => d.id === s.last_destination)?.id ?? dests[0]?.id ?? "";
       }
-    } catch (e) { problem = String(e); }
+    } catch (e) { problem = problemText(e, "connect to Nexxara"); }
   }
   async function set(turnOn: boolean) {
     busy = true; problem = null;
@@ -56,9 +56,9 @@
       // last one can arrive before this answer does).
       const next = await commands.publishLiveSet({ on: turnOn, destination: d });
       info = { ...next, status: live ?? next.status };
-      app.showToast(turnOn ? `Publishing live to ${d?.name ?? "the gallery"}: each frame you pick` : "Live publishing off: what's queued still goes");
+      say.note(turnOn ? `Publishing live to ${d?.name ?? "the gallery"}: each frame you pick` : "Live publishing off: what's queued still goes");
       if (turnOn) open = false;
-    } catch (e) { problem = String(e); } finally { busy = false; }
+    } catch (e) { problem = problemText(e, turnOn ? "start live publishing" : "stop live publishing"); } finally { busy = false; }
   }
 
   const shares = $derived.by(() => {
@@ -89,7 +89,7 @@
 
 <span class="live-pub">
   <button class="btn ghost" class:warn class:on type="button" id="live-publish" aria-expanded={open} data-session={st?.running ? "running" : st?.finishing ? "finishing" : "ended"} onclick={toggle}
-    title={st?.problem ?? "Send new frames to a Nexxara gallery as you shoot"}>{label}</button>
+    title={st?.problem ?? "Send new frames to a Nexxara gallery as you shoot"}>{#if on && st && !st.problem && !st.paused}<i class="dot" aria-hidden="true"></i>{/if}<span class="num">{label}</span></button>
   {#if open}
     <div class="pop" id="live-panel" role="group" aria-label="Publish live to Nexxara">
       {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
@@ -121,10 +121,16 @@
 </span>
 
 <style>
-  .live-pub { position: relative; flex: none; }
-  .btn.on { color: var(--accent-text); }
+  .live-pub { position: relative; flex: none; justify-self: end; max-width: 100%; }
+  .live-pub > .btn { max-width: 100%; }
+  .live-pub > .btn .num { overflow: hidden; text-overflow: ellipsis; }
+  /* Safelight: live and sent are good news, in --ok (amber is only for the primary action and picks, D7). */
+  .btn.on { color: var(--ok); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; animation: live-pulse var(--t-pulse) var(--ease-out) 3; }
+  @keyframes live-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in oklch, var(--ok) 55%, transparent); } 70%, 100% { box-shadow: 0 0 0 6px transparent; } }
   .btn.warn { color: var(--danger); }
-  .pop { position: absolute; bottom: calc(100% + 12px); right: 0; width: min(420px, calc(100vw - 48px)); display: grid; gap: 8px; padding: 12px 14px; border-radius: var(--r3); background: var(--panel); border: 1px solid var(--line); box-shadow: 0 16px 40px oklch(0 0 0 / 0.35); }
+  .pop { position: absolute; animation: pop-in var(--t-glide) var(--ease-out); bottom: calc(100% + 12px); right: 0; width: min(420px, calc(100vw - 48px)); display: grid; gap: 8px; padding: 12px 14px; border-radius: var(--r3); background: var(--panel); border: 1px solid var(--line); box-shadow: var(--e-float); }
+  @keyframes pop-in { from { opacity: 0; transform: translateY(4px); } }
   label { display: block; }
   select { padding: 4px 8px; border-radius: var(--r2); border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; }
   .row { display: flex; gap: 8px; align-items: center; }
@@ -134,5 +140,5 @@
   li { display: flex; gap: 8px; color: var(--muted); }
   li b { color: var(--fg); font-weight: 600; }
   li[data-state="failed"] span { color: var(--danger); }
-  li[data-state="sent"] span { color: var(--accent-text); }
+  li[data-state="sent"] span { color: var(--ok); }
 </style>

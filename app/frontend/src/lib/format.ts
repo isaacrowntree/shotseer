@@ -49,7 +49,37 @@ export const store = {
   set(k: string, v: unknown) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 
-export const platform = navigator.userAgent.includes("Windows") ? "windows" : navigator.userAgent.includes("Mac") ? "mac" : "linux";
+const PLATFORMS = [["Windows", "windows"], ["Mac", "mac"]] as const;
+export const platform: "windows" | "mac" | "linux" = PLATFORMS.find(([ua]) => navigator.userAgent.includes(ua))?.[1] ?? "linux";
+
+/** Every word that differs by OS, in one table (M11): add a word here, never a `platform ===` in a view. */
+const OS_WORDS = {
+  mac: {
+    reveal: "Show in Finder", fileManager: "Finder", share: true, alt: "⌥", trash: "Trash", tray: "menu bar", thisComputer: "this Mac", mod: "⌘",
+    openAtLogin: "Open at login", openAtLoginLong: "Open at login",
+    loginNeedsInstall: "Move Siftshot to Applications first: only an installed copy can open at login.",
+    quitHint: "Quit any time with ⌘Q or from the menu bar icon.",
+  },
+  windows: {
+    reveal: "Show in File Explorer", fileManager: "File Explorer", share: true, alt: "Alt", trash: "Recycle Bin", tray: "tray", thisComputer: "this PC", mod: "Ctrl",
+    openAtLogin: "Start with Windows", openAtLoginLong: "Start with Windows (in the tray)",
+    loginNeedsInstall: "Only the installed Siftshot can start with your computer.",
+    quitHint: "Quit any time from the icon's menu or File › Quit Siftshot.",
+  },
+  linux: {
+    reveal: "Show in folder", fileManager: "the file manager", share: false, alt: "Alt", trash: "Trash", tray: "tray", thisComputer: "this computer", mod: "Ctrl",
+    openAtLogin: "Start at login", openAtLoginLong: "Start at login (in the tray)",
+    loginNeedsInstall: "Only the installed Siftshot can start with your computer.",
+    quitHint: "Quit any time from the icon's menu or File › Quit Siftshot.",
+  },
+} as const;
+export const os = OS_WORDS[platform];
+
+/** What a flag is called, on screen and to a screen reader. */
+export const FLAG_WORDS: Record<"pick" | "reject" | "none", string> = { pick: "Pick", reject: "Rejected", none: "Unflagged" };
+
+/** "No spots", "1 spot", "3 spots": a count's sentence from its three forms. */
+export const countSentence = (n: number, none: string, one: string, many: (n: string) => string) => (n === 0 ? none : n === 1 ? one : many(fmtN(n)));
 
 /** Lightroom's colour labels, as shown on tiles and in the loupe. */
 export const LABEL_COLORS: Record<string, string> = {

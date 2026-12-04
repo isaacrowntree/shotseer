@@ -7,7 +7,7 @@
   import type { Edit } from "../lib/types";
   import type { EditOrigin } from "../lib/bindings";
   import { COPY_TOOLS, SLIDERS, type Step_Serialize as Step, type SuggestionView_Serialize as SuggestionView, type Tool } from "../lib/bindings";
-  import { kbd } from "../lib/format";
+  import { countSentence, kbd } from "../lib/format";
   import LooksPanel, { type LooksHooks } from "./LooksPanel.svelte"; // stream UICLUB
   type SliderDef = (typeof SLIDERS)[number];
   type Key = SliderDef["id"];
@@ -113,12 +113,12 @@
     {@const st = suggestion.status}
     <!-- Stream AIEDIT: a suggested edit waiting for the owner (ADR 0019 addendum). -->
     <section class="suggested" id="develop-suggestion" data-stale={st.stale ? "" : undefined} aria-label="Suggested edit">
-      <div class="head"><h3>Suggested edit</h3><span class="muted">{st.suggestion.by === "agent" ? "by an agent" : "automatic"}</span></div>
+      <div class="head"><h3><span class="sug-mark" aria-hidden="true">◆</span> Suggested edit</h3><span class="muted">{st.suggestion.by === "agent" ? "by an agent" : "automatic"}</span></div>
       <p class="note" id="develop-suggestion-reason">{st.suggestion.reason}</p>
       {#if st.stale}<p class="note warn" id="develop-suggestion-stale">Stale: the crop or straighten changed since it was made, so its vignette would be misplaced. Ask for a new one, or dismiss it.</p>{/if}
       <div class="croprow">
         <button class="btn small" type="button" id="develop-suggestion-show" aria-pressed={showSuggestion} onclick={onsuggestion}>{showSuggestion ? "Showing it" : "Show it"} <kbd>{kbd("suggestion-show")}</kbd></button>
-        <button class="btn small primary" type="button" id="develop-suggestion-apply" disabled={st.stale} onclick={onapplysuggestion}>Apply <kbd>{kbd("suggestion-apply")}</kbd></button>
+        <button class="btn small apply" type="button" id="develop-suggestion-apply" disabled={st.stale} onclick={onapplysuggestion}>Apply <kbd>{kbd("suggestion-apply")}</kbd></button>
         <button class="btn small" type="button" id="develop-suggestion-dismiss" onclick={ondismisssuggestion}>Dismiss</button>
       </div>
     </section>
@@ -164,7 +164,7 @@
       <button class="btn small" type="button" id="develop-spot-tool" aria-pressed={spotTool} onclick={onspottool}
         title="Click a speck on the photo to take it out; drag a spot to move it, its dashed source to heal from elsewhere">Spot tool <kbd>{kbd("spot-tool")}</kbd></button>
     </div>
-    <p class="note" id="develop-spot-count">{handCount === 0 ? "No spots placed by hand." : handCount === 1 ? "1 spot placed by hand." : `${handCount} spots placed by hand.`}
+    <p class="note" id="develop-spot-count">{countSentence(handCount, "No spots placed by hand.", "1 spot placed by hand.", (n) => `${n} spots placed by hand.`)}
       {#if spotTool}Size {(brush * 100).toFixed(1)}% <kbd>{kbd("spot-smaller")}</kbd> <kbd>{kbd("spot-bigger")}</kbd>{/if}</p>
     {#if spotTool}
       <div class="croprow">
@@ -180,7 +180,7 @@
       <button class="btn small" type="button" id="develop-subject-tool" aria-pressed={subjectTool} onclick={onsubjecttool}
         title="Mark who the photo is about: suggested edits light them and centre the vignette on them">Mark <kbd>{kbd("subject-tool")}</kbd></button>
     </div>
-    <p class="note" id="develop-subject-count">{subjectCount === 0 ? "None marked: suggestions use the faces found." : subjectCount === 1 ? "1 subject marked." : `${subjectCount} subjects marked.`}</p>
+    <p class="note" id="develop-subject-count">{countSentence(subjectCount, "None marked: suggestions use the faces found.", "1 subject marked.", (n) => `${n} subjects marked.`)}</p>
     {#if subjectTool}<p class="muted">Click a subject to mark it, or drag to size the mark; drag a mark to move it. Tab moves between marks; arrows move one, <kbd>{kbd("spot-smaller")}</kbd> <kbd>{kbd("spot-bigger")}</kbd> size it, <kbd>{kbd("spot-delete")}</kbd> removes it.</p>{/if}
   </section>
   {#each GROUPS as g (g)}
@@ -228,32 +228,36 @@
   .slider.zero label, .slider.zero .value { color: oklch(0.62 0 0); }
   .track { grid-column: 1 / -1; width: 100%; margin: 4px 0 2px; height: 18px; background: transparent; appearance: none; -webkit-appearance: none; }
   /* Centre-zero: the fill runs from 0 to the value, whichever side. */
-  .track::-webkit-slider-runnable-track { height: 4px; border-radius: var(--r1); background: linear-gradient(to right, oklch(1 0 0 / 0.14) 0 calc(min(var(--z), var(--v)) * 100%), var(--accent) calc(min(var(--z), var(--v)) * 100%) calc(max(var(--z), var(--v)) * 100%), oklch(1 0 0 / 0.14) calc(max(var(--z), var(--v)) * 100%) 100%); }
-  .track::-moz-range-track { height: 4px; border-radius: var(--r1); background: linear-gradient(to right, oklch(1 0 0 / 0.14) 0 calc(min(var(--z), var(--v)) * 100%), var(--accent) calc(min(var(--z), var(--v)) * 100%) calc(max(var(--z), var(--v)) * 100%), oklch(1 0 0 / 0.14) calc(max(var(--z), var(--v)) * 100%) 100%); }
+  .track::-webkit-slider-runnable-track { height: 4px; border-radius: var(--r1); background: linear-gradient(to right, oklch(1 0 0 / 0.14) 0 calc(min(var(--z), var(--v)) * 100%), color-mix(in oklch, var(--fg) 72%, transparent) calc(min(var(--z), var(--v)) * 100%) calc(max(var(--z), var(--v)) * 100%), oklch(1 0 0 / 0.14) calc(max(var(--z), var(--v)) * 100%) 100%); }
+  .track::-moz-range-track { height: 4px; border-radius: var(--r1); background: linear-gradient(to right, oklch(1 0 0 / 0.14) 0 calc(min(var(--z), var(--v)) * 100%), color-mix(in oklch, var(--fg) 72%, transparent) calc(min(var(--z), var(--v)) * 100%) calc(max(var(--z), var(--v)) * 100%), oklch(1 0 0 / 0.14) calc(max(var(--z), var(--v)) * 100%) 100%); }
   .track::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: oklch(0.95 0 0); border: 0; box-shadow: 0 0 0 1px oklch(0 0 0 / 0.4); }
   .track::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: oklch(0.95 0 0); border: 0; }
   .slider.zero .track::-webkit-slider-thumb { background: oklch(0.7 0 0); }
-  .track:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r1); }
+  .track:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--r1); }
   .aspects { flex-wrap: wrap; background: oklch(1 0 0 / 0.05); }
   .aspects button { color: oklch(0.82 0 0); font-size: var(--step--1); padding: 3px 7px; }
-  .aspects button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+  /* Chosen segments are neutral and raised (amber is your pick, focus and the one primary action). */
+  .aspects button[aria-pressed="true"] { background: var(--raised); color: var(--fg); border-color: var(--control-border); }
   .rotate { display: inline-flex; gap: 2px; margin-left: auto; margin-right: 6px; }
   .croprow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .custom { display: inline-flex; gap: 4px; align-items: center; }
   .custom input { width: 42px; padding: 2px 4px; border-radius: var(--r1); border: 1px solid oklch(1 0 0 / 0.2); background: oklch(0 0 0 / 0.25); color: inherit; font: inherit; text-align: center; }
   .note { margin: 0; font-size: var(--step--1); color: oklch(0.75 0 0); }
-  .note.warn { color: oklch(0.85 0.12 75); }
-  .suggested { background: oklch(0.26 0.03 250); }
+  .note.warn { color: var(--warn); }
+  /* A suggestion is the cool --suggest, never amber: tinted, with an edge, and its ◆ as on the tiles. */
+  .suggested { background: color-mix(in oklch, var(--stage-suggest) 9%, transparent); box-shadow: inset 2px 0 0 var(--stage-suggest); }
+  .sug-mark { color: var(--stage-suggest); font-size: var(--step--1); }
+  .btn.small.apply { border-color: var(--stage-suggest); color: var(--fg); }
   .muted { margin: 0; font-size: var(--step--1); color: oklch(0.65 0 0); }
   .btn.small { padding: 4px 10px; font-size: var(--step--1); background: oklch(1 0 0 / 0.06); border-color: oklch(1 0 0 / 0.1); color: oklch(0.9 0 0); }
   .btn.small.primary { background: var(--accent); color: var(--accent-ink); }
-  .btn.small[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
-  /* A key hint on the yellow takes its ink, as on a primary button (the grey hint was unreadable there). */
-  .btn.small[aria-pressed="true"] kbd { color: var(--accent-ink); border-color: color-mix(in oklch, var(--accent-ink) 45%, transparent); }
+  /* Pressed: neutral and lit, with a full-strength edge (never amber). */
+  .btn.small[aria-pressed="true"] { background: oklch(1 0 0 / 0.16); border-color: var(--fg); color: var(--fg); }
+  .btn.small.primary:disabled, .btn.small.apply:disabled { background: oklch(1 0 0 / 0.06); color: oklch(0.9 0 0); }
   .history ol { margin: 0; padding: 0 0 0 18px; display: grid; gap: 2px; max-height: 180px; overflow: auto; font-size: var(--step--1); }
   .history li::marker { color: oklch(0.55 0 0); }
   .link { border: 0; background: none; padding: 0; color: oklch(0.88 0 0); font: inherit; text-align: left; cursor: default; }
-  .link:hover { color: var(--accent); text-decoration: underline; }
+  .link:hover { color: var(--fg); text-decoration: underline; }
   .link[aria-current="step"] { font-weight: 600; color: oklch(0.97 0 0); }
   .copybox { display: grid; gap: 4px; padding: 8px 10px; border-radius: var(--r2); background: oklch(0 0 0 / 0.2); font-size: var(--step--1); }
   .copybox .btn { justify-self: end; }

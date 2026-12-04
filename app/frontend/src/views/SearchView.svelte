@@ -6,6 +6,7 @@
   import { onDestroy, onMount } from "svelte";
   import { moments, clock, clipsFound } from "../lib/moments.svelte"; // stream G2 (G-X5): clips open where they matched
   import { app } from "../lib/state.svelte";
+  import { say, problemText } from "../lib/messages.svelte";
   import { bind } from "../lib/keys";
   import { marks, markKeys, targetIn } from "../lib/marks.svelte";
   import { useSelection } from "../lib/selection.svelte"; // stream A2 (named hunk): selection, D1
@@ -34,7 +35,7 @@
       moments.clear();
       for (const f of r.results) if (f.at != null) moments.set(f.shot.view, f.at);
       res = r;
-    }).catch((e) => { if (q === query) error = String(e); }); // only this query's error
+    }).catch((e) => { if (q === query) error = problemText(e, "search"); }); // only this query's error
   });
   onDestroy(() => moments.clear());
   /** A clip found by what's in it: a chip with the moment it opens at. */
@@ -78,8 +79,8 @@
     if (!res) return;
     try {
       const c = await commands.collectionSave({ id: "", name: query, query: res.query });
-      app.showToast(`Saved “${c.name}” as a smart collection`, false, ["Show", () => app.showCollections(c.id)]);
-    } catch (e) { app.showToast(String(e), true); }
+      say.note(`Saved “${c.name}” as a smart collection`, { label: "Show", run: () => app.showCollections(c.id) });
+    } catch (e) { say.fail("save the smart collection", e); }
   }
   const partial = $derived(res && res.ai !== "off" && res.analysed < res.photos);
   const nothing = $derived(res && !matched.length && !looks.length && !maybe.length);

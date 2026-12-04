@@ -7,6 +7,7 @@
   import { commands, events } from "../lib/bindings";
   import type { MobileStatus, MobilePairingShown, MobileForgotten, Reach } from "../lib/bindings";
   import { announce } from "../lib/announce";
+  import { say } from "../lib/messages.svelte";
 
   let st = $state<MobileStatus | null>(null);
   let pairing = $state<MobilePairingShown | null>(null);
@@ -27,7 +28,7 @@
       st = await commands.mobileSetOn(on);
       announce(on ? "Phone library on" : "Phone library off");
     } catch (e) {
-      app.showToast(String(e), true);
+      say.fail(on ? "switch the phone library on" : "switch the phone library off", e);
     } finally {
       busy = false;
     }
@@ -45,7 +46,7 @@
       st = await commands.mobileSetReach(reach);
       announce(`Phone library: ${MODES.find((m) => m.value === reach)?.label ?? reach}`);
     } catch (e) {
-      app.showToast(String(e), true);
+      say.fail("change how phones connect", e);
     } finally {
       busy = false;
     }
@@ -56,7 +57,7 @@
       pairing = await commands.mobilePair();
       announce(`Pairing code ${pairing.code}`);
     } catch (e) {
-      app.showToast(String(e), true);
+      say.fail("show a pairing code", e);
     }
   }
 
@@ -70,7 +71,7 @@
       st = await commands.mobileRevoke(id);
       announce(`${name} revoked`);
     } catch (e) {
-      app.showToast(String(e), true);
+      say.fail(`revoke ${name}`, e);
     }
   }
 
@@ -102,7 +103,7 @@
       await load();
       announce(forgotten.cloudflare === "pending" ? "Computer forgotten; the Cloudflare part finishes later" : "Computer forgotten");
     } catch (e) {
-      app.showToast(String(e), true);
+      say.fail("forget this computer", e);
     } finally {
       forgetting = false;
     }

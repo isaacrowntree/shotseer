@@ -581,7 +581,7 @@ export const COPY_TOOLS = [{"label":"Profile","on":true,"tool":"profile"},{"labe
 
 export const EXPORT_PRESETS = [{"id":"sharing","label":"Sharing","location":false,"note":"Email and messages: small files, place left out","quality":80,"sharpen":true,"size":{"kind":"long_edge","px":2048}},{"id":"instagram","label":"Instagram","location":false,"note":"Fits 1080 × 1350 (4:5 portrait)","quality":85,"sharpen":true,"size":{"h":1350,"kind":"fit","w":1080}},{"id":"web","label":"Web","location":true,"note":"Websites and galleries","quality":85,"sharpen":true,"size":{"kind":"long_edge","px":2560}},{"id":"full","label":"Full size","location":true,"note":"Every pixel, for keeping","quality":92,"sharpen":false,"size":{"kind":"full"}},{"id":"print","label":"Print","location":true,"note":"Every pixel, best quality","quality":95,"sharpen":false,"size":{"kind":"full"}}] as const;
 
-export const MEDIA_FORMATS = [{"exts":["arw","srf","sr2","cr2","cr3","nef","nrw","raf","orf","rw2","pef","srw"],"format":"camera_raw","kind":"raw"},{"exts":["dng"],"format":"dng","kind":"raw"},{"exts":["jpg","jpeg"],"format":"jpeg","kind":"jpeg"},{"exts":["hif","heif","heic"],"format":"heif","kind":"jpeg"},{"exts":["mp4","mov","m4v","mts","m2ts","avi"],"format":"video","kind":"video"},{"exts":["xml"],"format":"clip_xml","kind":"sidecar"},{"exts":["xmp"],"format":"xmp","kind":"xmp"},{"exts":["tif","tiff","png","psd","psb"],"format":"rendered","kind":"rendered"}] as const;
+export const MEDIA_FORMATS = [{"exts":["dng"],"format":"dng","kind":"raw"},{"exts":["arw","srf","sr2","cr2","cr3","nef","nrw","raf","orf","rw2","pef","srw"],"format":"camera_raw","kind":"raw"},{"exts":["jpg","jpeg"],"format":"jpeg","kind":"jpeg"},{"exts":["heic","heif","hif"],"format":"heif","kind":"jpeg"},{"exts":["mp4","mov","m4v","mts","m2ts","avi"],"format":"video","kind":"video"},{"exts":["xml"],"format":"clip_xml","kind":"sidecar"},{"exts":["xmp"],"format":"xmp","kind":"xmp"},{"exts":["png"],"format":"png","kind":"rendered"},{"exts":["tif","tiff"],"format":"tiff","kind":"rendered"},{"exts":["psd","psb"],"format":"psd","kind":"rendered"}] as const;
 
 export const PROCESS = 5 as const;
 
@@ -4321,17 +4321,39 @@ export type Preset_Serialize = {
 	backup: string | null,
 };
 
-/**  A failed check or install as the user reads it. */
+/**  A failure as the person reads it. */
 export type Problem = {
-	/**  "offline" | "stalled" | "cancelled" | "space" | "denied" | "damaged" | "other" */
-	kind: string,
-	/**  What happened, in a plain sentence. */
+	kind: ProblemKind,
+	/**  What happened, in a plain sentence; empty when the UI words it from `kind`. */
 	sentence: string,
-	/**  What to do about it. */
+	/**  What to do about it; empty when the UI words it from `kind`. */
 	todo: string,
 	/**  The raw error chain (behind "Details"). */
 	detail: string,
 };
+
+/**  The class of trouble, from the error's own kind first, then its words. */
+export type ProblemKind = 
+/**  No network, or the other end can't be reached. */
+"offline" | 
+/**  A transfer stopped making progress. */
+"stalled" | 
+/**  The person (or the app on their behalf) cancelled it. */
+"cancelled" | 
+/**  A disk is full. */
+"space" | 
+/**  Not allowed: permissions, a read-only drive, security software. */
+"denied" | 
+/**  A file, folder or drive isn't there (any more). */
+"missing" | 
+/**  Something else is using it. */
+"busy" | 
+/**  The data arrived or was read damaged. */
+"damaged" | 
+/**  Rust already said it in the person's words: `sentence` is the whole message. */
+"said" | 
+/**  None of the above: the action and "Details" carry it. */
+"other";
 
 /**  What *Report a Problem…* shows the user before anything leaves their computer. */
 export type ProblemReport = ProblemReport_Serialize | ProblemReport_Deserialize;

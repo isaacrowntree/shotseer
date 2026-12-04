@@ -260,8 +260,10 @@ async fn cull_progress_and_day_done(c: &mut Ctx) {
     s.click(&t).await;
     s.press("Mod+a").await;
     s.press("x").await;
-    s.wait_js("document.querySelector('#day-done')?.textContent", 10, |v| {
-        v.as_str().is_some_and(|t| t.contains("Day done") && t.contains("Lightroom"))
+    // Safelight: the Moment waits for the bulk reject's Undo toast to go (10 s); with nothing kept it is the
+    // quiet card ("All 9 looked at."), else "<Weekday> is done." with what was kept.
+    s.wait_js("document.querySelector('#day-done')?.textContent", 25, |v| {
+        v.as_str().is_some_and(|t| (t.contains("is done") && t.contains("kept")) || t.contains("looked at"))
     })
     .await;
     s.shot("34-day-done").await;

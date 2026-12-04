@@ -980,3 +980,36 @@ fn crops_are_clamped_inside_the_frame() {
         Edit { exposure: f32::INFINITY, angle: 400.0, contrast: -1e9, crop: Some([0.0, 0.0, 9.0, 9.0]), ..Default::default() }.sanitize();
     assert_eq!((e.exposure, e.angle, e.contrast, e.crop), (0.0, 45.0, -100.0, Some([0.0, 0.0, 1.0, 1.0])));
 }
+
+#[test]
+fn files_are_what_their_bytes_say_not_their_names() {
+    use siftshot::media::{Format, confirmed, format};
+    let t = tempfile::tempdir().unwrap();
+    let put = |name: &str, b: &[u8]| {
+        let p = t.path().join(name);
+        fs::write(&p, b).unwrap();
+        p
+    };
+    let jpeg = siftshot::preview::encode_jpeg(&image::RgbImage::from_pixel(16, 12, image::Rgb([90, 120, 150])), 90).unwrap();
+    let mut png = vec![];
+    image::RgbImage::from_pixel(8, 6, image::Rgb([200, 100, 50]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    // A DNG named .JPG still develops as the DNG it is.
+    let p = put("a.JPG", &dng_bytes(64, 48, 32));
+    assert_eq!((format(&p), confirmed(&p)), (Some(Format::Jpeg), Some(Format::Dng)));
+    assert_eq!(siftshot::preview::decode(&p, 30).unwrap().dimensions(), (30, 22));
+    // A JPEG named .ARW decodes as a JPEG; a PNG named .HEIC as a PNG.
+    let p = put("b.ARW", &jpeg);
+    assert_eq!(confirmed(&p), Some(Format::Jpeg));
+    assert_eq!(siftshot::preview::decode(&p, 64).unwrap().dimensions(), (16, 12));
+    let p = put("c.HEIC", &png);
+    assert_eq!(confirmed(&p), Some(Format::Png));
+    assert_eq!(siftshot::preview::decode(&p, 64).unwrap().dimensions(), (8, 6));
+    // HEIF bytes under a JPEG's name are HEIF.
+    let p = put("d.jpg", &heif_bytes("2026:11:08 23:59:30"));
+    assert_eq!(confirmed(&p), Some(Format::Heif));
+    // What has no signature keeps its name's format.
+    let p = put("C0001M01.XML", b"<?xml version=\"1.0\"?><NonRealTimeMeta/>");
+    assert_eq!(confirmed(&p), Some(Format::ClipXml));
+}

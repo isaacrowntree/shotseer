@@ -3,6 +3,7 @@
   // alike first, from the AI's stored vectors (works without the text encoder).
   import { onMount } from "svelte";
   import { app } from "../lib/state.svelte";
+  import { problemOf, problemText } from "../lib/messages.svelte";
   import { bind } from "../lib/keys";
   import { marks, markKeys, targetIn } from "../lib/marks.svelte";
   import { useSelection } from "../lib/selection.svelte";
@@ -20,7 +21,13 @@
     const p = path;
     shots = null; error = null;
     const stamp = marks.stamp();
-    commands.findSimilar(p).then((r) => { if (p === path) { marks.settle(r, stamp); shots = r; } }).catch((e) => { if (p === path) error = String(e); });
+    commands.findSimilar(p).then((r) => { if (p === path) { marks.settle(r, stamp); shots = r; } }).catch((e) => {
+      if (p !== path) return;
+      const why = problemOf(e);
+      error = /hasn't been analysed/.test(`${why.sentence} ${why.detail}`)
+        ? "This photo hasn't been analysed yet. Siftshot analyses new photos in the background; try again in a moment."
+        : problemText(e, "find similar photos");
+    });
   });
   const list = $derived(shots ?? []);
   const sel = useSelection(() => list);
@@ -32,7 +39,7 @@
   {#if shots}<span class="meta num" id="similar-count">{plural(shots.length, "photo")}, most alike first</span>{/if}
   <span class="spacer"></span><Zoom />
 </div>
-{#if error}<div class="empty"><h2>Can't find similar photos yet</h2><p>{error.includes("hasn't been analysed") ? "This photo hasn't been analysed yet. Siftshot analyses new photos in the background; try again in a moment." : error}</p><button class="btn primary" type="button" onclick={() => app.back()}>Back</button></div>
+{#if error}<div class="empty"><h2>Can't find similar photos yet</h2><p>{error}</p><button class="btn primary" type="button" onclick={() => app.back()}>Back</button></div>
 {:else if !shots}<div class="loading"><div class="spinner"></div>Looking for photos like this one…</div>
 {:else if !shots.length}<div class="empty"><h2>Nothing much like it</h2><p>No other photo in the library looks close to this one.</p><button class="btn primary" type="button" onclick={() => app.back()}>Back</button></div>
 {:else}

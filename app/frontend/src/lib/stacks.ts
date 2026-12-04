@@ -2,6 +2,7 @@
 // grid never regroups when the analysis replies, J3-01), your own stacks and a tool's outputs with their
 // original. Every view uses these helpers: the day grid, the loupe's filmstrip and Compare/Survey.
 import { app } from "./state.svelte";
+import { say } from "./messages.svelte";
 import { marks } from "./marks.svelte";
 import { plural } from "./format";
 import type { Cull, Shot } from "./types";
@@ -70,7 +71,7 @@ export class Representatives {
 /** Open Compare (or Survey) on `list` with `around` as the Candidate and the suggested best as the Select. */
 export function openCompare(list: Shot[], around: Shot | null, survey = false): boolean {
   if (list.length < 2) {
-    app.showToast("Compare needs two photos or more: select them, or a stack.");
+    say.note("Compare needs two photos or more: select them, or a stack.");
     return false;
   }
   const best = list.findIndex((s) => app.dayCull[s.id]?.best && app.dayCull[s.id]?.suggested);

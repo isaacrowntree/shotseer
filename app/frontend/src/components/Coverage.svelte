@@ -3,7 +3,7 @@
   // People's names) and who still has no sharp, eyes-open keeper. Re-checked after every analysis,
   // so during tethering it follows each batch.
   import { commands } from "../lib/bindings";
-  import { app } from "../lib/state.svelte";
+  import { say } from "../lib/messages.svelte";
   import type { DayCoverage } from "../lib/bindings";
 
   let { day, tick = 0 }: { day: string; tick?: number } = $props();
@@ -19,7 +19,7 @@
       await commands.coverageSet(day, text);
       editing = false;
       await refresh();
-    } catch (e) { app.showToast(String(e), true); }
+    } catch (e) { say.fail("save the coverage list", e); }
   }
   function edit() { text = (cov?.names ?? []).join(", "); editing = true; }
   function add(name: string) { text = text.trim() ? `${text.replace(/[,\s]*$/, "")}, ${name}` : name; }

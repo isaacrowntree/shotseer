@@ -37,7 +37,7 @@
     border: 0; background: none; cursor: default;
     font: 600 var(--step--2) var(--font-ui); letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint);
   }
-  .head::before { content: "›"; display: inline-block; width: 10px; font-size: 0.85rem; transition: transform 0.15s; }
+  .head::before { content: "›"; display: inline-block; width: 10px; font-size: 0.85rem; transition: transform var(--t-quick) var(--ease-out); }
   .head[aria-expanded="true"]::before { transform: rotate(90deg); }
   .head:hover { color: var(--muted); }
   .body { display: grid; gap: 1px; }

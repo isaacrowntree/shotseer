@@ -31,6 +31,8 @@ export const COLOURS = {
   "accent-soft": ["oklch(0.800 0.145 75 / 0.16)", "oklch(0.720 0.150 70 / 0.18)"],
   /** "One copy only" and other not-yet-safe states: orange, apart from the amber of picks and focus. */
   warn: ["oklch(0.780 0.140 55)", "oklch(0.490 0.130 50)"],
+  /** "Suggested" (a suggested pick ◆, a suggested edit): cool and quiet, never the amber of your own pick. */
+  suggest: ["oklch(0.780 0.070 235)", "oklch(0.480 0.090 240)"],
   ok: ["oklch(0.760 0.120 155)", "oklch(0.460 0.115 155)"],
   danger: ["oklch(0.720 0.160 28)", "oklch(0.500 0.175 28)"],
   /** The focus ring: opaque, ≥ 3:1 on every surface (on the stage: --stage-focus). */
@@ -44,6 +46,11 @@ export const COLOURS = {
   "stage-muted": "oklch(0.740 0 0)",
   "stage-line": "oklch(0.560 0 0)",
   "stage-focus": "oklch(0.800 0.145 75)",
+  /** States drawn on the stage: the dark theme's, whatever the chrome's theme. */
+  "stage-ok": "oklch(0.760 0.120 155)",
+  "stage-warn": "oklch(0.780 0.140 55)",
+  "stage-danger": "oklch(0.720 0.160 28)",
+  "stage-suggest": "oklch(0.780 0.070 235)",
   /** Chips and badges over a photo: a dark scrim under light text. */
   scrim: "oklch(0.150 0 0 / 0.78)",
   "scrim-fg": "oklch(0.960 0 0)",
@@ -73,6 +80,7 @@ export const PAIRS = [
   ...SURFACES.map((s) => ["danger", s, 4.5]),
   ...SURFACES.map((s) => ["ok", s, 4.5]),
   ...SURFACES.map((s) => ["warn", s, 4.5]),
+  ...SURFACES.map((s) => ["suggest", s, 4.5]),
   ["accent-ink", "accent", 4.5],
   ...SURFACES.map((s) => ["control-border", s, 3]),
   ...[...SURFACES, "accent-soft"].map((s) => ["focus", s, 3]),
@@ -86,8 +94,14 @@ export const PAIRS = [
   ["stage-line", "stage-well", 3],
   ["stage-line", "stage-raised", 3],
   ["stage-line", "stage", 3],
+  ...["stage-ok", "stage-warn", "stage-danger", "stage-suggest"].flatMap((c) => [[c, "stage", 4.5], [c, "stage-raised", 4.5]]),
   ["scrim-fg", "scrim", 4.5],
   ["accent", "scrim", 3],
+  ["stage-suggest", "scrim", 3],
+  ["stage-danger", "scrim", 3],
+  // Checkboxes, radios and the switch's on state are neutral (amber is only for picks, focus and the primary action).
+  ...SURFACES.map((s) => ["fg", s, 3]),
+  ["bg", "fg", 3],
 ];
 
 // ---------- colour maths (OKLCH → sRGB → WCAG relative luminance) ----------

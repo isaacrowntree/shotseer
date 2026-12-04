@@ -6,6 +6,7 @@
   // phone…, Settings › Phone, and what else talks to the internet in the background right now.
   import { onMount, tick } from "svelte";
   import { app } from "../lib/state.svelte";
+  import { say } from "../lib/messages.svelte";
   import { bind } from "../lib/keys";
   import { kbd, plural } from "../lib/format";
   import { commands, events } from "../lib/bindings";
@@ -43,7 +44,7 @@
   async function flip() {
     const on = !r?.on;
     const e = await reach.set(on);
-    if (e) app.showToast(e, true);
+    if (e) say.problem(e);
     else announce(on ? "Phone library on" : "Phone library off: nothing is served; paired phones stay paired");
   }
   function settings(pair: boolean) {
@@ -133,9 +134,9 @@
     border: 1px solid var(--control-border); background: var(--well); color: var(--fg); font: 600 var(--step-1) var(--font-ui); cursor: default;
   }
   .switch .knob { position: relative; width: 34px; height: 20px; border-radius: 99px; border: 1px solid var(--control-border); background: var(--panel); flex: none; }
-  .switch .knob::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); transition: left 120ms; }
+  .switch .knob::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); transition: transform var(--t-quick) var(--ease-out), background var(--t-quick) var(--ease-out); }
   .switch[data-on="true"] .knob { background: var(--ok); border-color: var(--ok); }
-  .switch[data-on="true"] .knob::after { left: 16px; background: var(--raised); }
+  .switch[data-on="true"] .knob::after { transform: translateX(14px); background: var(--raised); }
   .switch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .hint { margin: 0; color: var(--muted); font-size: var(--step--1); }
   dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; font-size: var(--step--1); }

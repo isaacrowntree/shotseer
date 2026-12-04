@@ -6,6 +6,7 @@
   // outline, which is all there is offline or with tiles off.
   import { onMount } from "svelte";
   import { app } from "../lib/state.svelte";
+  import { say, problemText } from "../lib/messages.svelte";
   import { bind } from "../lib/keys";
   import { marks, markKeys, targetIn } from "../lib/marks.svelte";
   import { keyOf, useSelection } from "../lib/selection.svelte";
@@ -22,7 +23,7 @@
 
   let data = $state<MapPoints | null>(null);
   let error = $state<string | null>(null);
-  $effect(() => { commands.mapPoints().then((d) => { data = d; fit(d.points); }).catch((e) => (error = String(e))); });
+  $effect(() => { commands.mapPoints().then((d) => { data = d; fit(d.points); }).catch((e) => (error = problemText(e, "load the map"))); });
 
   // ---- the view: Web Mercator, `zoom` fractional, the centre in world pixels at that zoom ----
   let w = $state(800), h = $state(420);
@@ -163,7 +164,7 @@
         shots = r;
         loading = false;
         if (chosen) { sel.all(); sel.syncDom(false); }
-      }).catch((e) => { loading = false; app.showToast(String(e), true); });
+      }).catch((e) => { loading = false; say.fail("show the photos taken there", e); });
     }, chosen ? 0 : 300);
     return () => clearTimeout(t);
   });
@@ -197,7 +198,7 @@
     const target = (sel.targets().length ? sel.targets() : list);
     if (!target.length) return;
     if (!data?.names) {
-      app.showToast("Tagging places needs the Place names download.", false, ["Get it", () => app.comp.show()]);
+      say.offer("Tagging places needs the Place names download.", "Get it", () => app.comp.show());
       return;
     }
     tagging = true;
@@ -207,11 +208,11 @@
       if (r.kept) parts.push(`${r.kept} kept the place they had`);
       if (r.no_gps) parts.push(`${r.no_gps} without a location`);
       if (r.no_place_near) parts.push(`${r.no_place_near} far from any town`);
-      app.showToast(parts.join("; "));
-    } catch (e) { app.showToast(String(e), true); }
+      say.note(parts.join("; "));
+    } catch (e) { say.fail("tag places", e); }
     tagging = false;
   }
-  const credit = (which: "tiles" | "names") => commands.openMapCredit(which).catch((e) => app.showToast(String(e), true));
+  const credit = (which: "tiles" | "names") => commands.openMapCredit(which).catch((e) => say.fail("open the credit page", e));
 </script>
 
 <div class="toolbar">
@@ -277,14 +278,17 @@
   .sea { fill: var(--well); }
   .land { fill: var(--panel); stroke: var(--line); stroke-width: 1; }
   .cluster { position: absolute; width: var(--d); height: var(--d); transform: translate(-50%, -50%); border-radius: 50%; border: 2px solid var(--panel);
-    background: var(--accent); color: var(--accent-ink); font: 600 var(--step--2) var(--font-ui, inherit); padding: 0; cursor: pointer; box-shadow: 0 1px 3px rgb(0 0 0 / 0.35); }
+    background: var(--fg); color: var(--bg); font: 600 var(--step--2) var(--font-ui, inherit); padding: 0; cursor: pointer; box-shadow: 0 1px 3px oklch(0 0 0 / 0.35);
+    transition: transform var(--t-quick) var(--ease-out); }
+  /* Clusters are neutral (amber is your pick, focus and the one primary action); the chosen one inverts. */
+  .cluster:hover { transform: translate(-50%, -50%) scale(1.08); }
   .cluster.ringed { outline: 3px solid var(--focus); outline-offset: 1px; }
-  .cluster.chosen { border-color: var(--fg); }
+  .cluster.chosen { background: var(--bg); color: var(--fg); border-color: var(--fg); }
   .cluster:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
   .zoom-btns { position: absolute; top: 10px; right: 10px; display: grid; gap: 4px; }
   .zoom-btns .btn { min-width: 2.25rem; }
   .credits { position: absolute; right: 0; bottom: 0; display: flex; gap: 8px; padding: 2px 8px; background: var(--panel); color: var(--muted); font-size: var(--step--2); border-top-left-radius: var(--r1); }
-  .link { background: none; border: 0; padding: 0; color: var(--accent-text); text-decoration: underline; cursor: pointer; font: inherit; }
+  .link { background: none; border: 0; padding: 0; color: var(--fg); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font: inherit; }
   .none { position: absolute; inset: auto 0 40% 0; text-align: center; color: var(--muted); padding: 0 24px; pointer-events: none; }
   .hint, .scope { padding: 0 24px; color: var(--muted); font-size: var(--step--1); }
   .days { padding: 8px 24px 24px; }

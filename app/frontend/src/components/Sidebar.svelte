@@ -1,5 +1,6 @@
 <script lang="ts">
   import { app, sameCard, shotsWords } from "../lib/state.svelte";
+  import { onResize } from "../lib/observe";
   import { fmtBytes, fmtN, platform } from "../lib/format";
   import Panel from "./Panel.svelte";
   import NavItem from "./NavItem.svelte";
@@ -21,25 +22,41 @@
   let offline = $state<OfflineLibrary[]>([]);
   $effect(() => { void app.lib.photos.length; commands.offlineLibraries().then((o) => (offline = o)).catch(() => {}); });
   const driveName = (root: string) => root.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean).slice(-2).join("/") || root;
+  // Safelight stage mode: with the loupe, Edit or Compare open, the sidebar darkens with the stage.
+  const stage = $derived(!!app.viewer || !!app.compare);
+  // The nav fades out at its bottom edge while there's more below (never a hard cut at Settings).
+  let nav = $state<HTMLElement>();
+  let more = $state(false);
+  function edge() { if (nav) more = nav.scrollTop + nav.clientHeight < nav.scrollHeight - 2; }
+  $effect(() => {
+    const n = nav;
+    if (!n) return;
+    const stopSize = onResize([n, ...n.children], edge);
+    edge();
+    return stopSize;
+  });
 </script>
 
-<aside class="sidebar chrome" aria-label="Sources">
+<aside class="sidebar chrome" class:on-stage={stage} aria-label="Sources">
   <div class="brand"><img src="/logo.svg" alt="" width="22" height="22" /><span>Siftshot</span>{#if platform === "linux"}<span class="grow"></span><ReachBadge />{/if}</div>
-  <nav>
+  <nav bind:this={nav} class:more onscroll={edge}>
     <Panel id="devices" title="Devices">
       <ul id="cards" class="nav-list">
         {#each app.cards.length > 1 ? [app.allCards()!, ...app.cards] : app.cards as c (c.root)}
           {@const n = app.imp && sameCard(app.imp.card, c) && app.imp.preview && !app.imp.removed ? app.imp.preview.new_shots : 0}
-          <li>
-            <NavItem icon="card" current={v.kind === "import" && v.root === c.root} onclick={() => app.openImport(c)} attrs={{ "data-card": c.root }}>
+          <li class="card">
+            <NavItem icon="card" cls="wrap" current={v.kind === "import" && v.root === c.root} onclick={() => app.openImport(c)} attrs={{ "data-card": c.root }}>
               {c.label}
             </NavItem>
-            {#if n}<span class="pill num">{fmtN(n)}</span>{/if}
-            <!-- J2-10: Eject from the window, on every card row (shown on hover or focus). -->
-            {#if !c.root.includes("|")}
-              <button class="eject" type="button" title={`Eject ${c.label}`} aria-label={`Eject ${c.label}`} data-eject={c.root}
-                disabled={!!app.running} onclick={() => app.ejectCard(c)}>⏏</button>
-            {/if}
+            <!-- The count and Eject share the row's end: Eject replaces the count on hover or focus (J2-10),
+                 so neither covers the other or the name, at any text size. -->
+            {#if n || !c.root.includes("|")}<span class="end">
+              {#if n}<span class="pill num">{fmtN(n)}</span>{/if}
+              {#if !c.root.includes("|")}
+                <button class="eject" type="button" title={`Eject ${c.label}`} aria-label={`Eject ${c.label}`} data-eject={c.root}
+                  disabled={!!app.running} onclick={() => app.ejectCard(c)}>⏏</button>
+              {/if}
+            </span>{/if}
           </li>
         {:else}
           <li class="nav-empty">Insert a camera card to import</li>
@@ -71,7 +88,7 @@
       <form class="search" role="search" onsubmit={(e) => { e.preventDefault(); app.search(q); }}>
         <!-- stream ONBOARD (J12-08): never disabled; without the AI, focusing it offers the install. -->
         <!-- stream G (J4-01/J4-02): names, keywords, captions and dates always; what's in photos with the AI. -->
-        <input type="search" id="search" placeholder="Search: beach baptism, picks 2025…" bind:value={q} aria-label="Search the library"
+        <input type="search" id="search" placeholder={app.ai.available ? "Search: beach baptism, picks 2025…" : "Search: day names, picks 2025…"} bind:value={q} aria-label="Search the library"
           title={app.ai.available ? "Day names, keywords, captions, people, dates, “picks”, “5 stars”, “85mm”, and what's in the photos" : "Day names, keywords, captions, people, dates, “picks”, “5 stars”, “85mm” (install the AI to also find what's in photos)"} />
       </form>
       <ul id="libraries" class="nav-list">
@@ -135,24 +152,32 @@
 </aside>
 
 <style>
-  .sidebar { display: flex; flex-direction: column; gap: 4px; background: var(--panel); border-right: 1px solid var(--line); padding: 12px 10px 10px; min-height: 0; }
+  /* A container, so large text (200%) squeezes the sidebar's extras first, not the content beside it. */
+  .sidebar { container: sidebar / inline-size; display: flex; flex-direction: column; gap: 4px; background: var(--panel); color: var(--fg); border-right: 1px solid var(--line); padding: 12px 10px 10px; min-height: 0;
+    transition: background-color var(--t-glide) var(--ease-out), color var(--t-glide) var(--ease-out); }
+  /* On the stage the edge is quiet (the stage's line is for controls). */
+  .sidebar.on-stage { border-right-color: var(--stage-raised); }
   .brand { display: flex; align-items: center; gap: 9px; padding: 2px 8px 8px; font: 600 var(--step-1) var(--font-display); }
   .brand .grow { flex: 1; }
   :global(:root.windows) .brand, :global(:root.mac) .brand { display: none; } /* the title bar carries the name */
   nav { flex: 1; overflow: hidden auto; min-height: 0; display: flex; flex-direction: column; gap: 2px; }
+  nav.more { mask-image: linear-gradient(to bottom, black calc(100% - 2.5rem), transparent); }
   .nav-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .nav-list > li { min-width: 0; position: relative; }
-  .pill { position: absolute; right: 8px; top: 8px; background: var(--accent); color: var(--accent-ink); border-radius: 99px; padding: 0 7px; font-weight: 600; font-size: var(--step--1); pointer-events: none; }
-  .eject { position: absolute; right: 6px; top: 5px; width: 24px; height: 24px; border: 0; border-radius: var(--r2); background: var(--raised); color: var(--muted); cursor: default; opacity: 0; }
-  .nav-list > li:hover .eject, .eject:focus-visible { opacity: 1; }
-  .nav-list > li:hover .pill { opacity: 0; }
+  .nav-list > li.card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .end { display: grid; place-items: center; padding-right: 4px; }
+  .end > * { grid-area: 1 / 1; }
+  .pill { background: var(--accent); color: var(--accent-ink); border-radius: 99px; padding: 0 7px; font-weight: 600; font-size: var(--step--1); pointer-events: none; transition: opacity var(--t-quick) var(--ease-out); }
+  .eject { min-width: var(--target); min-height: var(--target); border: 0; border-radius: var(--r2); background: var(--raised); color: var(--muted); cursor: default; opacity: 0; transition: opacity var(--t-quick) var(--ease-out); }
+  .card:is(:hover, :focus-within) .eject { opacity: 1; }
+  .card:is(:hover, :focus-within) .pill { opacity: 0; }
   .eject:hover { color: var(--fg); }
   .importing button { display: grid; gap: 4px; width: 100%; padding: 6px 8px; border: 0; background: none; color: var(--muted); font-size: var(--step--1); text-align: left; cursor: default; border-radius: var(--r2); }
   .importing button:hover { background: var(--raised); color: var(--fg); }
   .importing .bar { height: 3px; border-radius: 99px; background: var(--well); overflow: hidden; }
   .importing .bar i { display: block; height: 100%; background: var(--accent); }
-  .importing .bar.stalled i { background: var(--danger, oklch(0.65 0.2 25)); }
-  .importing .sub { color: var(--danger, oklch(0.65 0.2 25)); }
+  .importing .bar.stalled i { background: var(--danger); }
+  .importing .sub { color: var(--danger); }
   .importing .sub.Safe { color: var(--muted); }
   .importing .sub.OneCopy { color: var(--warn); }
   .offline :global(.nav-item) { opacity: 0.7; }
@@ -165,4 +190,8 @@
   .settings { display: flex; align-items: center; gap: 9px; width: 100%; padding: 11px 8px 7px; margin-top: 6px; border: 0; border-top: 1px solid var(--line); background: none; cursor: default; text-align: left; }
   .settings:hover { color: var(--fg); background: var(--raised); }
   .settings :global(.icon) { color: var(--muted); }
+  /* Narrow for its text (large text sizes): second lines and the brand go; the names stay. */
+  @container sidebar (max-width: 11rem) {
+    .nav-list > li:not(.importing) .sub, .brand span { display: none; }
+  }
 </style>

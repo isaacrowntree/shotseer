@@ -219,7 +219,7 @@ pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> 
 // ---------- stacks (ADR 0019), coverage (E-A2), camera clocks (E-A7) ----------
 
 fn lib_of(p: &str) -> Res<PathBuf> {
-    siftshot::library::root_of(Path::new(p)).ok_or_else(|| format!("{p} isn't in a library"))
+    siftshot::library::root_of(Path::new(p)).ok_or_else(|| Problem::said(format!("{p} isn't in a library")))
 }
 
 /// Stack these photos by hand (`top` stands for them; default the first). Returns the stack id.
@@ -299,7 +299,7 @@ pub(crate) fn clocks_restore(photo: String, body: String, offset_ms: Option<f64>
 pub(crate) async fn clips_copy(paths: Vec<String>, dest: String) -> Res<siftshot::handoff::ClipsCopied> {
     tauri::async_runtime::spawn_blocking(move || {
         let clips: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
-        siftshot::handoff::copy_to(&clips, Path::new(&dest)).map_err(|e| format!("{e:#}"))
+        siftshot::handoff::copy_to(&clips, Path::new(&dest)).map_err(err)
     })
     .await
     .map_err(err)?
@@ -371,7 +371,7 @@ fn photo_library() -> Res<PathBuf> {
         .photos
         .dest
         .filter(|d| d.join(siftshot::library::STATE_DIR).is_dir())
-        .ok_or_else(|| "Choose a photo library first.".to_string())
+        .ok_or_else(|| Problem::said("Choose a photo library first."))
 }
 
 #[tauri::command]
@@ -404,7 +404,7 @@ pub(crate) async fn profile_export(app: AppHandle) -> Res<Option<String>> {
         return Ok(None);
     };
     let p = p.into_path().map_err(err)?;
-    siftshot::ml::profile::export(&lib, &p).map_err(|e| format!("{e:#}"))?;
+    siftshot::ml::profile::export(&lib, &p).map_err(err)?;
     Ok(Some(p.display().to_string()))
 }
 
@@ -423,7 +423,7 @@ pub(crate) async fn profile_import(app: AppHandle) -> Res<Option<siftshot::ml::p
         return Ok(None);
     };
     let p = p.into_path().map_err(err)?;
-    siftshot::ml::profile::import(&lib, &p).map(Some).map_err(|e| format!("{e:#}"))
+    siftshot::ml::profile::import(&lib, &p).map(Some).map_err(err)
 }
 
 #[tauri::command]
@@ -441,7 +441,7 @@ pub(crate) fn profile_learning(on: bool) -> Res<siftshot::ml::profile::ProfileIn
 pub(crate) async fn match_set(reference: String, others: Vec<String>) -> Res<Vec<siftshot::matchset::Matched>> {
     tauri::async_runtime::spawn_blocking(move || {
         let files: Vec<PathBuf> = others.iter().map(PathBuf::from).collect();
-        siftshot::matchset::apply(Path::new(&reference), &files).map_err(|e| format!("{e:#}"))
+        siftshot::matchset::apply(Path::new(&reference), &files).map_err(err)
     })
     .await
     .map_err(err)?

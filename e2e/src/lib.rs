@@ -183,7 +183,26 @@ impl Session {
     // ---------- real input ----------
 
     /// Click the element's centre (a real mouse click).
+    /// Waits (up to a second) until `css` has stopped moving: a panel gliding open or shut moves the
+    /// controls beside it for a moment, and a person clicks where a button *is*, not where it was.
+    async fn settle(&self, css: &str) {
+        let rect = format!(
+            "return (() => {{ const r = document.querySelector({})?.getBoundingClientRect(); return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; }})()",
+            serde_json::to_string(css).unwrap()
+        );
+        let mut last = self.js(&rect).await;
+        for _ in 0..20 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let now = self.js(&rect).await;
+            if now == last {
+                return;
+            }
+            last = now;
+        }
+    }
+
     pub async fn click(&self, css: &str) {
+        self.settle(css).await;
         match &self.driver {
             Driver::WebDriver(d) => d.click(css).await,
             #[cfg(target_os = "macos")]
@@ -194,6 +213,7 @@ impl Session {
     /// A click with modifier keys held: `"Shift"`, `"Mod"` (Ctrl, or ⌘ on macOS), `"Ctrl"`, `"Shift+Mod"`.
     pub async fn click_with(&self, mods: &str, css: &str) {
         let k = Key::parse(&format!("{mods}+a"));
+        self.settle(css).await;
         match &self.driver {
             Driver::WebDriver(d) => d.click_with(css, &k).await,
             #[cfg(target_os = "macos")]

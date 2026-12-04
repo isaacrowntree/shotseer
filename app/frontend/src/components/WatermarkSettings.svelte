@@ -6,6 +6,7 @@
   import { commands } from "../lib/bindings";
   import type { SavedWatermark } from "../lib/types";
   import { CORNERS, markOf } from "../lib/watermarks";
+  import { problemText } from "../lib/messages.svelte";
 
   let { list }: { list: SavedWatermark[] } = $props();
 
@@ -37,7 +38,7 @@
     const t = setTimeout(() => {
       commands.watermarkPreview(JSON.parse(key), 640)
         .then((url) => { preview = url; problem = null; })
-        .catch((e) => { problem = String(e); });
+        .catch((e) => { problem = problemText(e, "show the watermark"); });
     }, 150);
     return () => clearTimeout(t);
   });

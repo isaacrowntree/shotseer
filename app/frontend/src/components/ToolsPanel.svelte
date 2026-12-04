@@ -5,11 +5,12 @@
   // the tool writes new files next to the originals; photos and clips join their original's stack,
   // other files (a timeline, a .cube) are listed with Show in folder, and "Made from this" lists
   // everything tools made from the photo or clip in view.
-  import { app } from "../lib/state.svelte";
+  import { problemText } from "../lib/messages.svelte";
   import { commands, events, MEDIA_FORMATS, type ToolInfo, type ToolProgress, type ToolParam, type ToolMade, type ToolOutputInfo } from "../lib/bindings";
   import { fmtBytes, plural, store } from "../lib/format";
   import type { Shot } from "../lib/types";
   import { onMount } from "svelte";
+  import { announce, announceProgress } from "../lib/announce";
 
   let { shot, targets, picks, onpreview, before, onbefore, ondone }: {
     shot: Shot; targets: Shot[]; picks: Shot[]; onpreview: (src: string | null) => void; before: boolean; onbefore: () => void;
@@ -38,24 +39,31 @@
   let result = $state<string | null>(null);
 
   async function load() {
-    try { all = await commands.toolsList(); listError = null; } catch (e) { listError = String(e); all = []; }
+    try { all = await commands.toolsList(); listError = null; } catch (e) { listError = problemText(e, "list the tools"); all = []; }
   }
   onMount(() => {
     load();
     const offs = [
-      events.toolProgress.listen(({ payload: p }) => { progress = p; }),
+      events.toolProgress.listen(({ payload: p }) => {
+        const first = !progress;
+        progress = p;
+        // Said now and then through lib/announce.ts (the bar itself isn't a live region).
+        announceProgress("tool", running === "install" ? `Installing: ${p.stage}` : `${p.done} of ${p.total}${p.stage ? `, ${p.stage}` : ""}`, first);
+      }),
       events.toolDone.listen(({ payload: d }) => {
         progress = null;
         const was = running;
         running = null;
         if (d.install) {
           result = d.problem ? `Couldn't install: ${d.problem}` : "Installed.";
+          announce(result, !!d.problem);
           load();
           return;
         }
         if (was !== "run") return;
         made = d.made.flatMap((m) => m.outputs).filter((o) => outKind(o) === "file").map((path) => ({ path, name: baseName(path) }));
         result = d.cancelled ? `Cancelled after ${plural(d.ok, noun)}.` : d.problem ?? madeWords(d.made);
+        announce(result, !!d.problem);
         loadMadeFrom();
         if (d.made.length) ondone(d.made);
       }),
@@ -130,7 +138,7 @@
       hasPreview = true;
       onpreview(src);
     } catch (e) {
-      if (seq === previewSeq) previewErr = String(e);
+      if (seq === previewSeq) previewErr = problemText(e, "preview the tool");
     } finally {
       if (seq === previewSeq) previewBusy = false;
     }
@@ -152,12 +160,12 @@
     result = null; running = "run";
     progress = { tool: tool.id, done: 0, total: inputs.length, stage: "starting", input: null, bytes: null, total_bytes: null };
     try { await commands.toolRun(tool.id, inputs.map((s) => s.view), JSON.stringify($state.snapshot(values))); }
-    catch (e) { running = null; progress = null; result = String(e); }
+    catch (e) { running = null; progress = null; result = problemText(e, "run the tool"); }
   }
   async function install() {
     if (!tool) return;
     result = null; running = "install";
-    try { await commands.toolInstall(tool.id); } catch (e) { running = null; result = String(e); }
+    try { await commands.toolInstall(tool.id); } catch (e) { running = null; result = problemText(e, "install the tool"); }
   }
   const cancel = () => commands.toolCancel();
   const fmt = (p: ToolParam, v: unknown) => p.control.kind === "slider" ? `${Number(v)}${p.control.unit ?? ""}` : "";
@@ -249,12 +257,12 @@
     {/if}
     <footer>
       {#if progress}
-        <div class="progress" id="tool-progress" role="status">
+        <div class="progress" id="tool-progress">
           <span>{running === "install" ? progress.stage : `${progress.done} of ${progress.total}${progress.stage ? ` · ${progress.stage}` : ""}`}{#if progress.bytes != null && progress.total_bytes} · {fmtBytes(progress.bytes)} of {fmtBytes(progress.total_bytes)}{/if}</span>
           <progress max={progress.total_bytes ?? progress.total} value={progress.bytes ?? progress.done}></progress>
         </div>
       {/if}
-      {#if result}<p class="result" id="tool-result" role="status">{result}</p>{/if}
+      {#if result}<p class="result" id="tool-result">{result}</p>{/if}
       {#if made.length}<ul class="made" id="tool-made">{#each made as m (m.path)}<li><span class="file">{m.name}</span><button class="btn link" type="button" onclick={() => commands.reveal(m.path)}>Show in folder</button></li>{/each}</ul>{/if}
       <div class="row end">
         {#if running}<button class="btn" id="tool-cancel" type="button" onclick={cancel}>Cancel</button>{/if}

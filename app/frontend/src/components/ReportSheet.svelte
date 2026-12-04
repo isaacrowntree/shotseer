@@ -5,6 +5,7 @@
   import { onMount } from "svelte";
   import { app } from "../lib/state.svelte";
   import { commands } from "../lib/bindings";
+  import { say } from "../lib/messages.svelte";
   let dlg: HTMLDialogElement;
   let what = $state("");
   let logs = $state("");
@@ -13,15 +14,24 @@
     dlg.showModal();
     const r = await commands.problemReport();
     meta = r;
-    logs = `Components:\n${r.components}\n\nLog (last lines):\n${r.logs}`;
+    logs = `Components:\n${r.components}\n\nLog (last lines):\n${r.logs}${recentProblems()}`;
     if (app.bootError) what = `Siftshot couldn't start: ${app.bootError}`;
   });
+  /** Your home folder as ~, like the log tail (Rust redacts that one): macOS, Linux and Windows homes. */
+  const redact = (t: string) => t.replace(/[A-Za-z]:[\\/]Users[\\/][^\\/:"'\n]+/g, "~").replace(/\/(Users|home)\/[^/\s:"']+/g, "~");
+  /** The last few problems Siftshot showed this run (ADR 0030), newest last: what each said and its detail. */
+  function recentProblems() {
+    const last = say.history.slice(-5);
+    if (!last.length) return "";
+    const lines = last.map((m) => [m.text, m.todo, m.detail && m.detail !== m.text ? `(${m.detail})` : ""].filter(Boolean).join(" "));
+    return `\n\nWhat Siftshot said lately:\n${redact(lines.join("\n"))}`;
+  }
   function close() { dlg.close(); app.reportOpen = false; }
   async function send() {
-    try { await commands.openProblemReport(what.trim() || "(not described)", logs); } catch (e) { app.showToast(String(e), true); return; }
+    try { await commands.openProblemReport(what.trim() || "(not described)", logs); } catch (e) { say.fail("open the report", e); return; }
     if (app.info) app.info.last_crash = null;
     close();
-    app.showToast("The report opened in your browser: check it there, then submit it.");
+    say.note("The report opened in your browser: check it there, then submit it.");
   }
 </script>
 

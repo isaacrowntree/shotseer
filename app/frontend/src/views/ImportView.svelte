@@ -8,9 +8,15 @@
   import Zoom from "../components/Zoom.svelte";
   import { useSelection } from "../lib/selection.svelte"; // stream A2 (named hunk): selection, D1
   import type { Shot } from "../lib/types";
+  import type { VerdictLevel } from "../lib/bindings";
+
+  /** The card's verdict as its chip says it; one word per level (TypeScript fails on a missing one). */
+  const VERDICT_CHIP: Record<VerdictLevel, string> = { Safe: "Safe to format", OneCopy: "One copy only", Empty: "Empty card", NotSafe: "Not safe to format" };
   import KeyHints from "../components/KeyHints.svelte"; // stream F (J13-09)
   import { setContext } from "svelte";
   import { usualKind } from "../lib/announce";
+  import Moment, { type MomentStat } from "../components/Moment.svelte"; // Safelight: the import's end is a moment
+  import type { ImportDone } from "../lib/types";
 
   const imp = $derived(app.imp!);
   const p = $derived(imp.preview);
@@ -56,12 +62,59 @@
   // Stream F (J13-04): the day headings stick right under the toolbar, however tall larger text makes it.
   let toolbarH = $state(63);
   $effect(() => { document.getElementById("main")?.style.setProperty("--day-head-top", `${toolbarH}px`); });
+
+  // ---- Safelight: the import's end is a moment (a card pinned over the page, not a toast). The
+  // Inspector keeps the details (failed files, each day); this says what happened and the next step.
+  const done = $derived(app.importMoment());
+  /** "38.4 GB" → value and unit, so the number is big and the unit small (one unit style: fmtBytes). */
+  const sized = (b: number) => { const [v, u] = fmtBytes(b).split(" "); return { value: v, unit: u }; };
+  const notCopied = (d: ImportDone) => d.failures.filter((f) => f.stage === "NotCopied").length;
+  /** Celebrate only what earned it: a check for a clean import, nothing for one that stopped or lost files. */
+  const clean = (d: ImportDone) => !d.cancelled && !d.stopped && !notCopied(d);
+  function headline(d: ImportDone) {
+    if (d.cancelled) return "Import cancelled.";
+    if (d.stopped) return "The import stopped early.";
+    if (notCopied(d)) return `${plural(notCopied(d), "file")} didn't copy.`;
+    if (d.verdict.level === "Safe") return "Your card is safe to format.";
+    if (d.verdict.level === "OneCopy") return "Imported. One copy so far.";
+    return "Imported.";
+  }
+  function doneStats(d: ImportDone): MomentStat[] {
+    const out: MomentStat[] = [];
+    if (d.photos) out.push({ value: fmtN(d.photos), label: d.photos === 1 ? "photo" : "photos" });
+    if (d.clips) out.push({ value: fmtN(d.clips), label: d.clips === 1 ? "clip" : "clips" });
+    if (d.bytes) out.push({ ...sized(d.bytes), label: "copied" });
+    if (d.verified) out.push({ value: fmtN(d.verified), label: d.verified === 1 ? "file verified" : "files verified", tone: "ok" });
+    if (d.backed_up) out.push({ value: fmtN(d.backed_up), label: "backed up", tone: "ok" });
+    if (d.failures.length) out.push({ value: fmtN(d.failures.length), label: "didn't make it", tone: notCopied(d) ? "danger" : "warn" });
+    return out;
+  }
+  /** Leftovers still holding the card back (proxies, WAV…): a calm note under the moment, never red. */
+  const leftovers = $derived(!!p?.leftovers.some((g) => !g.accepted));
+  /** The moment's sentence: what the numbers can't say (how safe the copies are, what to do next);
+   *  never the counts again. What's still on the card goes in the note: it isn't this import's failure. */
+  function doneBody(d: ImportDone) {
+    if (d.stopped) return d.stopped;
+    if (d.cancelled) return "Stopped when you asked. What copied stays in your library; import again for the rest.";
+    if (notCopied(d)) return "What did copy is in your library. The panel on the right lists the rest, with what to do.";
+    if (d.photos && d.backed_up) return d.verified ? "Two copies of every photo, each checked against the card." : "Two copies of every photo: the library and the backup.";
+    return d.verified ? "Every copy checked against the card." : "Copied to your library, size-checked (verification is off).";
+  }
+  // Clips copied into a Videos library with no backup folder have one copy: said plainly.
+  const clipsOneCopy = (d: ImportDone) => d.clips > 0 && !imp.work.videos.backup;
+  const firstPhotos = (d: ImportDone) => d.days.findIndex((x) => x.stream === "photos");
+  const closeMoment = () => app.closeImportMoment();
+  function showLeftovers() {
+    closeMoment();
+    document.getElementById("leftovers")?.scrollIntoView({ block: "start" });
+    (document.querySelector("#leftovers details summary") as HTMLElement | null)?.focus();
+  }
 </script>
 
 <div class="toolbar" bind:offsetHeight={toolbarH}>
   <h1>{p?.card.label ?? imp.card.label}</h1>
   {#if p}<span class="meta num">{count(all)} · {fresh.length ? `${count(fresh)} new` : "nothing new"}</span>{/if}
-  {#if verdict && !imp.removed}<span class="chip-verdict {verdict.level}" id="verdict-chip" title={verdict.text}>{verdict.level === "Safe" ? "Safe to format" : verdict.level === "OneCopy" ? "One copy only" : verdict.level === "Empty" ? "Empty card" : "Not safe to format"}</span>{/if}
+  {#if verdict && !imp.removed}<span class="chip-verdict {verdict.level}" id="verdict-chip" title={verdict.text}>{VERDICT_CHIP[verdict.level]}</span>{/if}
   {#if flows.length}
     <span class="flow"><span class="arrow" aria-hidden="true">→</span>
       {#each flows as st (st)}
@@ -86,6 +139,24 @@
 {#if p && imp.error}
   <p class="banner-err" role="alert">Couldn't refresh this card: {imp.error}. What's shown may be out of date.</p>
 {/if}
+{#if done}
+  {@const d = done}
+  {@const cull = firstPhotos(d)}
+  <Moment id="import-moment" pinned onclose={closeMoment} icon={!clean(d) ? "none" : d.verdict.level === "Safe" ? "safe" : "done"} headline={headline(d)}
+    body={doneBody(d)} stats={doneStats(d)}>
+    {#snippet note()}
+      {#if clipsOneCopy(d)}<p id="import-clips-one-copy">Your {plural(d.clips, "clip")} {d.clips === 1 ? "has" : "have"} one copy, in the library: Videos has no backup folder.</p>{/if}
+      {#if d.verdict.level === "NotSafe" && !d.stopped}<p id="import-leftover-note">{d.verdict.text}{#if leftovers}{" "}<button class="link" type="button" onclick={showLeftovers}>See what's left on the card</button>{/if}</p>{/if}
+      {#if d.eject_note}<p>{d.eject_note}</p>{/if}
+      {#if d.ejected}<p>The card is ejected: you can take it out.</p>{/if}
+    {/snippet}
+    {#if d.days.length}
+      <button class="btn primary big" type="button" id="import-start-culling" onclick={() => { closeMoment(); app.showImported(d, Math.max(0, cull)); }}>{cull >= 0 ? "Start culling" : "Show the clips"}</button>
+    {/if}
+    {#if !imp.removed && !d.ejected}<button class="btn big" type="button" id="import-eject" onclick={() => app.ejectCard(imp.card)}>Eject card</button>{/if}
+    <button class="btn ghost big" type="button" id="import-moment-close" onclick={closeMoment}>Close</button>
+  </Moment>
+{/if}
 {#if !p}
   {#if imp.error}
     <div class="empty"><h2>Couldn't read this card</h2><p>{imp.error}</p><button class="btn primary" type="button" onclick={() => app.loadPreview(true)}>Try again</button></div>
@@ -93,10 +164,12 @@
     <div class="loading"><div class="spinner"></div>Reading the card…</div>
   {/if}
 {:else if !sections.length}
+  {#if !done}<!-- after an import, the moment above says it -->
   <div class="empty"><h2>{!all.length ? "Nothing on this card to import" : imp.filter === "new" ? "Nothing new on this card" : "Nothing to show"}</h2>
     <p>{!all.length || imp.filter === "new" ? p.verdict.text : "Nothing here matches this filter."}</p>
     {#if all.length && imp.filter !== "all"}<button class="btn primary" type="button" onclick={() => (imp.filter = "all")}>Show everything on the card</button>
     {:else if !imp.removed}<button class="btn primary" type="button" onclick={() => app.ejectCard(imp.card)}>Eject the card</button>{/if}</div>
+  {/if}
 {:else}
   <div class="days">
     {#each sections as sec (sec.day)}
@@ -175,7 +248,7 @@
   .banner { margin: 0 24px 8px; padding: 8px 12px; border-radius: var(--r2); background: var(--well); font-weight: 600; }
   .banner.tip { font-weight: 400; color: var(--muted); display: flex; gap: 12px; align-items: center; }
   .chip-verdict { font-size: var(--step--1); font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--well); color: var(--danger, oklch(0.65 0.2 25)); white-space: nowrap; }
-  .chip-verdict.Safe { color: var(--fg); }
+  .chip-verdict.Safe { color: var(--ok); }
   .chip-verdict.OneCopy { color: var(--warn); }
   .chip-verdict.Empty { color: var(--muted); }
   .leftovers { padding: 0 24px 48px; display: grid; gap: 8px; }
@@ -184,7 +257,7 @@
   .left-group ul { margin: 4px 0; padding-left: 18px; font: 400 var(--step--1) var(--font-mono); color: var(--muted); max-height: 30vh; overflow: auto; }
   .banner-err { margin: 0 24px 8px; padding: 8px 12px; border-radius: var(--r2); background: var(--well); color: var(--danger, oklch(0.65 0.2 25)); }
   .days { padding: 4px 24px 48px; }
-  .day { content-visibility: auto; contain-intrinsic-size: auto 600px; }
+  /* No content-visibility on .day: WebKitGTK left whole days blank while scrolling. */
   .day-head { position: sticky; top: var(--day-head-top, 63px); z-index: 2; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 18px 0 10px; background: linear-gradient(var(--bg) 70%, transparent); }
   h2 { margin: 0; font: 600 var(--step-1) var(--font-display); }
   .meta { color: var(--muted); font-variant-numeric: tabular-nums; }

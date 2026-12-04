@@ -8,6 +8,7 @@
   import { commands, type LookInfo } from "../lib/bindings";
   import { looks } from "../lib/looks.svelte";
   import { plural } from "../lib/format";
+  import { problemText } from "../lib/messages.svelte";
 
   const src = looks.open!;
   let dlg: HTMLDialogElement;
@@ -23,7 +24,7 @@
 
   onMount(() => {
     dlg.showModal();
-    commands.looksList().then((l) => { list = l; if (!l.some((x) => x.id === chosen)) chosen = l[0]?.id ?? ""; }).catch((e) => (problem = String(e)));
+    commands.looksList().then((l) => { list = l; if (!l.some((x) => x.id === chosen)) chosen = l[0]?.id ?? ""; }).catch((e) => (problem = problemText(e, "read the looks")));
   });
   function close() { dlg.close(); looks.open = null; }
   function go() {
@@ -60,7 +61,7 @@
     </fieldset>
     {#if job}
       <div class="progress" id="looks-progress">
-        <div class="bar"><span style:width={`${pct}%`}></span></div>
+        <div class="bar"><span style:--f={(pct / 100).toFixed(3)}></span></div>
         <p>{job.look}: {job.done} of {job.total}{job.current ? ` · ${name(job.current)}` : ""}{job.finished ? (job.cancelled ? " · stopped" : " · done") : ""}</p>
         {#if running}<button class="btn small" type="button" id="looks-cancel" onclick={() => looks.cancel()}>Stop after this photo</button>{/if}
       </div>
@@ -100,11 +101,11 @@
   .inline input { width: 4.5em; padding: 4px 6px; border-radius: var(--r2); border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; }
   .muted { color: var(--muted); margin: 0; }
   .small { font-size: var(--step--1); }
-  .problem { margin: 0; color: var(--danger, oklch(0.65 0.2 25)); }
+  .problem { margin: 0; color: var(--danger); }
   .progress { display: grid; gap: 6px; }
   .progress p { margin: 0; color: var(--muted); font-size: var(--step--1); }
   .bar { height: 6px; border-radius: var(--r1); background: var(--well); overflow: hidden; }
-  .bar span { display: block; height: 100%; background: var(--accent); transition: width 0.2s; }
+  .bar span { display: block; height: 100%; background: var(--fg); transform: scaleX(var(--f, 0)); transform-origin: left; transition: transform var(--t-glide) linear; }
   ul { margin: 0; padding-left: 18px; font-size: var(--step--1); display: grid; gap: 2px; }
   .link { border: 0; background: none; padding: 0; color: var(--fg); font: inherit; text-decoration: underline; cursor: pointer; }
   footer { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px 18px; border-top: 1px solid var(--line); }

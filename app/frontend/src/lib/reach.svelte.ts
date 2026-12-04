@@ -5,6 +5,7 @@
 import { commands, events } from "./bindings";
 import type { PhoneReach } from "./bindings";
 import { announce } from "./announce";
+import { problemText } from "./messages.svelte";
 
 /** What the badge says for each state ("Online" is the one that matters: reachable from anywhere). */
 export const BADGE: Record<PhoneReach["state"], { text: string; long: string }> = {
@@ -52,7 +53,7 @@ class Reach {
       await this.refresh();
       return null;
     } catch (e) {
-      return String(e);
+      return problemText(e, on ? "turn the phone library on" : "turn the phone library off");
     } finally {
       this.busy = false;
     }

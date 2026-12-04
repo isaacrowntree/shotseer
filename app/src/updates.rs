@@ -101,7 +101,7 @@ pub(crate) fn components_install(app: AppHandle, ids: Option<Vec<String>>) -> Re
             }
         });
         *INSTALLING.lock().unwrap_or_else(|p| p.into_inner()) = None;
-        let cancelled = r.problems.iter().any(|(_, p)| p.kind == "cancelled");
+        let cancelled = r.problems.iter().any(|(_, p)| p.kind == ProblemKind::Cancelled);
         let title = |id: &str| rows.iter().find(|s| s.id == id).map_or(id.to_string(), |s| s.title.to_string());
         let problems: Vec<ComponentProblem> =
             r.problems.iter().map(|(id, p)| ComponentProblem { id: id.clone(), title: title(id), problem: p.clone() }).collect();

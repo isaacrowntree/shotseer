@@ -3,9 +3,9 @@
   // folder your editor imports from (with their `.xmp` sidecars carrying the marks, and Sony's XML),
   // or are shown selected in Finder / Explorer to drag in. Timelines stay the editor's.
   import { commands } from "../lib/bindings";
-  import { app } from "../lib/state.svelte";
   import { fmtBytes, plural, store } from "../lib/format";
   import { revealLabel } from "../lib/menu.svelte";
+  import { say } from "../lib/messages.svelte";
   import type { Shot } from "../lib/types";
 
   let { picks }: { picks: Shot[] } = $props();
@@ -23,12 +23,12 @@
       const r = await commands.clipsCopy(files, dest.trim());
       store.set("clipsTo", dest.trim());
       const done = [r.copied ? `Copied ${plural(r.copied, "clip")} (${fmtBytes(r.bytes)})` : "", r.already ? `${plural(r.already, "clip")} already there` : ""].filter(Boolean).join("; ");
-      app.showToast(r.errors.length ? `${done || "Nothing copied"}; ${r.errors.length} couldn't be: ${r.errors[0][0]}: ${r.errors[0][1]}` : `${done}, with their sidecars, to ${dest.trim().split(/[\\/]/).pop()}.`, !!r.errors.length,
-        r.errors.length ? undefined : ["Show", () => { commands.openPath(dest.trim()).catch(() => {}); }]);
+      if (r.errors.length) say.problem(`${done || "Nothing copied"}; ${r.errors.length} couldn't be: ${r.errors[0][0]}: ${r.errors[0][1]}`);
+      else say.note(`${done}, with their sidecars, to ${dest.trim().split(/[\\/]/).pop()}.`, { label: "Show", run: () => { commands.openPath(dest.trim()).catch((e) => say.fail("open the folder", e)); } });
       if (!r.errors.length) open = false;
-    } catch (e) { app.showToast(String(e), true); } finally { busy = false; }
+    } catch (e) { say.fail("copy the clips", e); } finally { busy = false; }
   }
-  function reveal() { commands.clipsReveal(files).catch((e) => app.showToast(String(e), true)); }
+  function reveal() { commands.clipsReveal(files).catch((e) => say.fail("show the clips", e)); }
 </script>
 
 <span class="clips">

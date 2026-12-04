@@ -1,13 +1,15 @@
 <script lang="ts">
   import { mark as perfMark } from "../lib/perf";
+  import { onResize } from "../lib/observe";
   import { onMount, setContext, tick, untrack } from "svelte";
   import { app } from "../lib/state.svelte";
+  import { say, problemText } from "../lib/messages.svelte";
   import { bind } from "../lib/keys";
   import { marks, markKeys, targetIn } from "../lib/marks.svelte";
   import { useSelection } from "../lib/selection.svelte"; // stream A2 (named hunk): selection, D1
   import KeyHints from "../components/KeyHints.svelte";
   import { commands, events } from "../lib/bindings";
-  import { dayName, fmtBytes, fmtN, kbd, platform, plural } from "../lib/format";
+  import { dayName, fmtBytes, fmtN, kbd, os, plural } from "../lib/format";
   import Tile from "../components/Tile.svelte";
   import Grid from "../components/Grid.svelte";
   import Zoom from "../components/Zoom.svelte";
@@ -15,7 +17,7 @@
   import SegmentName from "../components/SegmentName.svelte";
   import PersonChip from "../components/PersonChip.svelte"; // stream PEOPLE
   import { people } from "../lib/people.svelte";
-  import { shotMenu } from "../lib/menu.svelte"; // stream G (named hunk): the photo menu
+  import { shotMenu, openMenu, menu, type MenuItem } from "../lib/menu.svelte"; // stream G (named hunk): the photo menu; Safelight: the Deliver menu
   import { looks } from "../lib/looks.svelte"; // stream UICLUB
   import { stampOf } from "../lib/editstamps.svelte";
   import type { Cull, LibDay, Segment, Shot, Stream } from "../lib/types";
@@ -26,6 +28,8 @@
   import CullToggles from "../components/CullToggles.svelte"; // stream E2: Auto-advance (J3-10)
   import PickedClips from "../components/PickedClips.svelte"; // stream E2: J11-02
   import { cull as cullPrefs } from "../lib/cull.svelte"; // stream E2: Show latest
+  import Moment, { type MomentStat } from "../components/Moment.svelte"; // Safelight: the day done is a moment
+  import { thumbUrl } from "../lib/api";
   import FlagFilter from "../components/FlagFilter.svelte"; // the Show toolbar, shared with the month view
   import { FILTERS, passes, type Filter } from "../lib/flagfilter";
   // App mounts one DayView per day ({#key} on the path): a new day starts with its filter, bursts and
@@ -74,14 +78,14 @@
     try {
       const d = await commands.dustDay(path);
       if (day.path === path) dust = { path, photos: new Map(d.photos) };
-    } catch (e) { app.showToast(`Couldn't find dust: ${e}`, true); dustOnly = false; } finally { dustBusy = false; }
+    } catch (e) { say.fail("find dust", e); dustOnly = false; } finally { dustBusy = false; }
   }
   async function removeDustDay() {
     dustBusy = true;
     try {
       const r = await commands.removeDustDay(day.path);
-      app.showToast(`Removed dust from ${plural(r.filter((x) => x.spots).length, "photo")}`);
-    } catch (e) { app.showToast(`Couldn't remove dust: ${e}`, true); } finally { dustBusy = false; }
+      say.note(`Removed dust from ${plural(r.filter((x) => x.spots).length, "photo")}`);
+    } catch (e) { say.fail("remove dust", e); } finally { dustBusy = false; }
   }
   const dustHere = (s: Shot) => !!dust && dust.path === day.path && s.files.some((f) => dust!.photos.has(f.name));
   // ---- end Dust
@@ -105,7 +109,7 @@
       loadError = null;
     } catch (e) {
       if (gone || seq !== loadSeq) return;
-      loadError = String(e);
+      loadError = problemText(e); // Rust names the folder and what to do
     }
   }
   /** Analyse the day (cheap on cached measurements); only the newest reply counts. */
@@ -129,10 +133,12 @@
   }
   onMount(() => {
     load();
-    analyse();
     // Faces are measured after the first pass: analyse again once they're in for this day.
     const off = events.cullFaces.listen(({ payload: p }) => { if (p === path) analyse(); });
     const offProgress = events.cullProgress.listen(({ payload: [d, stage, done, of] }) => { if (d === path && !gone) onProgress(stage, done, of); });
+    // The analysis starts once both are listening: registering is asynchronous, and the first "0 of 9" (or
+    // a whole fast pass, measured in parallel) would otherwise go by unheard.
+    Promise.all([off, offProgress]).then(() => { if (!gone) analyse(); }, () => { if (!gone) analyse(); });
     return () => { gone = true; off.then((f) => f()); offProgress.then((f) => f()); clearTimeout(readyTimer); commands.cullCancel(path).catch(() => {}); app.dayCull = {}; };
   });
   // A tethered batch landed in this day: new shots join, verdicts follow, the scroll position stays
@@ -155,6 +161,23 @@
         app.viewer = { list: frames, index: at };
       }
       if (atBottom && main) { await tick(); main.scrollTo({ top: main.scrollHeight }); }
+    });
+  });
+
+  // The photos stay still when the day bar above them changes height (a progress line, a rename field):
+  // WebKit has no scroll anchoring, so the scroll moves by the same amount, unless you're at the top.
+  let dayBar = $state<HTMLElement>();
+  $effect(() => {
+    const bar = dayBar;
+    const main = bar?.closest("#main") as HTMLElement | null;
+    if (!bar || !main) return;
+    let h = bar.offsetHeight;
+    // Measured on the next frame, before it's painted (lib/observe), so the photos never visibly jump.
+    return onResize([bar], () => {
+      const now = bar.offsetHeight;
+      const d = now - h;
+      h = now;
+      if (d && main.scrollTop > 0) main.scrollTop += d;
     });
   });
 
@@ -206,7 +229,7 @@
       await load();
       analyse();
       app.refreshTether();
-    } catch (e) { app.showToast(String(e), true); }
+    } catch (e) { say.fail("rename the segment", e); }
   }
   const counts = $derived.by(() => {
     const all = shots ?? [];
@@ -256,35 +279,35 @@
   }
   async function stackSelected() {
     const t = stackTargets().filter((s) => s.kind !== "video");
-    if (t.length < 2) { app.showToast("Select two photos or more to stack them."); return; }
+    if (t.length < 2) { say.note("Select two photos or more to stack them."); return; }
     const top = sel.focusShot() ?? t[0];
     try {
       const id = await commands.stackPhotos(t.map((s) => s.thumb), top.thumb);
       await load();
       analyse();
-      app.showToast(`Stacked ${plural(t.length, "photo")}.`, false, ["Undo", () => { unstackShots(t, false); }]);
+      say.note(`Stacked ${plural(t.length, "photo")}.`, { label: "Undo", run: () => unstackShots(t, false) }); // not on the undo stack: no key
       void id;
-    } catch (e) { app.showToast(String(e), true); }
+    } catch (e) { say.fail("stack the photos", e); }
   }
-  async function unstackShots(t: Shot[], say = true) {
+  async function unstackShots(t: Shot[], tell = true) {
     if (!t.length) return;
     try {
       await commands.unstackPhotos(t.map((s) => s.thumb));
       await load();
       analyse();
-      if (say) app.showToast(`${plural(t.length, "photo")} on ${t.length === 1 ? "its" : "their"} own now.`);
-    } catch (e) { app.showToast(String(e), true); }
+      if (tell) say.note(`${plural(t.length, "photo")} on ${t.length === 1 ? "its" : "their"} own now.`);
+    } catch (e) { say.fail("unstack the photos", e); }
   }
   /** E-A6: the selection's exposure and white balance matched to the focused photo (style stays). */
   async function matchLook() {
     const t = stackTargets().filter((s) => s.kind !== "video");
     const ref = sel.focusShot();
-    if (!ref || t.length < 2) { app.showToast("Select the photos to match, with the one to match them to focused."); return; }
+    if (!ref || t.length < 2) { say.note("Select the photos to match, with the one to match them to focused."); return; }
     try {
       const m = await commands.matchSet(ref.thumb, t.filter((s) => s.thumb !== ref.thumb).map((s) => s.thumb));
       undo.push(`matched ${plural(m.length, "photo")} to ${ref.name}`, async () => { for (const x of m) await commands.saveEdit(x.path, x.before); }, async () => { for (const x of m) await commands.saveEdit(x.path, x.after); });
-      app.showToast(`Matched exposure and white balance of ${plural(m.length, "photo")} to ${ref.name}.`, false, ["Undo", () => { undo.pop().catch(() => {}); }, "undo"]);
-    } catch (e) { app.showToast(String(e), true); }
+      say.done(`Matched exposure and white balance of ${plural(m.length, "photo")} to ${ref.name}.`, () => { undo.pop().catch(() => {}); });
+    } catch (e) { say.fail("match the photos", e); }
   }
   /** Stream AIEDIT: suggested edits waiting in this day (stale ones can't be applied: the crop changed). */
   const readySuggestions = $derived((shots ?? []).filter((s) => s.suggestion === "ready").length);
@@ -301,9 +324,9 @@
         for (const a of done) await commands.restoreSuggestion(a.file, a.suggestion);
         mark(true);
       }, async () => { await commands.applySuggestionsDay(path); mark(false); });
-      app.showToast(`${what}${stale ? `; ${plural(stale, "stale one")} left (the crop changed since)` : ""}.`, false, ["Undo", () => { undo.pop().catch(() => {}); }, "undo"]);
+      say.done(`${what}${stale ? `; ${plural(stale, "stale one")} left (the crop changed since)` : ""}.`, () => { undo.pop().catch(() => {}); });
       announce(what);
-    } catch (e) { app.showToast(`Couldn't apply the suggestions: ${e}`, true); }
+    } catch (e) { say.fail("apply the suggestions", e); }
   }
   /** J3-05: every suggested reject in this filter, rejected as one undo step. */
   function rejectSuggested() {
@@ -314,8 +337,8 @@
       body: "Each has a reason on it (soft, a misfire, eyes closed, focus missed the face). They're flagged as rejects, nothing is deleted, and Undo takes them all back in one step.",
       items: [], go: `Reject ${plural(list.length, "photo")}`,
       onGo: () => {
-        undo.group((n) => `Rejected ${plural(n, "photo")}`, () => { for (const s of list) marks.set(s, { flag: "reject" }).catch((e) => app.showToast(String(e), true)); });
-        app.showToast(`Rejected ${plural(list.length, "photo")}`, false, ["Undo", () => { undo.pop().catch(() => {}); }, "undo"]);
+        undo.group((n) => `Rejected ${plural(n, "photo")}`, () => { for (const s of list) marks.set(s, { flag: "reject" }).catch(() => {}); /* set says its own failure */ });
+        say.done(`Rejected ${plural(list.length, "photo")}`, () => { undo.pop().catch(() => {}); });
       },
     };
   }
@@ -351,9 +374,9 @@
       renaming = false;
       await app.refreshLibraries();
       const d = app.lib[stream].find((x) => x.path === to) ?? { ...day, path: to, name: to.split(/[\\/]/).pop() ?? to };
-      app.showToast(`Renamed to ${d.name}. Flags, keywords, edits${app.settings?.lightroom_none ? "" : " and Lightroom"} follow.`);
+      say.note(`Renamed to ${d.name}. Flags, keywords, edits${app.settings?.lightroom_none ? "" : " and Lightroom"} follow.`);
       app.showDay(stream, d);
-    } catch (e) { app.showToast(String(e), true); } finally { renameBusy = false; }
+    } catch (e) { say.fail("rename the day", e); } finally { renameBusy = false; }
   }
   // ---- Move rejects to the Trash (stream SAFE-DATA, named hunk, J9-05): a button and a confirm,
   // never a key (D4); the OS Trash / Recycle Bin, with Put back.
@@ -362,27 +385,31 @@
       const [n, files, bytes] = await commands.rejectsToTrashPreview(path);
       if (!n) return;
       app.confirm = {
-        title: `Move ${plural(n, "reject")} to the ${platform === "mac" ? "Trash" : "Recycle Bin"}?`,
-        body: `${fmtN(files)} files (${fmtBytes(bytes)}): each shot's RAW, JPEG and sidecar. Nothing is deleted for good: Put back (here, or in the ${platform === "mac" ? "Trash" : "Recycle Bin"}) brings them back with their flags and edits. If Lightroom has them, it will show them as missing.`,
+        title: `Move ${plural(n, "reject")} to the ${os.trash}?`,
+        body: `${fmtN(files)} files (${fmtBytes(bytes)}): each shot's RAW, JPEG and sidecar. Nothing is deleted for good: Put back (here, or in the ${os.trash}) brings them back with their flags and edits. If Lightroom has them, it will show them as missing.`,
         items: [{ k: "From", v: [path] }],
-        go: `Move to ${platform === "mac" ? "Trash" : "Recycle Bin"}`,
+        go: `Move to ${os.trash}`,
         onGo: async () => {
           try {
             const r = await commands.rejectsToTrash(path);
             await load();
             const log = r.log;
-            app.showToast(r.errors.length ? `Moved ${fmtN(r.files)} files; ${r.errors.length} stayed: ${r.errors[0][1]}` : `Moved ${plural(r.shots, "reject")} (${fmtBytes(r.bytes)}) to the ${platform === "mac" ? "Trash" : "Recycle Bin"}.`, !!r.errors.length,
-              log ? ["Put back", async () => {
-                try {
-                  const [back, errs] = await commands.putBack(log);
-                  await load();
-                  app.showToast(errs.length ? `Put back ${fmtN(back)} files; ${errs.length} couldn't be: ${errs[0][1]}` : `Put back ${fmtN(back)} files.`, !!errs.length);
-                } catch (e) { app.showToast(String(e), true); }
-              }] : undefined);
-          } catch (e) { app.showToast(String(e), true); }
+            const putBack = async () => {
+              try {
+                const [back, errs] = await commands.putBack(log!);
+                await load();
+                if (errs.length) say.problem(`Put back ${fmtN(back)} files; ${errs.length} couldn't be: ${errs[0][1]}`);
+                else say.note(`Put back ${fmtN(back)} files.`);
+              } catch (e) { say.fail("put the files back", e); }
+            };
+            const action = log ? { label: "Put back", run: putBack } : undefined;
+            if (r.errors.length) say.problem(`Moved ${fmtN(r.files)} files; ${r.errors.length} stayed: ${r.errors[0][1]}`, action);
+            else if (action) say.offer(`Moved ${plural(r.shots, "reject")} (${fmtBytes(r.bytes)}) to the ${os.trash}.`, action.label, action.run);
+            else say.note(`Moved ${plural(r.shots, "reject")} (${fmtBytes(r.bytes)}) to the ${os.trash}.`);
+          } catch (e) { say.fail(`move the rejects to the ${os.trash}`, e); }
         },
       };
-    } catch (e) { app.showToast(String(e), true); }
+    } catch (e) { say.fail(`move the rejects to the ${os.trash}`, e); }
   }
   // ---- Write this day's Lightroom sidecars (stream SAFE-DATA, named hunk, J6-04): preview first.
   // stream PUBLISH: the day's picks and the selection (each shot's main file: the RAW of a RAW+JPEG).
@@ -401,7 +428,7 @@
     const photo = (s: Shot) => s.kind !== "video";
     const selected = sel.targets().filter(photo).map((s) => s.view);
     const picks = (shots ?? []).filter((s) => photo(s) && marks.of(s).flag === "pick").map((s) => s.view);
-    if (!selected.length && !picks.length) { app.showToast("Select photos or pick some to export (clips can't be exported here)."); return; }
+    if (!selected.length && !picks.length) { say.note("Select photos or pick some to export (clips can't be exported here)."); return; }
     app.exportOpen = { title: dn.event || dn.date, current: [], picks, selected, event: dn.event };
   }
   async function writeSidecars() {
@@ -414,7 +441,7 @@
         p.skipped ? `${fmtN(p.skipped)} JPEG/HEIC photos can't have one (their marks stay in Siftshot)` : "",
         p.errors.length ? `${fmtN(p.errors.length)} can't be read: ${p.errors[0][1]}` : "",
       ].filter(Boolean);
-      if (!p.create && !p.update && !p.from_lightroom) { app.showToast(`Lightroom's sidecars for this day are up to date.${lines.length ? " " + lines.join("; ") + "." : ""}`); return; }
+      if (!p.create && !p.update && !p.from_lightroom) { say.note(`Lightroom's sidecars for this day are up to date.${lines.length ? " " + lines.join("; ") + "." : ""}`); return; }
       app.confirm = {
         title: "Keep this day in step with Lightroom?",
         body: `${lines.join("; ")}.${p.create_in_catalog ? ` Lightroom's catalog already has ${fmtN(p.create_in_catalog)} of these photos: in Lightroom, use Metadata › Save Metadata to Files on them first, then Read Metadata from Files after this.` : " In Lightroom, use Metadata › Read Metadata from Files to see them."}`,
@@ -425,20 +452,120 @@
             const [n, brought, errs] = await commands.sidecarsWrite(path);
             if (brought) await load();
             const done = [n ? `Wrote ${fmtN(n)} Lightroom sidecars` : "", brought ? `${fmtN(brought)} photos have Lightroom's marks now` : ""].filter(Boolean).join("; ") || "Nothing to do";
-            app.showToast(errs.length ? `${done}; ${errs.length} failed: ${errs[0][0].split(/[\\/]/).pop()}: ${errs[0][1]}` : `${done}.`, !!errs.length);
-          } catch (e) { app.showToast(String(e), true); }
+            if (errs.length) say.problem(`${done}; ${errs.length} failed: ${errs[0][0].split(/[\\/]/).pop()}: ${errs[0][1]}`);
+            else say.note(`${done}.`);
+          } catch (e) { say.fail("write the Lightroom sidecars", e); }
         },
       };
-    } catch (e) { app.showToast(String(e), true); }
+    } catch (e) { say.fail("read this day's Lightroom sidecars", e); }
   }
   function renameKey(e: KeyboardEvent) {
     if (e.key === "Enter") { e.preventDefault(); saveRename(); }
     else if (e.key === "Escape") { e.preventDefault(); renaming = false; }
   }
   $effect(() => { if (shots) perfMark("view:day", { shots: shots.length }); }); // perf trace (lib/perf.ts)
+
+  // ---- Safelight: the day's header as numerals ("8" big, "Saturday / November 2026" beside it) and the
+  // day done as a moment: what you kept, and the next step.
+  const date = $derived(dn.iso ? new Date(dn.iso + "T00:00:00") : null);
+  const dayNum = $derived(date ? date.getDate() : null);
+  const weekday = $derived(date ? date.toLocaleDateString(undefined, { weekday: "long" }) : "");
+  const monthYear = $derived(date ? date.toLocaleDateString(undefined, { month: "long", year: "numeric" }) : "");
+  /** Counts keep their width as they change (tabular figures, as wide as the day's total): no reflow. */
+  const digits = $derived(`${Math.max(1, fmtN(shots?.length ?? 0).length)}ch`);
+  let doneHidden = $state(false);
+  /** The day is done: every photo flagged, the whole day in view, nothing over it (loupe, Compare). */
+  const dayDoneNow = $derived(!!shots?.length && counts.photos > 0 && !counts.left && filter === "all" && !doneHidden && !app.viewer && !app.compare);
+  $effect(() => { if (counts.left) doneHidden = false; }); // shown again the next time the day is done
+  // A bulk flag's Undo toast comes first: the Moment waits until it's gone (it would hide the way back).
+  // Any message still waiting on you (Undo, Put back) holds the card back until it goes.
+  const undoShowing = $derived(!!say.current?.action && (say.current.tone === "done" || say.current.tone === "offer"));
+  let dayDone = $state(false);
+  $effect(() => { if (!dayDoneNow) dayDone = false; else if (!undoShowing) dayDone = true; });
+  const picked = $derived((shots ?? []).filter((s) => marks.of(s).flag === "pick"));
+  const pickedPhotos = $derived(picked.filter((s) => s.kind !== "video"));
+  /** The pick shown on the card: your highest rated, then the one the analysis suggested, then the first. */
+  const cover = $derived([...picked].sort((a, b) => (marks.of(b).rating - marks.of(a).rating) || (+!!cull[b.id]?.suggested - +!!cull[a.id]?.suggested))[0] ?? null);
+  /** Close calls (E-A4) you let go: good frames the keep-about-N cut dropped by a little. */
+  const closeList = $derived((shots ?? []).filter((s) => cull[s.id]?.close_call && marks.of(s).flag !== "pick"));
+  const closeCalls = $derived(closeList.length);
+  const doneStats = $derived.by((): MomentStat[] => {
+    const n = shots?.length ?? 0;
+    // Nothing kept: no keep rate to show off, only what was looked at.
+    if (!counts.picks) return [{ value: fmtN(counts.rejects), label: "rejected", tone: "muted" }];
+    const out: MomentStat[] = [
+      { value: fmtN(counts.picks), label: "kept", tone: "accent" },
+      { value: n ? String(Math.round((counts.picks / n) * 100)) : "0", unit: "%", label: "keep rate" },
+      { value: fmtN(counts.rejects), label: "rejected", tone: "muted" },
+    ];
+    const edited = picked.filter((s) => s.edited || !!stampOf(s)).length;
+    if (edited) out.push({ value: fmtN(edited), label: edited === 1 ? "pick edited" : "picks edited" });
+    return out;
+  });
+  /** The sentence says what the numbers can't (never the counts again). */
+  const doneBody = $derived(!counts.picks ? "Nothing kept from this day."
+    : closeCalls ? `${closeCalls === 1 ? "One close call" : "A few close calls"} went the other way: worth a second look before you deliver.`
+    : "Every frame has your call on it.");
+  const doneHeadline = $derived(!counts.picks ? `All ${fmtN(shots?.length ?? 0)} looked at.` : weekday ? `${weekday} is done.` : "This day is done.");
+  /** The close calls you let go, side by side (Survey), or the one in the loupe. */
+  function reviewCloseCalls() {
+    const list = closeList;
+    if (!list.length) return;
+    doneHidden = true;
+    if (list.length === 1) { app.viewer = { list, index: 0 }; return; }
+    openCompare(list, null, true);
+  }
+  /** The next day in the library (by date), if there is one. */
+  const nextDay = $derived.by(() => {
+    if (day.outside) return null;
+    const list = [...app.lib[stream]].sort((a, b) => a.name.localeCompare(b.name));
+    const i = list.findIndex((x) => x.path === day.path);
+    return i >= 0 ? list[i + 1] ?? null : null;
+  });
+  /** Edit on the picks: the loupe opens on the first in Edit, stepping through the picks only. */
+  function editPicks() {
+    const list = pickedPhotos;
+    if (!list.length) return;
+    app.openView = "edit";
+    app.viewer = { list, index: 0 };
+  }
+  // ---- Deliver (Safelight): Export, Publish, Look, Lightroom sidecars and the folder, one menu (the
+  // right-click menu's component: arrows, Enter, Esc), so the toolbar keeps to the day's own work.
+  let deliverBtn = $state<HTMLButtonElement>();
+  let deliverOpen = $state(false);
+  const deliverItems = $derived.by((): MenuItem[] => {
+    const photos = stream === "photos";
+    const items: MenuItem[] = [];
+    if (photos && shots?.length) items.push({ id: "export", label: "Export…", keys: kbd("export"), run: openExport });
+    if (photos && !day.outside && shots?.length) items.push({ id: "publish", label: "Publish…", run: openPublish });
+    if (photos && !day.outside) {
+      const t = sel.targets().filter((s) => s.kind !== "video");
+      items.push({ id: "look", label: t.length ? `Look… (${plural(t.length, "photo")})` : "Look… (select photos first)", keys: kbd("apply-look"), disabled: !t.length, run: () => looks.show(sel.targets()) });
+      items.push({ id: "sidecars", label: "Lightroom sidecars…", run: writeSidecars });
+    }
+    if (items.length) items.push("sep");
+    items.push({ id: "open-folder", label: "Open folder", run: () => commands.openPath(path) });
+    return items;
+  });
+  function openDeliver() {
+    if (!deliverBtn) return;
+    const r = deliverBtn.getBoundingClientRect();
+    openMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.left, clientY: r.bottom + 4 } as unknown as MouseEvent, deliverItems);
+    deliverOpen = true;
+  }
+  // Closed with Esc (or a click elsewhere): the focus comes back to the button, not to nowhere.
+  $effect(() => {
+    if (!deliverOpen || menu.items.length) return;
+    deliverOpen = false;
+    const a = document.activeElement;
+    if (!a || a === document.body) deliverBtn?.focus();
+  });
+  /** The day's one amber control: the next step, once there is one (every photo flagged, picks to edit). */
+  const nextStep = $derived(!day.outside && stream === "photos" && !!shots?.length && !counts.left && pickedPhotos.length > 0);
 </script>
 
-<div class="toolbar">
+<div class="toolbar day-bar" bind:this={dayBar}>
+  <div class="row head">
   <button class="btn ghost" type="button" onclick={() => app.showLibrary(stream)}><Icon name="back" /> All days</button>
   {#if renaming}
     <span class="day-rename" id="day-rename"><input id="day-rename-input" type="text" placeholder="Name of the day" bind:value={newName} onkeydown={renameKey} disabled={renameBusy} aria-label="Name of the day" />
@@ -446,23 +573,48 @@
       <button class="btn primary" type="button" id="day-rename-save" disabled={renameBusy} onclick={saveRename}>Rename</button>
       <button class="btn ghost" type="button" disabled={renameBusy} onclick={() => (renaming = false)}>Cancel</button></span>
   {:else}
-  <h1>{dn.event || dn.date}{#if dn.event}<span class="sub">{" · "}{dn.date}</span>{/if}</h1>
+  {#if date}
+    <h1 class="dated" aria-label={dn.event ? `${dn.event}, ${dn.date}` : dn.date}><span class="dnum num">{dayNum}</span><span class="dwm"><span>{weekday}</span><span>{monthYear}</span></span>{#if dn.event}<span class="ev">{dn.event}</span>{/if}</h1>
+  {:else}
+    <h1>{dn.event || dn.date}</h1>
+  {/if}
   {#if !day.outside && dn.iso}<button class="btn ghost small" type="button" id="day-rename-btn" onclick={startRename} title="Rename this day: everything you did to its photos follows">Rename…</button>{/if}
   {/if}
-  <span class="meta num">{day.outside ? `${plural(shots?.length ?? 0, stream === "videos" ? "clip" : "photo")} · not in your library` : plural(day.shots, stream === "videos" ? "clip" : "photo")}</span>
-  {#if shots?.length}<span class="meta num counts" id="day-counts">{#if counts.stacks}{plural(counts.stacks, "stack")} · {/if}<button type="button" class="link" id="count-left" onclick={() => (filter = "unflagged")} title="Photos without a flag yet (every frame of every stack)">{fmtN(counts.left)} left</button> · <button type="button" class="link" onclick={() => (filter = "picks")}>{plural(counts.picks, "pick")}</button> · <button type="button" class="link" onclick={() => (filter = "rejects")}>{plural(counts.rejects, "reject")}</button></span>{/if}
+  {#if day.outside || !shots?.length}<span class="meta num">{day.outside ? `${plural(shots?.length ?? 0, stream === "videos" ? "clip" : "photo")} · not in your library` : plural(day.shots, stream === "videos" ? "clip" : "photo")}</span>{/if}
+  {#if shots?.length}
+    <!-- Safelight: left, picks and rejects as big tabular numerals with small labels; the dots sit between them, never after the last. -->
+    <span class="num counts" id="day-counts" style:--digits={digits} title={plural(shots.length, stream === "videos" ? "clip" : "photo")}>
+      {#if counts.stacks}<span class="cl">{plural(counts.stacks, "stack")}</span><span class="sep" aria-hidden="true">·</span>{/if}
+      <button type="button" class="count" id="count-left" onclick={() => (filter = "unflagged")} title="Photos without a flag yet (every frame of every stack)"><b class="cn">{fmtN(counts.left)}</b> left</button>
+      <span class="sep" aria-hidden="true">·</span>
+      <button type="button" class="count" id="count-picks" onclick={() => (filter = "picks")}><b class="cn" class:kept={counts.picks > 0}>{fmtN(counts.picks)}</b> {counts.picks === 1 ? "pick" : "picks"}</button>
+      <span class="sep" aria-hidden="true">·</span>
+      <button type="button" class="count" id="count-rejects" onclick={() => (filter = "rejects")}><b class="cn">{fmtN(counts.rejects)}</b> {counts.rejects === 1 ? "reject" : "rejects"}</button>
+    </span>
+  {/if}
   {#if analysing}<span class="meta num" id="cull-progress">{progress.focus && progress.focus[1] ? `Analysing: checking focus ${fmtN(progress.focus[0])} of ${fmtN(progress.focus[1])}` : "Analysing…"}</span>
   {:else if facesPending && progress.faces}<span class="meta num" id="cull-progress" data-stage="faces">Checking faces {fmtN(progress.faces[0])} of {fmtN(progress.faces[1])}</span>
   {:else if progress.ready}<span class="meta" id="cull-progress" data-stage="ready">Hints ready</span>{/if}
   <span class="spacer"></span>
+  {#if nextStep}<button class="btn primary" type="button" id="day-edit-picks" onclick={editPicks} title="Every photo has a flag: edit the picks (the loupe steps through them only)">Edit the {fmtN(pickedPhotos.length)}</button>{/if}
+  <Zoom /><!-- Safelight: the tile size sits with the day, so the view row below never wraps to a third -->
+  {#if deliverItems.length > 1}
+    <button class="btn ghost" type="button" id="deliver-btn" bind:this={deliverBtn} aria-haspopup="menu" aria-expanded={deliverOpen} onclick={openDeliver}
+      title="Export, publish, apply a look, Lightroom sidecars, the day's folder">Deliver <span class="caret" aria-hidden="true">▾</span></button>
+  {:else}
+    <button class="btn ghost" type="button" onclick={() => commands.openPath(path)}>Open folder</button>
+  {/if}
+  </div>
+  {#if shots?.length || stream === "photos"}
+  <div class="row tools">
   {#if shots?.length}
     <FlagFilter bind:value={filter} suggested={{ count: counts.suggested, pending: facesPending }} />
-    {#if filter === "rejects" && counts.rejects && !day.outside}<button class="btn ghost" id="trash-rejects" type="button" onclick={trashRejects}>Move {plural(counts.rejects, "reject")} to {platform === "mac" ? "Trash" : "Recycle Bin"}…</button>{/if}
-    <button class="btn ghost" id="dust-filter" type="button" aria-pressed={dustOnly} disabled={dustBusy} onclick={toggleDust}>{dustBusy ? "Finding dust…" : dust && dustOnly ? `Dust · ${dust.photos.size}` : "Dust"}</button>
+    {#if filter === "rejects" && counts.rejects && !day.outside}<button class="btn ghost" id="trash-rejects" type="button" onclick={trashRejects}>Move {plural(counts.rejects, "reject")} to {os.trash}…</button>{/if}
+    <button class="btn ghost" id="dust-filter" type="button" aria-pressed={dustOnly} disabled={dustBusy} onclick={toggleDust}><span class="num">{dustBusy ? "Finding dust…" : dust && dustOnly ? `Dust · ${dust.photos.size}` : "Dust"}</span></button>
     {#if dustOnly && dust?.photos.size}<button class="btn ghost" id="dust-remove-day" type="button" disabled={dustBusy} onclick={removeDustDay}>Remove dust</button>{/if}
     {#if counts.stacks}<button class="btn ghost" type="button" id="stacks-all" aria-pressed={allOpen} onclick={() => { allOpen = !allOpen; expanded = new Set(); }} title={`Open every stack (${kbd("bursts-all")}); ${kbd("bursts")} opens the selected one`}>{allOpen ? "Close stacks" : "Open stacks"} <kbd>{kbd("bursts-all")}</kbd></button>{/if}
-    {#if readySuggestions && !day.outside}<button class="btn ghost" id="apply-suggestions" type="button" onclick={applyAllSuggestions} title="Apply every suggested edit of this day (your crops stay; one Undo takes them all back)">Apply all suggestions · {fmtN(readySuggestions)}</button>{/if}<!-- stream AIEDIT -->
-    {#if filter === "suggested" && counts.suggested && !day.outside}<button class="btn ghost" id="reject-suggested" type="button" onclick={rejectSuggested}>Reject these {fmtN(counts.suggested)}…</button>{/if}
+    {#if readySuggestions && !day.outside}<button class="btn ghost" id="apply-suggestions" type="button" onclick={applyAllSuggestions} title="Apply every suggested edit of this day (your crops stay; one Undo takes them all back)">Apply all suggestions · <span class="num">{fmtN(readySuggestions)}</span></button>{/if}<!-- stream AIEDIT -->
+    {#if filter === "suggested" && counts.suggested && !day.outside}<button class="btn ghost" id="reject-suggested" type="button" onclick={rejectSuggested}>Reject these <span class="num">{fmtN(counts.suggested)}</span>…</button>{/if}
     {#if !day.outside && stream === "photos"}<button class="btn ghost" id="compare-btn" type="button" onclick={() => { const f = sel.focusShot(); openCompare(compareSet(f, stackTargets(), shots ?? []), f); }} title="Compare the selected stack or photos side by side">Compare <kbd>{kbd("compare")}</kbd></button>
       <Coverage day={day.path} tick={coverageTick} />
       <CullToggles />
@@ -470,12 +622,8 @@
   {/if}
   {#if stream === "videos" && !day.outside && shots?.length}<PickedClips picks={(shots ?? []).filter((s) => s.kind === "video" && marks.of(s).flag === "pick")} />{/if}
   {#if stream === "photos"}<PersonChip />{/if}
-  <Zoom />
-  {#if !day.outside && stream === "photos"}<button class="btn ghost" type="button" id="write-sidecars" onclick={writeSidecars} title="Save picks, stars, labels, keywords and edits beside each RAW for Lightroom">Lightroom sidecars…</button>{/if}
-  {#if stream === "photos" && shots?.length}<button class="btn ghost" type="button" id="export-btn" onclick={openExport} title={`Export picks or the selection as JPEGs (${kbd("export")})`}>Export…</button>{/if}
-  {#if !day.outside && stream === "photos" && sel.targets().some((s) => s.kind !== "video")}<button class="btn ghost" type="button" id="looks-btn" onclick={() => looks.show(sel.targets())} title={`Apply a look (Club, Natural, yours) to the selected photos (${kbd("apply-look")})`}>Look…</button>{/if}<!-- stream UICLUB -->
-  {#if !day.outside && stream === "photos" && shots?.length}<button class="btn ghost" type="button" id="publish-btn" onclick={openPublish} title="Send picks or the selection to a Nexxara gallery">Publish…</button>{/if}
-  <button class="btn ghost" type="button" onclick={() => commands.openPath(path)}>Open folder</button>
+  </div>
+  {/if}
 </div>
 
 {#if !shots && loadError}
@@ -485,10 +633,6 @@
 {:else}
   {#if loadError}<p class="stale" id="day-error">Showing this day as it was last read. {loadError} <button class="btn" type="button" onclick={load}>Try again</button></p>{/if}
   <div class="days" class:tethered={app.tether?.running}>
-    {#if shots.length && counts.photos && !counts.left && filter === "all"}
-      <p class="done" id="day-done" role="status"><b>Day done.</b> All {plural(shots.length, stream === "videos" ? "clip" : "photo")} reviewed · {plural(counts.picks, "pick")} · {plural(counts.rejects, "reject")}. {#if !day.outside && stream === "photos"}Picks go into the Lightroom sidecars beside each RAW (JPEG-only photos keep theirs in Siftshot). Already in Lightroom? Select them there and choose Metadata › Read Metadata from Files.{/if}
-        <button class="link" type="button" onclick={() => (filter = "picks")}>Show picks</button></p>
-    {/if}
     {#if !visible.length && filter !== "all"}<p class="none">No {FILTERS.find(([v]) => v === filter)?.[1].toLowerCase()} in this day. <button class="link" type="button" onclick={() => (filter = "all")}>Show all</button></p>{/if}
     {#each sections as sec (sec.seg?.number ?? 0)}
       {#if sec.seg}
@@ -516,21 +660,61 @@
   </div>
 {/if}
 
+{#if dayDone && shots}
+  <!-- Safelight: the day done is a Moment pinned over the day (held while a bulk flag's Undo toast is up). -->
+  {#snippet coverPick()}
+    {#if cover}<img src={thumbUrl(cover.thumb, 480)} alt={`${cover.name}, one of your picks`} decoding="async" draggable="false" />{/if}
+  {/snippet}
+  <Moment id="day-done" pinned onclose={() => (doneHidden = true)} icon={counts.picks ? "done" : "none"} headline={doneHeadline} body={doneBody} stats={doneStats}
+    media={cover ? coverPick : undefined}>
+    {#snippet note()}
+      {#if !day.outside && stream === "photos" && counts.picks}<p>Your picks reach Lightroom through the sidecars beside each RAW (Deliver › Lightroom sidecars…).</p>{/if}
+    {/snippet}
+    {#if !day.outside && stream === "photos" && pickedPhotos.length}<button class="btn primary big" type="button" id="day-done-edit" onclick={editPicks}>Edit the {fmtN(pickedPhotos.length)}</button>
+    {:else if counts.picks}<button class="btn primary big" type="button" onclick={() => { doneHidden = true; filter = "picks"; }}>Show picks</button>{/if}
+    {#if closeCalls}<button class={counts.picks ? "btn big" : "btn primary big"} type="button" id="day-done-close-calls" onclick={reviewCloseCalls}
+      title={closeCalls > 1 ? "Side by side (Survey): good frames the keep-about-N cut dropped by a little" : "A good frame the keep-about-N cut dropped by a little"}>Review {plural(closeCalls, "close call")}</button>{/if}
+    {#if !day.outside && stream === "photos" && counts.picks}<button class="btn big" type="button" id="day-done-publish" onclick={() => { doneHidden = true; openPublish(); }}>Publish…</button>{/if}
+    {#if nextDay}<button class={counts.picks || closeCalls ? "btn big" : "btn primary big"} type="button" id="day-done-next" title={dayName(nextDay.name).date} onclick={() => app.showDay(stream, nextDay!)}>Next day <span aria-hidden="true">→</span></button>{/if}
+    <button class="btn ghost big" type="button" id="day-done-close" onclick={() => (doneHidden = true)}>Close</button>
+  </Moment>
+{/if}
+
 <style>
   .days { padding: 14px 24px 24px; }
   .days.tethered { padding-bottom: 90px; } /* room for the tether bar */
   .segment-head { display: flex; align-items: center; gap: 10px; margin: 22px 0 10px; }
   .segment-head:first-child { margin-top: 4px; }
   .segment-head .num { font: 600 var(--step-1) var(--font-display); color: var(--accent-text); min-width: 2ch; }
-  .sub { color: var(--muted); font-weight: 400; }
+  /* Safelight: the date as a numeral, the weekday and month beside it, then the day's name. */
+  .dated { display: inline-flex; align-items: center; gap: 10px; }
+  .dnum { font: 700 var(--step-3)/1 var(--font-display); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; min-width: 2ch; text-align: right; }
+  .dwm { display: grid; font: 500 var(--step--1)/1.2 var(--font-ui); color: var(--muted); }
+  .dwm span:first-child { color: var(--fg); font-weight: 600; }
+  .ev { margin-left: 4px; }
+  /* Two rows by purpose: the day (who, how far, the next step, Deliver), then how you look at it. */
+  .day-bar { flex-direction: column; align-items: stretch; gap: 10px; }
+  .day-bar .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
+  /* The day's own row never wraps: a progress line appearing mid-cull must not push the photos down. */
+  .day-bar .row.head { flex-wrap: nowrap; }
+  .day-bar .row.head > :is(h1, #cull-progress) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .day-bar .row.head > #cull-progress { flex: 0 1 auto; }
+  .day-bar .tools { gap: 4px 6px; }
+  .day-bar .tools > .btn.ghost, .day-bar .tools :global(.btn.ghost) { padding-inline: 10px; }
+  .counts { display: inline-flex; align-items: baseline; gap: 10px; color: var(--muted); }
+  .counts .count, .counts .cl { font-size: var(--step--1); }
+  .counts .sep { color: var(--faint); }
+  .counts .count { border: 0; background: none; padding: 2px 4px; margin: 0 -4px; border-radius: var(--r1); font-family: inherit; color: inherit; cursor: default; display: inline-flex; align-items: baseline; gap: 4px; }
+  .counts .count:hover { color: var(--fg); background: var(--raised); }
+  .counts .count:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
+  .counts .cn { display: inline-block; min-width: var(--digits, 2ch); text-align: right; font: 700 var(--step-2)/1 var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--fg); }
+  .counts .cn.kept { color: var(--accent-text); }
+  .caret { font-size: var(--step--1); }
   /* Stream F (J13-09, J3-10): the hint bar stays on screen at the bottom of the pane, not after the last tile. */
   .days :global(.day-keys) { position: sticky; bottom: 0; z-index: 3; margin: 24px -24px -24px; padding: 8px 24px; background: var(--bg); border-top: 1px solid var(--line); }
   .days.tethered :global(.day-keys) { position: static; } /* the tether bar floats there */
   .btn[aria-pressed="true"] { color: var(--fg); background: var(--raised); }
   .stale, .none { margin: 12px 24px 0; color: var(--muted); }
-  .done { margin: 4px 0 14px; padding: 10px 14px; border-radius: var(--r2); background: var(--raised); }
-  .counts .link { color: inherit; text-decoration: none; }
-  .counts .link:hover { text-decoration: underline; }
   .link { border: 0; background: none; padding: 0; font: inherit; color: var(--fg); text-decoration: underline; cursor: default; }
   .day-rename { display: inline-flex; gap: 8px; align-items: center; }
   .day-rename input[type=text] { width: 24ch; padding: 4px 8px; border-radius: var(--r2); border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; }

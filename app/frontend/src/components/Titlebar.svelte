@@ -4,6 +4,7 @@
   // macOS keeps its traffic lights inset into this bar; Linux keeps its native frame (no bar here).
   import { kbd, platform } from "../lib/format";
   import { app } from "../lib/state.svelte";
+  import { say } from "../lib/messages.svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { commands } from "../lib/bindings";
   import ReachBadge from "./ReachBadge.svelte"; // stream DESKUI: the phone library, reachable from where
@@ -35,7 +36,7 @@
       // stream ONBOARD (J12-04)
       "sep",
       { label: "Report a problem…", run: () => (app.reportOpen = true) },
-      { label: "Show logs", run: () => commands.showLogs().catch((e) => app.showToast(String(e), true)) },
+      { label: "Show logs", run: () => commands.showLogs().catch((e) => say.fail("show the logs", e)) },
       "sep",
       { label: `Siftshot ${app.info?.version ?? ""}`, run: () => {}, disabled: true },
     ],

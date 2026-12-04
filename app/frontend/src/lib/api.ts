@@ -5,8 +5,8 @@ import { convertFileSrc } from "@tauri-apps/api/core";
  *  again with its edit (after every plain tile); by default sizes of 1280 px and up count as "view", smaller as grid
  *  tiles. `r`: a retry after the server cancelled the request. `e`: draw it with the photo's edit (its stamp,
  *  `stampOf` in lib/editstamps.svelte.ts; stream D2). Never for the develop view's WebGL source, which adds the edit itself. */
-export const thumbUrl = (path: string, w = 480, p?: "view" | "pre" | "edit", r = 0, e?: string | null) =>
-  `${convertFileSrc(path, "thumb")}?w=${w}${p ? `&p=${p}` : ""}${r ? `&r=${r}` : ""}${e ? `&e=${e}` : ""}`;
+export const thumbUrl = (path: string, w = 480, p?: "view" | "pre" | "edit", r = 0, stamp?: string | null) =>
+  `${convertFileSrc(path, "thumb")}?w=${w}${p ? `&p=${p}` : ""}${r ? `&r=${r}` : ""}${stamp ? `&e=${stamp}` : ""}`;
 
 /** ADR 0023: the Edit view's source picture: a raw developed from its sensor data (the export's
  *  starting point), else the plain picture. */

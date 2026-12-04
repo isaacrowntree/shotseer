@@ -4,14 +4,14 @@
   // It is one file: see it, reset it, take it to another computer or share it with a second shooter.
   import { commands } from "../lib/bindings";
   import type { ProfileInfo } from "../lib/bindings";
-  import { app } from "../lib/state.svelte";
+  import { say, problemText } from "../lib/messages.svelte";
 
   let info = $state<ProfileInfo | null>(null);
   let none = $state<string | null>(null);
-  const load = () => commands.profileInfo().then((i) => { info = i; none = null; }).catch((e) => { none = String(e); });
+  const load = () => commands.profileInfo().then((i) => { info = i; none = null; }).catch((e) => { none = problemText(e, "read the culling profile"); });
   $effect(() => { load(); });
   async function act(f: () => Promise<unknown>, done?: string) {
-    try { const r = await f(); await load(); if (done && r !== null) app.showToast(done); } catch (e) { app.showToast(String(e), true); }
+    try { const r = await f(); await load(); if (done && r !== null) say.note(done); } catch (e) { say.fail("change the culling profile", e); }
   }
 </script>
 

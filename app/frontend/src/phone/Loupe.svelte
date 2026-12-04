@@ -113,9 +113,14 @@
     info = info ? null : await api.photo(shot.id).catch(() => ({}));
   }
 
-  const label = $derived(
-    phase === "preparing" ? "Preparing…" : phase === "big" ? `Get clip (${bytes(shot.bytes)})` : phase === "error" ? "Try again" : "Share",
-  );
+  /** The share button's words in each phase. */
+  const LABELS: Record<typeof phase, () => string> = {
+    preparing: () => "Preparing…",
+    big: () => `Get clip (${bytes(shot.bytes)})`,
+    error: () => "Try again",
+    ready: () => "Share",
+  };
+  const label = $derived(LABELS[phase]());
 </script>
 
 <svelte:window onkeydown={keydown} />

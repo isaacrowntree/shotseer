@@ -56,9 +56,9 @@
   let hiddenAt = 0;
 
   const top = $derived(stack.length ? stack[stack.length - 1] : null);
-  const title = $derived(
-    top ? top.title : tab === "days" ? "Days" : tab === "collections" ? "Collections" : tab === "search" ? "Search" : (me?.server ?? "Siftshot"),
-  );
+  /** Each tab's title; the library's is the computer's name. */
+  const TAB_TITLES: Record<Tab, string | null> = { library: null, days: "Days", collections: "Collections", search: "Search" };
+  const title = $derived(top ? top.title : (TAB_TITLES[tab] ?? me?.server ?? "Siftshot"));
 
   $effect(() => {
     try {

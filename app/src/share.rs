@@ -51,7 +51,7 @@ pub(crate) fn share_files(app: AppHandle, files: Vec<String>) -> Res<()> {
         return Err("Nothing to share: the files aren't there any more".into());
     }
     #[cfg(target_os = "macos")]
-    return crate::platform::share(&app, files);
+    return crate::platform::share(&app, files).map_err(Problem::said);
     // Stream G2: the Windows share sheet (DataTransferManager), opened over the main window.
     #[cfg(windows)]
     {
@@ -69,7 +69,7 @@ pub(crate) fn share_files(app: AppHandle, files: Vec<String>) -> Res<()> {
         .map_err(err)?;
         return match rx.recv() {
             Ok(Ok(())) => Ok(()),
-            Ok(Err(e)) => Err(format!("Couldn't open the share sheet ({e}): Copy picture or Export instead")),
+            Ok(Err(e)) => Err(Problem::said(format!("Couldn't open the share sheet ({e}): Copy picture or Export instead"))),
             Err(_) => Err("Couldn't open the share sheet".into()),
         };
     }
@@ -126,7 +126,7 @@ pub(crate) async fn drag_out(window: tauri::WebviewWindow, paths: Vec<String>, h
         .map_err(err)?;
     match rx.recv() {
         Ok(Ok(())) => Ok(n),
-        Ok(Err(e)) => Err(format!("Couldn't drag out of Siftshot here ({e}): use Copy path or {} instead", reveal_words())),
+        Ok(Err(e)) => Err(Problem::said(format!("Couldn't drag out of Siftshot here ({e}): use Copy path or {} instead", reveal_words()))),
         Err(_) => Err("Couldn't drag out of Siftshot here".into()),
     }
 }

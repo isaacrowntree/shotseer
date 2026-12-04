@@ -74,7 +74,7 @@ pub(crate) fn on_tray_menu(app: &AppHandle, id: &str) {
         "quit" => app.exit(0),
         "tray-phone" => {
             if let Err(e) = crate::mobile::set_on(app, !crate::mobile::is_on()) {
-                let _ = ToastEvent(e).emit(app);
+                let _ = ToastEvent(e.to_string()).emit(app);
             }
         }
         "tray-sync" | "tray-updates" | "tray-settings" => {

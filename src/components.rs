@@ -245,7 +245,7 @@ impl Status {
 
     /// Checking failed: an installed copy keeps working ("ok"); otherwise it can't be offered now.
     fn failed(&mut self, e: &anyhow::Error) {
-        let p = Problem::of(e, true);
+        let p = component_problem(e, true);
         self.action = if self.installed.is_some() { "ok" } else { "error" };
         self.note = Some(if self.installed.is_some() { format!("{} This version keeps working.", p.sentence) } else { p.sentence.clone() });
         self.problem = Some(p);
@@ -597,96 +597,32 @@ impl Read for Watched {
 
 // ---------- what went wrong, in words (D10: a sentence, what to do, then the detail) ----------
 
-/// A failed check or install as the user reads it.
-#[derive(Debug, Clone, Serialize, specta::Type, PartialEq, Eq)]
-pub struct Problem {
-    /// "offline" | "stalled" | "cancelled" | "space" | "denied" | "damaged" | "other"
-    pub kind: &'static str,
-    /// What happened, in a plain sentence.
-    pub sentence: String,
-    /// What to do about it.
-    pub todo: String,
-    /// The raw error chain (behind "Details").
-    pub detail: String,
-}
+pub use crate::problem::{Problem, ProblemKind};
 
-impl Problem {
-    /// Classify an error from checking (`checking`) or installing a component.
-    pub fn of(e: &anyhow::Error, checking: bool) -> Problem {
-        let detail = format!("{e:#}");
-        let kind = kind_of(e);
-        let (sentence, todo) = match kind {
-            "offline" if checking => ("Couldn't reach the download site.", "Check your internet connection, then Try again."),
-            "offline" => {
-                ("The download couldn't reach its site.", "Check your internet connection, then Try again. What was installed still works.")
-            }
-            "stalled" => (
-                "The download stopped: no data arrived for a while.",
-                "Check your connection, then Try again. What was installed still works.",
-            ),
-            "cancelled" => ("Cancelled.", "Nothing was changed. Install it whenever you like."),
-            "space" => ("The disk is full.", "Free some space, then Try again. What was installed still works."),
-            "denied" => (
-                "Siftshot wasn't allowed to write its downloads (security software may have blocked a file).",
-                "Allow Siftshot in your security software, or Try again. What was installed still works.",
-            ),
-            "damaged" => ("The download arrived damaged.", "Try again. What was installed still works."),
-            _ if checking => ("Couldn't check for the latest version.", "Try again later."),
-            _ => ("The install didn't finish.", "Try again. What was installed still works."),
-        };
-        Problem { kind, sentence: sentence.into(), todo: todo.into(), detail }
-    }
-}
-
-fn kind_of(e: &anyhow::Error) -> &'static str {
-    use std::io::ErrorKind as K;
-    for c in e.chain() {
-        if let Some(s) = c.downcast_ref::<Stopped>() {
-            return if *s == Stopped::Cancelled { "cancelled" } else { "stalled" };
+/// A failed check (`checking`) or install of a component, in its own words (ADR 0030: the kind is the
+/// shared classifier's; components say what it means for a download).
+pub fn component_problem(e: &anyhow::Error, checking: bool) -> Problem {
+    use ProblemKind as K;
+    let p = Problem::of(e);
+    let (sentence, todo) = match p.kind {
+        K::Offline if checking => ("Couldn't reach the download site.", "Check your internet connection, then Try again."),
+        K::Offline => {
+            ("The download couldn't reach its site.", "Check your internet connection, then Try again. What was installed still works.")
         }
-        if let Some(u) = c.downcast_ref::<ureq::Error>() {
-            match u {
-                ureq::Error::HostNotFound | ureq::Error::ConnectionFailed | ureq::Error::Timeout(_) => return "offline",
-                ureq::Error::Io(io) => return io_kind(io).unwrap_or("offline"),
-                _ => {}
-            }
+        K::Stalled => {
+            ("The download stopped: no data arrived for a while.", "Check your connection, then Try again. What was installed still works.")
         }
-        if let Some(io) = c.downcast_ref::<std::io::Error>() {
-            if let Some(s) = io.get_ref().and_then(|i| i.downcast_ref::<Stopped>()) {
-                return if *s == Stopped::Cancelled { "cancelled" } else { "stalled" };
-            }
-            if let Some(k) = io_kind(io) {
-                return k;
-            }
-            if matches!(io.kind(), K::UnexpectedEof) {
-                return "offline";
-            }
-        }
-    }
-    let s = format!("{e:#}").to_ascii_lowercase();
-    MESSAGE_CLASSES.iter().find(|(_, words)| words.iter().any(|w| s.contains(w))).map_or("other", |(class, _)| class)
-}
-
-/// A failure's class by the words of its message, when no error kind said: first row that matches.
-const MESSAGE_CLASSES: &[(&str, &[&str])] =
-    &[("damaged", &["checksum", "cut short"]), ("offline", &["dns", "lookup", "connection", "network", "timed out", "unreachable"])];
-
-fn io_kind(io: &std::io::Error) -> Option<&'static str> {
-    use std::io::ErrorKind as K;
-    match io.kind() {
-        K::StorageFull | K::QuotaExceeded => Some("space"),
-        K::PermissionDenied | K::ReadOnlyFilesystem => Some("denied"),
-        K::ConnectionRefused
-        | K::ConnectionReset
-        | K::ConnectionAborted
-        | K::NotConnected
-        | K::TimedOut
-        | K::HostUnreachable
-        | K::NetworkUnreachable
-        | K::NetworkDown
-        | K::AddrNotAvailable => Some("offline"),
-        _ => None,
-    }
+        K::Cancelled => ("Cancelled.", "Nothing was changed. Install it whenever you like."),
+        K::Space => ("The disk is full.", "Free some space, then Try again. What was installed still works."),
+        K::Denied => (
+            "Siftshot wasn't allowed to write its downloads (security software may have blocked a file).",
+            "Allow Siftshot in your security software, or Try again. What was installed still works.",
+        ),
+        K::Damaged => ("The download arrived damaged.", "Try again. What was installed still works."),
+        _ if checking => ("Couldn't check for the latest version.", "Try again later."),
+        _ => ("The install didn't finish.", "Try again. What was installed still works."),
+    };
+    p.worded(sentence, todo)
 }
 
 // ---------- latest versions ----------
@@ -1831,7 +1767,7 @@ fn human(b: u64) -> String {
 pub fn room_for(need: u64, free: Option<u64>, root: &Path) -> Result<(), Problem> {
     match free {
         Some(f) if f < need => Err(Problem {
-            kind: "space",
+            kind: ProblemKind::Space,
             sentence: format!("These downloads need {} free on the disk that holds Siftshot's data, and it has {}.", human(need), human(f)),
             todo: "Free some space (or pick fewer downloads), then Try again. Nothing was downloaded.".into(),
             detail: format!("{} needs {need} bytes, {f} available", root.display()),
@@ -1871,7 +1807,7 @@ pub fn install_with(rows: &[Status], only: Option<&[String]>, ctl: &Ctl, progres
             r.fail(
                 s,
                 Problem {
-                    kind: "other",
+                    kind: ProblemKind::Other,
                     sentence: format!("{} needs the {title}.", s.title),
                     todo: format!("Install the {title} too."),
                     detail: format!("{} needs {need}", s.id),
@@ -1884,8 +1820,8 @@ pub fn install_with(rows: &[Status], only: Option<&[String]>, ctl: &Ctl, progres
             Ok(Outcome::Installed) => r.installed.push(s.id.to_string()),
             Ok(Outcome::Restart) => r.restart.push(s.id.to_string()),
             Err(e) => {
-                let p = Problem::of(&e, false);
-                let stop = p.kind == "cancelled";
+                let p = component_problem(&e, false);
+                let stop = p.kind == ProblemKind::Cancelled;
                 r.fail(s, p);
                 if stop {
                     break;
@@ -3063,7 +2999,7 @@ mod install_tests {
         let r = install_with(&rows, Some(&ids(&["stall"])), &c, &mut |_, _, _, _| {});
         assert!(started.elapsed() < Duration::from_secs(10), "gave up after the stall timeout, not never");
         let (id, p) = &r.problems[0];
-        assert_eq!((id.as_str(), p.kind), ("stall", "stalled"));
+        assert_eq!((id.as_str(), p.kind), ("stall", ProblemKind::Stalled));
         assert_eq!(p.sentence, "The download stopped: no data arrived for a while.");
         assert!(p.todo.contains("Try again") && p.todo.contains("still works"), "{}", p.todo);
         assert!(installed_in(d.path(), "stall").is_none() && !d.path().join("stall.new").exists());
@@ -3121,7 +3057,7 @@ mod install_tests {
             }
         });
         assert!(started.elapsed() < Duration::from_secs(3), "stopped promptly");
-        assert_eq!(r.problems[0].1.kind, "cancelled");
+        assert_eq!(r.problems[0].1.kind, ProblemKind::Cancelled);
         assert_eq!(installed_in(d.path(), "slow").unwrap().version, "1", "the working copy is untouched");
         assert!(!d.path().join("slow.new").exists());
     }
@@ -3134,7 +3070,7 @@ mod install_tests {
         assert_eq!(s.action, "error");
         assert_eq!(s.note.as_deref(), Some("Couldn't reach the download site."));
         let p = s.problem.as_ref().unwrap();
-        assert_eq!(p.kind, "offline");
+        assert_eq!(p.kind, ProblemKind::Offline);
         assert!(p.detail.contains("127.0.0.1:1"), "the raw error is kept for Details: {}", p.detail);
         assert!(!s.note.as_deref().unwrap().contains("http"), "no URLs in the sentence");
     }
@@ -3147,7 +3083,7 @@ mod install_tests {
         let c = Ctl { free: Some(1_000_000), ..ctl(d.path()) };
         let r = install_with(&rows, None, &c, &mut |_, _, _, _| {});
         let p = &r.problems[0].1;
-        assert_eq!(p.kind, "space");
+        assert_eq!(p.kind, ProblemKind::Space);
         assert!(p.sentence.contains("need") && p.sentence.contains("MB"), "{}", p.sentence);
         assert_eq!(site.hits("/big/a.bin"), 0, "nothing was downloaded");
         assert!(r.installed.is_empty());
@@ -3219,12 +3155,12 @@ mod install_tests {
     #[test]
     fn problems_by_cause() {
         let full: anyhow::Error = std::io::Error::from(std::io::ErrorKind::StorageFull).into();
-        assert_eq!(Problem::of(&full, false).kind, "space");
+        assert_eq!(component_problem(&full, false).kind, ProblemKind::Space);
         let denied: anyhow::Error = std::io::Error::from(std::io::ErrorKind::PermissionDenied).into();
-        assert_eq!(Problem::of(&denied, false).kind, "denied");
+        assert_eq!(component_problem(&denied, false).kind, ProblemKind::Denied);
         let damaged = anyhow!("https://x didn't match its published checksum (damaged or tampered download)");
-        assert_eq!(Problem::of(&damaged, false).kind, "damaged");
+        assert_eq!(component_problem(&damaged, false).kind, ProblemKind::Damaged);
         let stalled: anyhow::Error = std::io::Error::other(Stopped::Stalled).into();
-        assert_eq!(Problem::of(&stalled.context("GET x"), false).kind, "stalled");
+        assert_eq!(component_problem(&stalled.context("GET x"), false).kind, ProblemKind::Stalled);
     }
 }

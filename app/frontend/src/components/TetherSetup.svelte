@@ -4,6 +4,7 @@
   // address this computer can be reached on, short steps per brand (D9), and the camera's connection
   // test answered live from the receiver's status; for phones, the pairing code and the paired phones.
   import { app } from "../lib/state.svelte";
+  import { say } from "../lib/messages.svelte";
   import { commands, events } from "../lib/bindings";
   import type { TetherStatus_Serialize as TetherStatus, PhoneInfo, UsbStatus } from "../lib/bindings";
   import type { Settings, TetherInfo } from "../lib/types";
@@ -64,15 +65,15 @@
 
   async function newPassword() { value.password = await commands.tetherNewPassword(); }
   async function copy() {
-    try { await navigator.clipboard.writeText(value.password); app.showToast("Password copied"); } catch (e) { app.showToast(String(e), true); }
+    try { await navigator.clipboard.writeText(value.password); say.note("Password copied"); } catch (e) { say.fail("copy the password", e); }
   }
-  async function unlock() { try { await commands.tetherUnlock(); } catch (e) { app.showToast(String(e), true); } }
+  async function unlock() { try { await commands.tetherUnlock(); } catch (e) { say.fail("unlock the camera's login", e); } }
 
   // Phones.
-  async function pair() { try { await commands.tetherPhonePair(); await refreshPhone(); } catch (e) { app.showToast(String(e), true); } }
-  async function stopPairing() { try { await commands.tetherPhoneStopPairing(); await refreshPhone(); } catch (e) { app.showToast(String(e), true); } }
+  async function pair() { try { await commands.tetherPhonePair(); await refreshPhone(); } catch (e) { say.fail("show a pairing code", e); } }
+  async function stopPairing() { try { await commands.tetherPhoneStopPairing(); await refreshPhone(); } catch (e) { say.fail("stop pairing", e); } }
   async function forget(id: string, name: string) {
-    try { await commands.tetherPhoneForget(id); app.showToast(`Forgot ${name}: it pairs again with a new code`); await refreshPhone(); } catch (e) { app.showToast(String(e), true); }
+    try { await commands.tetherPhoneForget(id); say.note(`Forgot ${name}: it pairs again with a new code`); await refreshPhone(); } catch (e) { say.fail(`forget ${name}`, e); }
   }
   const pairing = $derived(phone?.pairing && phone.pairing.until_ms > now ? phone.pairing : null);
   const spaced = (c: string) => (c.length === 6 ? `${c.slice(0, 3)} ${c.slice(3)}` : c);

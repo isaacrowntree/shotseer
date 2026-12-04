@@ -4,8 +4,9 @@
   // stream ONBOARD (J12-01/03/11/14/17): closable while installing (progress carries on in the sidebar),
   // Cancel, Try again, plain sentences with the raw detail behind "Details", Reinstall / Remove per row.
   import { app } from "../lib/state.svelte";
+  import { say } from "../lib/messages.svelte";
   import { commands } from "../lib/bindings";
-  import { platform } from "../lib/format";
+  import { os } from "../lib/format";
   import type { ComponentStatus } from "../lib/types";
 
   let dlg: HTMLDialogElement;
@@ -17,7 +18,7 @@
   // Every failed check is the network: one sentence for all of them instead of one per row.
   const offline = $derived(failed.length > 0 && failed.every((r) => r.problem?.kind === "offline"));
   const gb = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`);
-  const here = platform === "mac" ? "this Mac" : "this PC";
+  const here = os.thisComputer;
   const label: Record<string, string> = { ok: "Up to date", install: "Not installed", update: "Update available", system: `Already on ${here}`, error: "Unavailable" };
   const appLabel: Record<string, string> = {
     "self-built": "Built from source", pending: "Restart to finish updating", available: "Update available", "up-to-date": "Up to date",
@@ -62,12 +63,12 @@
           {#if a.error}<dt></dt><dd><details><summary>Details</summary><code class="raw">{a.error}</code></details></dd>{/if}
         </dl>
         {#if c.appProgress !== null}
-          <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={c.appProgress}><span style:width={`${c.appProgress}%`}></span></div>
+          <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={c.appProgress}><span style:--f={(c.appProgress / 100).toFixed(3)}></span></div>
           <span class="what">{c.appProgress < 100 ? `Downloading… ${c.appProgress}%` : "Restarting into the new version…"}</span>
         {:else if a.status === "available"}
           <button class="btn primary small" type="button" id="app-update" onclick={() => app.comp.updateApp()} disabled={c.installing}>Update and restart</button>
         {:else if a.status === "pending"}
-          <button class="btn primary small" type="button" onclick={() => commands.restartApp().catch((e) => app.showToast(String(e), true))}>Restart now</button>
+          <button class="btn primary small" type="button" onclick={() => commands.restartApp().catch((e) => say.fail("restart Siftshot", e))}>Restart now</button>
         {/if}
       </section>
     {/if}
@@ -89,7 +90,7 @@
           {#if p}<dt></dt><dd><details><summary>Details</summary><code class="raw">{p.detail}</code></details></dd>{/if}
         </dl>
         {#if pr && c.installing}
-          <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax={pr.total} aria-valuenow={pr.got}><span style:width={`${Math.min(100, (100 * pr.got) / Math.max(1, pr.total))}%`}></span></div>
+          <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax={pr.total} aria-valuenow={pr.got}><span style:--f={Math.min(1, pr.got / Math.max(1, pr.total)).toFixed(3)}></span></div>
           <span class="what">{pr.what || `${gb(pr.got)} of ${gb(pr.total)}`}</span>
         {:else if !c.installing && !r.built_in}
           <div class="acts">
@@ -100,7 +101,7 @@
             {/if}
             {#if removable(r)}
               <button class="btn small ghost" type="button" data-act="remove" onclick={() => c.remove(r)}>Remove</button>
-              {#if r.folder}<button class="btn small ghost" type="button" data-act="show" onclick={() => commands.reveal(r.folder!).catch((e) => app.showToast(String(e), true))}>{platform === "mac" ? "Show in Finder" : "Show in folder"}</button>{/if}
+              {#if r.folder}<button class="btn small ghost" type="button" data-act="show" onclick={() => commands.reveal(r.folder!).catch((e) => say.fail("show the folder", e))}>{os.reveal}</button>{/if}
             {/if}
           </div>
         {/if}
@@ -121,7 +122,7 @@
     <span class="spacer"></span>
     <button class="btn" type="button" id="components-close" onclick={close}>{todo.length && !c.done && !c.installing ? "Later" : "Close"}</button>
     {#if c.restart}
-      <button class="btn primary" type="button" onclick={() => commands.restartApp().catch((e) => app.showToast(String(e), true))}>Restart Siftshot</button>
+      <button class="btn primary" type="button" onclick={() => commands.restartApp().catch((e) => say.fail("restart Siftshot", e))}>Restart Siftshot</button>
     {:else if todo.length && !c.installing}
       <button class="btn primary" type="button" id="components-install" onclick={() => app.comp.install()} disabled={c.checking}>
         {`${todo.some((r) => r.action === "install") ? "Install all" : "Update all"} (${gb(bytes)})`}
@@ -143,8 +144,10 @@
   .head { display: flex; align-items: baseline; gap: 10px; }
   h2 { margin: 0; font: 600 var(--step-0) var(--font-display); }
   .state { margin-left: auto; font-size: var(--step--1); color: var(--muted); }
-  .state.install, .state.update { color: var(--accent-text); font-weight: 600; }
-  .state.error { color: var(--danger, oklch(0.65 0.2 25)); }
+  /* Quiet when nothing's to do ("Up to date", class ok); a row with something to do is told by weight, not amber. */
+  .state.ok { color: var(--muted); }
+  .state.install, .state.update { color: var(--fg); font-weight: 600; }
+  .state.error { color: var(--danger); }
   .purpose, .without { margin: 0; color: var(--muted); }
   .without { font-size: var(--step--1); }
   dl { margin: 4px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: var(--step--1); }
@@ -156,12 +159,12 @@
   .raw { display: block; white-space: pre-wrap; font-size: var(--step--1); color: var(--muted); user-select: text; }
   summary { cursor: default; color: var(--muted); }
   .bar { height: 6px; border-radius: 99px; background: var(--line); overflow: hidden; margin-top: 6px; }
-  .bar span { display: block; height: 100%; background: var(--accent); transition: width 0.2s; }
+  .bar span { display: block; height: 100%; background: var(--fg); transform: scaleX(var(--f, 0)); transform-origin: left; transition: transform var(--t-glide) linear; }
   .small { justify-self: start; margin-top: 6px; }
   .acts { display: flex; gap: 8px; flex-wrap: wrap; }
   .what { font-size: var(--step--1); color: var(--muted); font-variant-numeric: tabular-nums; }
-  .err { color: var(--danger, oklch(0.65 0.2 25)); margin: 0; white-space: pre-line; }
-  .ok { color: var(--accent-text); margin: 0; }
+  .err { color: var(--danger); margin: 0; white-space: pre-line; }
+  p.ok { color: var(--ok); margin: 0; }
   .hint { color: var(--muted); margin: 0; font-size: var(--step--1); }
   .loading { display: flex; gap: 10px; align-items: center; color: var(--muted); }
   footer { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px 18px; border-top: 1px solid var(--line); }

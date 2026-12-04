@@ -3,9 +3,10 @@
   // photos, and their faces for corrections (not this person, move to a new person, cover, name,
   // hide, merge, forget).
   import { app } from "../lib/state.svelte";
+  import { say } from "../lib/messages.svelte";
   import { people, type FaceCard } from "../lib/people.svelte";
   import { commands } from "../lib/bindings";
-  import { fmtN, platform, plural } from "../lib/format";
+  import { fmtN, os, plural } from "../lib/format";
   import Tile from "../components/Tile.svelte";
   import Grid from "../components/Grid.svelte";
   import Zoom from "../components/Zoom.svelte";
@@ -29,13 +30,13 @@
     shots = null; faces = null; chosen = new Set(); tab = "photos";
     if (id == null) return;
     name = people.persons.find((p) => p.person.id === id)?.person.name ?? "";
-    commands.peopleShots([id]).then((s) => { if (person === id) shots = s; }).catch((e) => app.showToast(String(e), true));
+    commands.peopleShots([id]).then((s) => { if (person === id) shots = s; }).catch((e) => say.fail("show this person's photos", e));
   });
   $effect(() => {
     const id = person;
     if (id == null || tab !== "faces") return;
     void people.persons; // reload after a correction
-    commands.personFaces(id).then((f) => { if (person === id) faces = f; }).catch((e) => app.showToast(String(e), true));
+    commands.personFaces(id).then((f) => { if (person === id) faces = f; }).catch((e) => say.fail("show this person's faces", e));
   });
 
   const open = (id: number) => app.navigate({ kind: "people", person: id });
@@ -46,17 +47,18 @@
       picked = s;
     } else open(id);
   }
-  async function act(what: Promise<unknown>, done?: string) {
-    try { await what; if (done) app.showToast(done); await people.refresh(); } catch (e) { app.showToast(String(e), true); }
+  /** `doing`: what it does, as it completes "Couldn't …" ("merge them"). */
+  async function act(what: Promise<unknown>, done: string | undefined, doing: string) {
+    try { await what; if (done) say.note(done); await people.refresh(); } catch (e) { say.fail(doing, e); }
   }
   const label = (id: number) => people.persons.find((p) => p.person.id === id)?.person.name ?? "this person";
   function merge() {
     const ids = [...picked].sort((a, b) => (people.persons.findIndex((p) => p.person.id === a) - people.persons.findIndex((p) => p.person.id === b)));
-    act(commands.peopleMerge(ids), `Merged ${ids.length} people`).then(() => (picked = new Set()));
+    act(commands.peopleMerge(ids), `Merged ${ids.length} people`, "merge them").then(() => (picked = new Set()));
   }
   function rename(e: SubmitEvent) {
     e.preventDefault();
-    if (person != null) act(commands.personRename(person, name.trim() || null));
+    if (person != null) act(commands.personRename(person, name.trim() || null), undefined, "rename this person");
   }
   function forget() {
     if (person == null) return;
@@ -65,7 +67,7 @@
       title: `Forget ${label(id)}?`,
       body: "Their name, their faces and everything Siftshot knows about them are deleted from this library. Your photos aren't touched.",
       items: [], go: "Forget",
-      onGo: () => act(commands.personForget(id)).then(() => app.navigate({ kind: "people" })),
+      onGo: () => act(commands.personForget(id), undefined, "forget this person").then(() => app.navigate({ kind: "people" })),
     };
   }
   function toggleFace(id: number) {
@@ -99,7 +101,7 @@
     </div>
     <button class="btn ghost" type="button" onclick={() => { people.setFilter([me.person.id]); app.showLibrary("photos"); }}
       title="Browse your days with only the shots they're in">Filter library</button>
-    <button class="btn ghost" type="button" onclick={() => act(commands.personHide(me.person.id, !me.person.hidden))}>{me.person.hidden ? "Show" : "Hide"}</button>
+    <button class="btn ghost" type="button" onclick={() => act(commands.personHide(me.person.id, !me.person.hidden), undefined, me.person.hidden ? "show this person" : "hide this person")}>{me.person.hidden ? "Show" : "Hide"}</button>
     <button class="btn ghost" type="button" id="person-forget" onclick={forget}>Forget…</button>
     {#if tab === "photos"}<Zoom />{/if}
   </div>
@@ -111,11 +113,11 @@
       <span class="meta">{chosen.size ? `${chosen.size} selected` : "Select faces that aren't them, or that belong together as someone else."}</span>
       <span class="spacer"></span>
       <button class="btn" type="button" id="faces-not" disabled={!chosen.size}
-        onclick={() => act(commands.personNot(me.person.id, [...chosen]), `${plural(chosen.size, "face")} taken out`).then(() => (chosen = new Set()))}>Not {me.person.name ?? "this person"}</button>
+        onclick={() => act(commands.personNot(me.person.id, [...chosen]), `${plural(chosen.size, "face")} taken out`, "take the faces out").then(() => (chosen = new Set()))}>Not {me.person.name ?? "this person"}</button>
       <button class="btn" type="button" id="faces-split" disabled={!chosen.size}
-        onclick={() => act(commands.peopleSplit([...chosen]), "Moved to a new person").then(() => (chosen = new Set()))}>Move to a new person</button>
+        onclick={() => act(commands.peopleSplit([...chosen]), "Moved to a new person", "move the faces to a new person").then(() => (chosen = new Set()))}>Move to a new person</button>
       <button class="btn" type="button" disabled={chosen.size !== 1}
-        onclick={() => act(commands.personCover(me.person.id, [...chosen][0]), "Cover photo set").then(() => (chosen = new Set()))}>Use as cover</button>
+        onclick={() => act(commands.personCover(me.person.id, [...chosen][0]), "Cover photo set", "set the cover photo").then(() => (chosen = new Set()))}>Use as cover</button>
     </div>
     {#if !faces}<div class="loading"><div class="spinner"></div>Loading faces…</div>
     {:else}
@@ -143,7 +145,7 @@
   {#if !list.length}
     <div class="empty"><h2>No people yet</h2><p>{busy ? "Siftshot is looking through your photos; people appear here as they're found." : "People appear here once someone is in at least two photos."}</p></div>
   {:else}
-    <p class="hint">Click someone to see their photos. {platform === "mac" ? "⌘" : "Ctrl"}-click to pick several, then merge them if they're the same person.</p>
+    <p class="hint">Click someone to see their photos. {os.mod}-click to pick several, then merge them if they're the same person.</p>
     <div class="grid" id="people-grid">
       {#each list as p (p.person.id)}
         <button type="button" class="card" class:hidden={p.person.hidden} aria-pressed={picked.has(p.person.id)} data-person={p.person.id}

@@ -152,8 +152,8 @@ pub(crate) fn login_item_status_note(_app: &AppHandle) -> Option<String> {
 pub(crate) fn set_login_item(app: &AppHandle, on: bool) -> Result<bool, String> {
     use tauri_plugin_autostart::ManagerExt;
     let al = app.autolaunch();
-    if on { al.enable() } else { al.disable() }.map_err(err)?;
-    al.is_enabled().map_err(err)
+    if on { al.enable() } else { al.disable() }.map_err(|e| err(e).to_string())?;
+    al.is_enabled().map_err(|e| err(e).to_string())
 }
 
 #[cfg(test)]

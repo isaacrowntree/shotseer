@@ -16,6 +16,7 @@
   --accent-ink: oklch(0.220 0.030 75);
   --accent-soft: oklch(0.800 0.145 75 / 0.16);
   --warn: oklch(0.780 0.140 55);
+  --suggest: oklch(0.780 0.070 235);
   --ok: oklch(0.760 0.120 155);
   --danger: oklch(0.720 0.160 28);
   --focus: oklch(0.800 0.145 75);
@@ -26,6 +27,10 @@
   --stage-muted: oklch(0.740 0 0);
   --stage-line: oklch(0.560 0 0);
   --stage-focus: oklch(0.800 0.145 75);
+  --stage-ok: oklch(0.760 0.120 155);
+  --stage-warn: oklch(0.780 0.140 55);
+  --stage-danger: oklch(0.720 0.160 28);
+  --stage-suggest: oklch(0.780 0.070 235);
   --scrim: oklch(0.150 0 0 / 0.78);
   --scrim-fg: oklch(0.960 0 0);
   --step--2: 0.6875rem;
@@ -56,6 +61,7 @@
     --accent-ink: oklch(0.200 0.030 70);
     --accent-soft: oklch(0.720 0.150 70 / 0.18);
     --warn: oklch(0.490 0.130 50);
+    --suggest: oklch(0.480 0.090 240);
     --ok: oklch(0.460 0.115 155);
     --danger: oklch(0.500 0.175 28);
     --focus: oklch(0.480 0.125 65);
@@ -77,6 +83,7 @@
   --accent-ink: oklch(0.200 0.030 70);
   --accent-soft: oklch(0.720 0.150 70 / 0.18);
   --warn: oklch(0.490 0.130 50);
+  --suggest: oklch(0.480 0.090 240);
   --ok: oklch(0.460 0.115 155);
   --danger: oklch(0.500 0.175 28);
   --focus: oklch(0.480 0.125 65);

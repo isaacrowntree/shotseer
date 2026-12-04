@@ -2,6 +2,7 @@
 // when SIFTSHOT_PERF is set (app/src/perf.rs); otherwise every function here returns at once and the
 // scenario driver (./perfscript) is never loaded.
 import { commands } from "./bindings";
+import { problemOf } from "./messages.svelte";
 
 type Cfg = { script: string | null; args: Record<string, unknown> };
 const cfg: Cfg | undefined = (window as unknown as { __SIFTSHOT_PERF__?: Cfg }).__SIFTSHOT_PERF__;
@@ -55,5 +56,5 @@ export function perfStart() {
     const w = +(/[?&]w=(\d+)/.exec(t.src)?.[1] ?? 0);
     mark("thumb_loaded", { n: ++thumbs, w, px: t.naturalWidth });
   }, true);
-  if (cfg.script) import("./perfscript").then((m) => m.run(cfg.script!, cfg.args)).catch((e) => mark(`script_error: ${e}`));
+  if (cfg.script) import("./perfscript").then((m) => m.run(cfg.script!, cfg.args)).catch((err) => mark(`script_error: ${problemOf(err).detail}`));
 }

@@ -4,7 +4,7 @@
 // isn't ok (a face may be missed, the lift misses part of someone) are kept here with the reason,
 // so the sheet can list them and open each one.
 import { commands, events, type LookResult_Serialize as LookResult } from "./bindings";
-import { app } from "./state.svelte";
+import { say } from "./messages.svelte";
 import { undo } from "./undo";
 import { announce } from "./announce";
 import { plural } from "./format";
@@ -38,7 +38,7 @@ class Looks {
 
   show(shots: Shot[]) {
     const photos = shots.filter((s) => s.kind !== "video");
-    if (!photos.length) { app.showToast("Select photos to apply a look to (clips can't take one)."); return false; }
+    if (!photos.length) { say.note("Select photos to apply a look to (clips can't take one)."); return false; }
     this.open = { shots: photos };
   }
 
@@ -48,7 +48,7 @@ class Looks {
     this.shots = new Map(shots.map((s) => [s.view, s]));
     this.job = { look: name, total: shots.length, done: 0, current: null, results: [], finished: false, cancelled: false };
     try { await commands.looksApply(shots.map((s) => s.view), look, amount); }
-    catch (e) { this.job = null; app.showToast(String(e), true); }
+    catch (e) { this.job = null; say.fail(`apply ${name}`, e); }
   }
 
   cancel() { commands.looksCancel().catch(() => {}); }
@@ -78,7 +78,10 @@ class Looks {
     }
     const words = `${j.look}${j.cancelled ? " stopped" : ""}: ${plural(ok.length, "photo")} done${flagged ? `, ${flagged} need${flagged === 1 ? "s" : ""} a look` : ""}`;
     announce(words);
-    if (!this.open) app.showToast(words, flagged > 0, flagged ? ["Show them", () => { this.open = { shots: [...this.shots.values()] }; }] : undefined);
+    if (!this.open) {
+      if (flagged) say.offer(words, "Show them", () => { this.open = { shots: [...this.shots.values()] }; });
+      else say.note(words);
+    }
   }
 }
 

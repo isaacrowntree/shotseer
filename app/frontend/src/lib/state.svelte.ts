@@ -7,7 +7,8 @@ import { TidyFeature } from "./tidy.svelte";
 import { UpdatesFeature } from "./updates.svelte";
 import { marks } from "./marks.svelte";
 import { announce, announceProgress } from "./announce"; // stream F
-import { MAC, keyOf, perform } from "./keys"; // stream F: a toast action's key chip; stream DESKUI: the menu zooms the loupe
+import { MAC, keyOf, perform } from "./keys"; // a message action's key chip; stream DESKUI: the menu zooms the loupe
+import { say, problemText } from "./messages.svelte"; // ADR 0030
 import type {
   AppInfo, AppUpdate, Batch, CardInfo, Cull, TetherInfo, Keep, Role, ServerEvent, SyncDone, SyncProgress, SyncStatus, ComponentProgress, ComponentsDone, ComponentStatus, UpdatesAvailable, ImportDone, ImportPreview, LibDay, MergeDone, MergeSummary, OldImports, Progress, Settings, Shot, Stream,
 } from "./types";
@@ -56,6 +57,8 @@ export interface ImportState {
   speed: { rate: number; left: number | null; stalled: boolean } | null;
   /** Cancel asked for: the file being copied finishes first. */
   stopping: boolean;
+  /** Safelight: the import's Moment was closed (Close, Esc, a next step); the next import shows its own. */
+  momentClosed?: boolean;
 }
 
 /** The same physical card (J2-01): by volume id; by mount path only when the id is unknown. */
@@ -90,8 +93,6 @@ export class AppState {
   sync = new SyncFeature(this);
   comp = new UpdatesFeature(this);
   confirm = $state<null | { title: string; body: string; items: { k: string; v: string[] }[]; go: string; onGo: () => void; note?: string; focusGo?: boolean; cancel?: string; onCancel?: () => void }>(null);
-  /** stream F: the toast; an action may name its shortcut (keys.ts id), shown as a key chip. */
-  toast = $state<null | { msg: string; err: boolean; action?: [string, () => void, string?] }>(null);
   tile = $state<number>(store.get("tile", 168));
   ai = $state<{ available: boolean; indexed: number; progress: [number, number] | null }>({ available: false, indexed: 0, progress: null });
   /** Each library's last good day list is kept while its folder can't be reached: the reason, else null (R16). */
@@ -100,7 +101,6 @@ export class AppState {
   dayCache = new Map<string, Shot[]>();
   /** A library day changed on disk (a tethered batch landed in it): the day view on it reloads in place. */
   dayChanged = $state<{ path: string; n: number } | null>(null);
-  private toastTimer: ReturnType<typeof setTimeout> | undefined;
   /** stream ONBOARD (J12-05): why Siftshot couldn't start (the whole window says so), else null. */
   bootError = $state<string | null>(null);
   /** stream ONBOARD (J12-04): the Report a Problem sheet. */
@@ -120,7 +120,7 @@ export class AppState {
     // A slow drive can make the first read fail: try a few times before giving up.
     for (let i = 0; ; i++) {
       try { this.info = await commands.appInfo(); break; } catch (e) {
-        if (i >= 4) { this.bootError = String(e); return; }
+        if (i >= 4) { this.bootError = problemText(e, "start Siftshot"); return; }
         await new Promise((r) => setTimeout(r, 500 * (i + 1)));
       }
     }
@@ -129,7 +129,7 @@ export class AppState {
     this.cards = this.info.cards;
     if (this.listening) return this.afterBoot();
     this.listening = true;
-    for (const n of this.info.notes) this.showToast(n); // MOVE: a library that moved and was followed
+    for (const n of this.info.notes) say.note(n); // MOVE: a library that moved and was followed
     events.cards.listen(({ payload: c }) => this.onCards(c));
     // A new card: import it together with any other cards already in (one pass, one set of names).
     events.cardInserted.listen(({ payload: c }) => this.onCardInserted(c));
@@ -137,15 +137,15 @@ export class AppState {
     events.componentsDone.listen(({ payload: d }) => this.comp.onDone(d));
     // Menu bar (Mac) and tray menu items.
     events.menu.listen(({ payload: id }) => this.onMenu(id));
-    events.toast.listen(({ payload: msg }) => this.showToast(msg));
+    events.toast.listen(({ payload: msg }) => say.note(msg));
     // MOVE: photos moved outside Siftshot got their edits back: say so quietly, show them as they are now.
-    events.reattached.listen(({ payload: msg }) => { this.showToast(msg); this.dayCache.clear(); this.refreshLibraries(); });
+    events.reattached.listen(({ payload: msg }) => { say.note(msg); this.dayCache.clear(); this.refreshLibraries(); });
     events.tetherBatch.listen(({ payload: b }) => { this.onTetherBatch(b); this.refreshTether(); });
     events.tetherUsb.listen(() => this.refreshTether());
     events.syncProgress.listen(({ payload: p }) => this.sync.onProgress(p));
     events.syncDone.listen(({ payload: d }) => this.sync.onDone(d));
-    events.syncError.listen(({ payload: e }) => this.showToast(e, true));
-    events.mainFound.listen(({ payload: name }) => this.showToast(`${name} is on this network.`, false, ["Send new shots", () => { this.sync.show(); this.sync.push(); }]));
+    events.syncError.listen(({ payload: e }) => say.problem(e));
+    events.mainFound.listen(({ payload: name }) => say.offer(`${name} is on this network.`, "Send new shots", () => { this.sync.show(); this.sync.push(); }));
     events.syncServer.listen(({ payload: e }) => this.sync.onServerEvent(e));
     events.appUpdateProgress.listen(({ payload: p }) => { this.comp.appProgress = p; });
     events.appUpdateError.listen(({ payload: e }) => { this.comp.appProgress = null; this.comp.error = e; });
@@ -153,14 +153,14 @@ export class AppState {
       // The sidebar keeps showing it (stream ONBOARD, J12-02); the toast is only the echo.
       this.comp.refreshPending();
       const what = [u.app ? `Siftshot ${u.app}` : null, ...u.components].filter(Boolean).join(", ");
-      this.showToast(`Updates available: ${what}`, false, ["Review", () => this.comp.show()]);
+      say.offer(`Updates available: ${what}`, "Review", () => this.comp.show());
     });
     events.importProgress.listen(({ payload: p }) => this.onImportProgress(p));
     events.importDone.listen(({ payload: d }) => this.onImportDone(d));
     events.mergeProgress.listen(({ payload: p }) => { if (this.tidy.job) this.tidy.job.progress = p; });
     events.mergeDone.listen(({ payload: d }) => this.tidy.onDone(d));
     events.lightroomHeld.listen(() => this.tidy.onLightroomHeld()); // SAFE-DATA: J6-02
-    events.lightroomFailed.listen(({ payload: [p, why] }) => this.showToast(`Lightroom won't see this change to ${p.split(/[\\/]/).pop()}: its sidecar couldn't be saved (${why}). It's kept in Siftshot.`, true)); // SAFE-DATA: J6-03
+    events.lightroomFailed.listen(({ payload: [p, why] }) => say.problem(`Lightroom won't see this change to ${p.split(/[\\/]/).pop()}: its sidecar couldn't be saved (${why}). It's kept in Siftshot.`)); // SAFE-DATA: J6-03
     // A file/folder/link opened from outside: each one is acted on once, whether it arrives as this
     // event or is waiting at startup (take_pending_open).
     events.openPath.listen(({ payload: r }) => { commands.ackOpen(r.path).catch(() => {}); this.openOnce(r); });
@@ -227,33 +227,18 @@ export class AppState {
     store.set("tile", this.tile);
   }
 
-  // ---------- toast ----------
-  // Stream F: an action is never lost when its toast goes (WCAG 2.2.1): a toast whose action has no key
-  // stays until it's used, dismissed, replaced or you go elsewhere; one whose action has a key (Undo:
-  // Ctrl/⌘+Z) shows the key and goes after a while, as plain ones do, never while the pointer or focus
-  // is on it. Screen readers
-  // hear each one (errors at once) through lib/announce.ts, never by the toast itself appearing.
-  showToast(msg: string, err = false, action?: [string, () => void, string?]) {
-    this.toast = { msg, err, action };
-    this.toastHeld = false; // a new toast isn't held by the last one's pointer or focus
-    const key = action?.[2] ? keyOf(action[2], MAC) : "";
-    announce(action ? `${msg} ${action[0]}${key ? `: ${key}` : ""}.` : msg, err);
-    this.armToast();
+  // ---------- messages ----------
+  // ADR 0030: every toast, confirmation and failure goes through `say` (lib/messages.svelte.ts).
+  static { say.keyLabel = (id) => keyOf(id, MAC); }
+
+
+  /** Safelight: the import that just ended, while its Moment card is up over the card's page (the
+   *  Inspector's footer then keeps only what to act on). */
+  importMoment(): ImportDone | null {
+    const i = this.imp;
+    return i && !i.progress && !i.momentClosed && this.view.kind === "import" ? i.done : null;
   }
-  /** While the pointer or keyboard focus is on the toast it stays (resumed on leaving). */
-  toastHeld = false;
-  private armToast(ms?: number) {
-    clearTimeout(this.toastTimer);
-    const t = this.toast;
-    if (!t || (t.action && !t.action[2])) return;
-    this.toastTimer = setTimeout(() => {
-      if (this.toast !== t) return;
-      if (this.toastHeld) this.armToast(1000);
-      else this.toast = null;
-    }, ms ?? (t.action ? 10_000 : t.err ? 12_000 : 5_000));
-  }
-  holdToast(on: boolean) { this.toastHeld = on; if (!on) this.armToast(2000); }
-  hideToast() { this.toast = null; this.toastHeld = false; clearTimeout(this.toastTimer); }
+  closeImportMoment() { if (this.imp) this.imp.momentClosed = true; }
 
   // ---------- library ----------
   // Shots from the camera's FTP transfer were filed: refresh the library and the open day.
@@ -269,21 +254,21 @@ export class AppState {
       // The place usually stays the same from one part of a shoot to the next.
       const seg = await commands.tetherNewSegment(null, this.tether.segment?.place ?? null);
       // Space means "new segment" while tethered: say what it did (J7-17).
-      if (seg) this.showToast(`Segment ${String(seg.number).padStart(2, "0")} started`);
-    } catch (e) { this.showToast(String(e), true); }
+      if (seg) say.note(`Segment ${String(seg.number).padStart(2, "0")} started`);
+    } catch (e) { say.fail("start a new segment", e); }
     await this.refreshTether();
   }
   async nameSegment(name: string | null, place: string | null) {
-    try { await commands.tetherNameSegment(name, place); } catch (e) { this.showToast(String(e), true); }
+    try { await commands.tetherNameSegment(name, place); } catch (e) { say.fail("name the segment", e); }
     await this.refreshTether();
     await this.refreshLibraries();
   }
   async endSegments() {
-    try { await commands.tetherEndSegments(); } catch (e) { this.showToast(String(e), true); }
+    try { await commands.tetherEndSegments(); } catch (e) { say.fail("go back to the day folder", e); }
     await this.refreshTether();
   }
   async onTetherBatch(b: Batch) {
-    if (b.errors.length) this.showToast(`From the camera: ${b.errors[0]}`, true);
+    if (b.errors.length) say.problem(`From the camera: ${b.errors[0]}`);
     if (!b.imported) return;
     await this.refreshLibraries();
     const v = this.view;
@@ -295,7 +280,7 @@ export class AppState {
       return;
     }
     const day = this.lib.photos.find((d) => d.rel === b.days[b.days.length - 1]);
-    this.showToast(`${b.imported} new from the ${this.tether?.source === "phone" ? "phone" : "camera"}`, false, day ? ["Show", () => this.showDay("photos", day)] : undefined);
+    say.note(`${b.imported} new from the ${this.tether?.source === "phone" ? "phone" : "camera"}`, day ? { label: "Show", run: () => this.showDay("photos", day) } : undefined);
   }
   private libSeq = { photos: 0, videos: 0 };
   async refreshLibraries() {
@@ -310,13 +295,13 @@ export class AppState {
         this.libError[s] = null;
       } catch (e) {
         // Unreachable (a drive asleep or unplugged): keep the days we last saw (R16).
-        if (seq === this.libSeq[s]) this.libError[s] = String(e);
+        if (seq === this.libSeq[s]) this.libError[s] = problemText(e);
       }
     }));
     this.tidy.find();
   }
   showLibrary(stream: Stream) {
-    this.hideToast();
+    say.clear();
     this.navigate({ kind: "library", stream });
   }
   async refreshAi() {
@@ -324,16 +309,16 @@ export class AppState {
   }
   search(query: string) {
     if (!query.trim()) return;
-    this.hideToast();
+    say.clear();
     this.navigate({ kind: "search", query: query.trim() });
   }
   /** Stream G: photos that look like this one (the AI's own vectors; no text encoder needed). */
   findSimilar(shot: Shot) {
     if (!this.ai.available) {
-      this.showToast("Finding similar photos needs the AI download. Everything else works without it.", false, ["Install…", () => this.comp.show()]);
+      say.offer("Finding similar photos needs the AI download. Everything else works without it.", "Install…", () => this.comp.show());
       return;
     }
-    this.hideToast();
+    say.clear();
     this.navigate({ kind: "similar", path: shot.thumb, name: shot.name });
   }
   /** Stream G (J4-11): Ctrl/⌘+F and Edit ▸ Find: the search box, with the sidebar shown if it was hidden. */
@@ -346,7 +331,7 @@ export class AppState {
   }
   /** Stream G: smart collections, and libraries that aren't plugged in. */
   showCollections(id: string | null = null) {
-    this.hideToast();
+    say.clear();
     this.navigate({ kind: "collections", id });
   }
   /** Stream G (J4-07): the day a photo was shot in, from anywhere (a search result, a collection). */
@@ -354,15 +339,15 @@ export class AppState {
     const stream: Stream = shot.kind === "video" ? "videos" : "photos";
     const dir = shot.thumb.replace(/[\\/][^\\/]*$/, "");
     const day = this.lib[stream].find((d) => dir === d.path || dir.startsWith(d.path + "/") || dir.startsWith(d.path + "\\"));
-    if (!day) { this.showToast("That photo's day isn't in the library list (is its drive plugged in?)", true); return; }
+    if (!day) { say.problem("That photo's day isn't in the library list (is its drive plugged in?)"); return; }
     this.showDay(stream, day);
   }
   showDay(stream: Stream, day: LibDay) {
-    this.hideToast();
+    say.clear();
     this.navigate({ kind: "library", stream, day });
   }
   showMonth(stream: Stream, month: { key: string; label: string; year: string; days: LibDay[] }) {
-    this.hideToast();
+    say.clear();
     this.navigate({ kind: "library", stream, month });
   }
   private daySeq = new Map<string, number>();
@@ -435,7 +420,7 @@ export class AppState {
     else if (id === "updates") this.comp.show();
     // stream ONBOARD: Help › Report a Problem… and Show Logs (the menu items are stream G's).
     else if (id === "report-problem") this.reportOpen = true;
-    else if (id === "show-logs") commands.showLogs().catch((e) => this.showToast(String(e), true));
+    else if (id === "show-logs") commands.showLogs().catch((e) => say.fail("show the logs", e));
     else if (id === "sync") this.sync.show();
     // Stream DESKUI: the Mac's ⌘= and ⌘− (View menu) zoom the photo while the loupe is open, as Lightroom's.
     else if (id === "bigger") { if (!(this.viewer && perform("zoom-in"))) this.setTile(this.tile + 24); }
@@ -449,7 +434,7 @@ export class AppState {
     else if (id === "import") {
       const c = this.allCards() ?? this.cards[0];
       if (c) this.openImport(c);
-      else this.showToast("Insert a camera card to import.");
+      else say.note("Insert a camera card to import.");
     } else if (id === "open-folder") {
       const p = await commands.pickFolder("Open a folder in Siftshot", null);
       if (p) this.openPath(p);
@@ -481,7 +466,7 @@ export class AppState {
     // in progress reports the pull itself (B1's stop sentence).
     if (imp && !imp.progress && !imp.removed && !this.present(imp.card, cards)) {
       imp.removed = true;
-      this.toast = null;
+      say.clear();
     }
   }
   private onCardInserted(c: CardInfo) {
@@ -502,18 +487,18 @@ export class AppState {
     }
     // Never throw away an import in progress or one being set up: offer the new card instead.
     if (this.importBusy()) {
-      this.showToast(`${c.label} inserted.`, false, ["Import it", () => this.openImport(card), "import"]);
+      say.offer(`${c.label} inserted.`, "Import it", () => this.openImport(card), "import");
       return;
     }
     this.openImport(card);
   }
   async openImport(card: CardInfo) {
     if (this.running && !sameCard(this.running.card, card)) {
-      this.showToast("Another import is copying. Open this card when it finishes.", true);
+      say.problem("Another import is copying. Open this card when it finishes.");
       if (this.imp === this.running) this.navigate({ kind: "import", root: this.running.card.root });
       return;
     }
-    this.hideToast();
+    say.clear();
     this.navigate({ kind: "import", root: card.root });
     // The same card again (sidebar, File → Import, menu): keep its names, picks and progress.
     if (this.imp && sameCard(this.imp.card, card) && !this.imp.removed) return;
@@ -537,7 +522,13 @@ export class AppState {
       imp.error = null;
       // Every preview carries the accepted groups as they were when it was asked for, and only the
       // newest lands: so the done verdict follows from here, never from a call another superseded.
-      if (imp.verdictFollows && imp.done) { imp.done = { ...imp.done, verdict: p.verdict }; imp.verdictFollows = false; }
+      if (imp.verdictFollows && imp.done) {
+        const was = imp.done;
+        imp.done = { ...was, verdict: p.verdict };
+        imp.verdictFollows = false;
+        // The sidebar's "Last import" row reads `lastImport`: the same import's verdict follows there too.
+        if (this.lastImport && this.lastImport.done.root === was.root) this.lastImport = { card: this.lastImport.card, done: imp.done };
+      }
       const newIds = p.days.flatMap((d) => d.shots).filter((x) => x.status === "new").map((x) => x.id);
       if (!imp.sel) imp.sel = new Set(newIds);
       else for (const id of newIds) if (!imp.seenNew.has(id)) imp.sel.add(id);
@@ -547,7 +538,7 @@ export class AppState {
       if (seq === this.previewSeq && this.imp === imp) {
         // The card went between the look and the answer: that's a removal, not an error.
         if (!this.present(imp.card)) imp.removed = true;
-        else imp.error = String(e);
+        else imp.error = problemText(e, "read the card");
       }
     }
     if (seq === this.previewSeq) imp.loading = false;
@@ -657,6 +648,9 @@ export class AppState {
       imp.done = null;
       imp.speed = null;
       imp.stopping = false;
+      imp.momentClosed = false;
+      // Safelight: what was said before ("You're set up…", "card inserted") is over once the copy starts.
+      say.clear();
       this.samples = [];
       this.running = imp;
       try {
@@ -668,7 +662,7 @@ export class AppState {
       }
       imp.touched = false;
       if (imp.remember) this.settings = clone($state.snapshot(imp.work) as Settings);
-    } catch (e) { this.showToast(String(e), true); }
+    } catch (e) { say.fail("start the import", e); }
   }
   /** Cancel, after asking: the file being copied finishes first. */
   cancelImport() {
@@ -706,11 +700,16 @@ export class AppState {
     const what = shotsWords(d.photos, d.clips);
     // Stream F (J13-11): the card's verdict is said too, at once when it isn't safe to format.
     announce(d.verdict.text, !d.verdict.safe);
-    this.showToast(
-      `Imported ${what}.${trouble ? ` ${trouble}` : ""}`,
-      !!trouble,
-      d.days.length ? ["Show in library", () => this.showImported(d)] : undefined,
-    );
+    // Safelight: on the card's own page the import ends on its Moment card; the toast is only for
+    // someone who is elsewhere (culling another day while it copied).
+    const watching = this.view.kind === "import" && this.view.root === d.root;
+    if (watching) say.clear(); // the Moment says it: nothing stale under it
+    else {
+      const text = `Imported ${what}.${trouble ? ` ${trouble}` : ""}`;
+      const show = d.days.length ? { label: "Show in library", run: () => this.showImported(d) } : undefined;
+      if (trouble) say.problem(text, show);
+      else say.note(text, show);
+    }
     await this.refreshLibraries();
     // The card looked at again (what's on it now). `imp.done` stays as it is then: a leftover group
     // ticked meanwhile has already brought the verdict up to date (acceptLeftovers).
@@ -729,12 +728,13 @@ export class AppState {
     try {
       const said = await commands.ejectCard(card.root);
       if (this.imp && sameCard(this.imp.card, card)) { this.imp.ejected = said; this.imp.removed = true; }
-      this.showToast(said);
-    } catch (e) { this.showToast(String(e), true); }
+      say.note(said);
+    } catch (e) { say.fail(`eject ${card.label}`, e); }
   }
 
   // ---------- settings ----------
-  async saveSettings(work: Settings, autostart: boolean) {
+  /** `said`: the toast afterwards (null: the caller says what happens next, as the first run does). */
+  async saveSettings(work: Settings, autostart: boolean, said: string | null = "Settings saved") {
     // Saved as Rust keeps it (stream WATERMARK: watermark pictures become Siftshot's own copies).
     work = (await commands.saveSettings(work)) as Settings;
     if (autostart !== this.info!.autostart) this.info!.autostart = await commands.setAutostart(autostart);
@@ -742,7 +742,7 @@ export class AppState {
     this.settings = work;
     this.refreshTether();
     this.info!.first_run = false;
-    this.showToast("Settings saved");
+    if (said) say.note(said);
     // The import page follows new settings only if its own choices hadn't been changed for this import.
     const untouched = this.imp && JSON.stringify($state.snapshot(this.imp.work)) === JSON.stringify(before);
     if (this.imp && !this.imp.progress && untouched) { this.imp.work = clone(work); if (this.view.kind === "import") this.loadPreview(false); }

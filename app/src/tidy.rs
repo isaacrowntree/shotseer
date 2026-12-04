@@ -305,7 +305,7 @@ pub(crate) fn run_merge(app: AppHandle, state: State<AppState>) -> Res<()> {
                 log: None,
                 relinked: None,
                 backup: None,
-                failed: Some(err(e)),
+                failed: Some(err(e).to_string()),
             },
         };
         let _ = MergeDoneEvent(done).emit(&app2);

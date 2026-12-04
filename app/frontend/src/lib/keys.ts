@@ -143,6 +143,7 @@ export const SHORTCUTS: Shortcut[] = [
   // ---- compare and survey (stream E; before the mark keys: Shift+P here keeps only the candidate) ----
   { id: "compare-prev", scope: "compare", label: "Previous candidate", combos: [{ key: "arrowleft" }] },
   { id: "compare-next", scope: "compare", label: "Next candidate", combos: [{ key: "arrowright" }] },
+  { id: "compare-lights", scope: "compare", label: "Lights: dim everything but the frames, then only the frames, then back (as in the loupe)", hint: "lights", combos: [{ key: "l" }] },
   { id: "compare-swap", scope: "compare", label: "Make the candidate the Select (the one to beat)", hint: "make select", combos: [{ key: "arrowup" }] },
   { id: "compare-flip", scope: "compare", label: "Before/after: the Select and the Candidate in one place, flipped (again: back)", hint: "flip", combos: [{ key: "\\" }] },
   { id: "compare-keep", scope: "compare", label: "Pick the candidate and reject the rest of the set (one undo step)", hint: "keep only this", combos: [{ key: "p", shift: true }] },
@@ -166,14 +167,17 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "label-next", scope: "photo", label: "Colour label and go to the next photo", combos: digits(6, 9, true), show: ["shift+6 – 9"] },
 
   // ---- loupe ----
-  { id: "prev", scope: "loupe", label: "Previous photo", combos: [{ key: "arrowleft" }] },
-  { id: "next", scope: "loupe", label: "Next photo", combos: [{ key: "arrowright" }] },
+  { id: "prev", scope: "loupe", label: "Previous photo", hint: "previous", combos: [{ key: "arrowleft" }] },
+  { id: "next", scope: "loupe", label: "Next photo", hint: "next", combos: [{ key: "arrowright" }] },
   { id: "zoom-space", scope: "loupe", label: "Zoom between Fit and the chosen level (as Z); in Edit, hold Space and drag to move around the photo (while tethered Space starts a segment)", combos: [{ key: " " }] },
   // Stream DESKUI: Lightroom's Ctrl/⌘ + = and −, through Fit, Fill, 50%, 1:1, 2:1, 3:1 (in the grid they size the thumbnails).
   { id: "zoom-in", scope: "loupe", label: "Zoom in a level (Fit, Fill, 50%, 1:1, 2:1, 3:1); pinch or Ctrl/⌘-scroll zooms smoothly about the pointer", hint: "zoom in",
     combos: [{ key: "=", mod: true, shift: "any" }, { key: "+", mod: true, shift: "any" }], show: ["mod+="] },
   { id: "zoom-out", scope: "loupe", label: "Zoom out a level", hint: "zoom out", combos: [{ key: "-", mod: true }], show: ["mod+-"] },
   { id: "filmstrip", scope: "loupe", label: "Show or hide the filmstrip", hint: "filmstrip", combos: [{ key: "f6" }] },
+  // Safelight: Lightroom's L and I (a focused player's L, forward 5 s, comes first: the video scope is above).
+  { id: "loupe-lights", scope: "loupe", label: "Lights: dim everything but the photo (the sidebar and title bar too), then only the photo, then back (Lightroom's L); flags and stars still show briefly in the middle", hint: "lights", combos: [{ key: "l" }] },
+  { id: "loupe-info", scope: "loupe", label: "Info over the photo: file name, shutter, aperture, ISO, focal length (Lightroom's I)", hint: "info", combos: [{ key: "i" }] },
 
   // ---- develop ----
   { id: "before", scope: "develop", label: "Before: show the photo unedited (again: back to the edit)", hint: "before", combos: [{ key: "\\" }] },

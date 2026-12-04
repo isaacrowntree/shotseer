@@ -38,10 +38,10 @@ pub(crate) fn days_of(root: &Path) -> Res<Vec<siftshot::browse::Day>> {
     if root.parent().is_some_and(Path::is_dir) && !is_volume_root(root) {
         return Ok(vec![]);
     }
-    Err(format!(
+    Err(Problem::said(format!(
         "{} isn't reachable: its drive may be asleep, unplugged or renamed. Connect it and Try again, or Choose the folder if it has moved.",
         root.display()
-    ))
+    )))
 }
 
 /// A folder that is a whole drive where the OS mounts them (macOS /Volumes/X, Linux /media/<user>/X).
@@ -53,15 +53,20 @@ pub(crate) fn is_volume_root(p: &Path) -> bool {
 }
 
 /// A folder that exists but can't be read, in words: macOS privacy (EPERM) names the setting (J12-06).
-pub(crate) fn unreadable(p: &Path, e: &std::io::Error) -> String {
-    if cfg!(target_os = "macos") && e.raw_os_error() == Some(1) {
-        format!(
-            "macOS isn't letting Siftshot read {}. Allow it for Siftshot in System Settings › Privacy & Security › Files & Folders, then Try again.",
-            p.display()
+pub(crate) fn unreadable(p: &Path, e: &std::io::Error) -> Problem {
+    // ADR 0030: the words say what to do; the raw error stays behind Details.
+    let raw = Problem::of(&std::io::Error::new(e.kind(), e.to_string()).into());
+    let (sentence, todo) = if cfg!(target_os = "macos") && e.raw_os_error() == Some(1) {
+        (
+            format!("macOS isn't letting Siftshot read {}.", p.display()),
+            "Allow it for Siftshot in System Settings › Privacy & Security › Files & Folders, then Try again.",
         )
+    } else if e.kind() == std::io::ErrorKind::NotFound {
+        (format!("Siftshot can't read {}.", p.display()), "Is its drive connected?")
     } else {
-        format!("Siftshot can't read {}. {e}", p.display())
-    }
+        (format!("Siftshot can't read {}.", p.display()), "")
+    };
+    raw.worded(sentence, todo)
 }
 
 #[tauri::command]
@@ -72,13 +77,7 @@ pub(crate) async fn library_day(path: String) -> Res<Vec<Shot>> {
 
 /// A day's shots with your marks; an error (never an empty day) when its folder can't be read.
 pub(crate) fn shots_of(dir: &Path) -> Res<Vec<Shot>> {
-    std::fs::read_dir(dir).map_err(|e| {
-        if e.kind() == std::io::ErrorKind::NotFound {
-            format!("Siftshot can't read {}. Is its drive connected? ({e})", dir.display())
-        } else {
-            unreadable(dir, &e)
-        }
-    })?;
+    std::fs::read_dir(dir).map_err(|e| unreadable(dir, &e))?;
     Ok(siftshot::browse::shots_in(dir))
 }
 
@@ -107,7 +106,7 @@ fn unreachable_libraries_and_days_are_errors() {
     }
     // J12-06: a privacy refusal names the setting to change.
     if cfg!(target_os = "macos") {
-        let w = unreadable(Path::new("/Volumes/Photos"), &std::io::Error::from_raw_os_error(1));
+        let w = unreadable(Path::new("/Volumes/Photos"), &std::io::Error::from_raw_os_error(1)).to_string();
         assert!(w.contains("Privacy & Security") && w.contains("Try again"), "{w}");
     }
 }

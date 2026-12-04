@@ -182,7 +182,7 @@ pub fn sony_clip_thumbnail(video: &Path) -> Option<PathBuf> {
 
 // ---------- decoding (shared by the app's thumbnails, culling and export) ----------
 
-use crate::media::{Kind, classify, read_meta};
+use crate::media::{Kind, read_meta};
 use image::{DynamicImage, RgbImage, imageops};
 
 /// Decode any photo or clip thumbnail to an upright RGB image no larger than `max` px on its long edge.
@@ -217,7 +217,8 @@ pub fn decode_unoriented(path: &Path, max: u32, source: u32) -> Option<(RgbImage
 
 fn decode_unguarded(path: &Path, max: u32, source: u32, fit_to_max: bool) -> Option<(RgbImage, u16)> {
     let fit = |img: RgbImage, max: u32| if fit_to_max { fit(img, max) } else { img };
-    let kind = classify(path)?;
+    // By content: a JPEG named .ARW decodes as the JPEG it is.
+    let kind = crate::media::confirmed(path)?.kind();
     let (img, orientation) = match kind {
         Kind::Xmp => return None,
         Kind::Video | Kind::Sidecar => {
@@ -236,7 +237,7 @@ fn decode_unguarded(path: &Path, max: u32, source: u32, fit_to_max: bool) -> Opt
         }
         Kind::Raw => {
             let o = read_meta(path).map(|m| m.orientation).unwrap_or(1);
-            let dng = crate::media::format(path) == Some(crate::media::Format::Dng);
+            let dng = crate::media::confirmed(path) == Some(crate::media::Format::Dng);
             let pre = embedded(path, source);
             // A DNG whose previews are too small (DNG Converter often keeps only a 256 px
             // thumbnail): develop the raw data instead of blowing the thumbnail up.
@@ -293,7 +294,7 @@ fn decode_unguarded(path: &Path, max: u32, source: u32, fit_to_max: bool) -> Opt
 
 /// HEIF family (HEVC-coded stills: iPhone HEIC, Sony HIF).
 pub fn is_heif(path: &Path) -> bool {
-    crate::media::format(path) == Some(crate::media::Format::Heif)
+    crate::media::confirmed(path) == Some(crate::media::Format::Heif)
 }
 
 /// Why this computer can't show `path`, in a plain sentence, or None when it can (or should). Asked

@@ -164,7 +164,7 @@ pub(crate) async fn publish_sign_in(app: AppHandle) -> Res<DeviceCode> {
             let cancelled = cancel.is_cancelled();
             let done = match r {
                 Ok(a) => SignInDone { account: Some(a), error: None, cancelled: false },
-                Err(e) => SignInDone { account: None, error: (!cancelled).then(|| err(e)), cancelled },
+                Err(e) => SignInDone { account: None, error: (!cancelled).then(|| err(e).to_string()), cancelled },
             };
             let _ = PublishSignInEvent(done).emit(&app2);
         });

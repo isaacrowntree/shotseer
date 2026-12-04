@@ -5,6 +5,7 @@
   // the photos' Lightroom sidecars like every mark.
   import { app } from "../lib/state.svelte";
   import { commands } from "../lib/bindings";
+  import { problemText } from "../lib/messages.svelte";
   import type { KeywordSheet } from "../lib/types";
   const shots = $derived(app.keywordsFor ?? []);
   const paths = $derived(shots.map((s) => s.thumb));
@@ -14,11 +15,11 @@
   let error = $state<string | null>(null);
   $effect(() => { dlg.showModal(); });
   async function load() {
-    try { sheet = await commands.keywordSheet(paths); } catch (e) { error = String(e); }
+    try { sheet = await commands.keywordSheet(paths); } catch (e) { error = problemText(e, "read the keywords"); }
   }
   $effect(() => { void paths; load(); });
   async function edit(add: string[], remove: string[]) {
-    try { await commands.editKeywords(paths, add, remove); await load(); } catch (e) { error = String(e); }
+    try { await commands.editKeywords(paths, add, remove); await load(); } catch (e) { error = problemText(e, "change the keywords"); }
   }
   function addTyped() {
     const ks = typed.split(",").map((k) => k.trim()).filter(Boolean);
@@ -27,7 +28,7 @@
     edit(ks, []);
   }
   async function toggleSuggest(on: boolean) {
-    try { await commands.setKeywordSuggestions(on); await load(); } catch (e) { error = String(e); }
+    try { await commands.setKeywordSuggestions(on); await load(); } catch (e) { error = problemText(e, "change the suggestions"); }
   }
   const show = (k: string) => k.split("|").join(" › ");
   function close() { dlg.close(); app.keywordsFor = null; }

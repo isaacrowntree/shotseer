@@ -195,7 +195,7 @@ static EXPORT_CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 /// (exports: Settings, else beside the library).
 fn export_dir(p: &Path, chosen: Option<&str>, s: &Settings) -> Res<PathBuf> {
     if let Some(c) = chosen.filter(|c| !c.trim().is_empty()) {
-        return local_path(c).ok_or_else(|| "That folder isn't on this computer.".to_string());
+        return local_path(c).ok_or_else(|| Problem::said("That folder isn't on this computer."));
     }
     let root = siftshot::library::root_of(p).ok_or("This photo isn't in a Siftshot library: choose a folder to export to.")?;
     let exports_root = s.exports.clone().unwrap_or_else(|| root.parent().unwrap_or(&root).join("Exports"));
@@ -283,7 +283,7 @@ pub(crate) async fn export_photos(
                 }
                 Err(e) => {
                     rep.failed += 1;
-                    ExportResult { photo: path.clone(), out: None, skipped: false, error: Some(e), note: None }
+                    ExportResult { photo: path.clone(), out: None, skipped: false, error: Some(e.to_string()), note: None }
                 }
             };
             if let Some(dir) = r.out.as_deref().and_then(|o| Path::new(o).parent()).map(|d| d.display().to_string())

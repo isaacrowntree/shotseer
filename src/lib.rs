@@ -58,6 +58,7 @@ pub mod picks;
 pub mod places;
 pub mod plan;
 pub mod preview;
+pub mod problem;
 pub mod publish;
 pub mod rawdev;
 pub mod records;

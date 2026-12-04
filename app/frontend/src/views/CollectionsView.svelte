@@ -4,6 +4,7 @@
   // drives (stream G), or a saved search ("Save as smart collection…").
   import { onMount } from "svelte";
   import { app } from "../lib/state.svelte";
+  import { say, problemText } from "../lib/messages.svelte";
   import { bind } from "../lib/keys";
   import { marks, markKeys, targetIn } from "../lib/marks.svelte"; // stream G (J4-08): marks shown and changed here too
   import { useSelection } from "../lib/selection.svelte";
@@ -60,7 +61,7 @@
       const found = (await commands.collectionShots(query)).map((f) => f.shot);
       marks.settle(found, stamp);
       shots = found;
-    } catch (e) { error = String(e); } finally { busy = false; }
+    } catch (e) { error = problemText(e, "show this collection"); } finally { busy = false; }
   }
   const list = $derived(shots ?? []);
   const sel = useSelection(() => list);
@@ -87,24 +88,24 @@
       const c = await commands.collectionSave({ id, name: name.trim(), query: q });
       await reload();
       open(c);
-    } catch (e) { error = String(e); }
+    } catch (e) { error = problemText(e, "save the collection"); }
   }
 
   // J4-17/J10-18: deleting says so and can be undone.
   async function remove(c: Collection) {
-    try { await commands.collectionRemove(c.id); } catch (e) { error = String(e); return; }
+    try { await commands.collectionRemove(c.id); } catch (e) { error = problemText(e, "delete the collection"); return; }
     if (selected?.kind === "collection" && selected.c.id === c.id) selected = null;
     // Said (with its Undo) as soon as it's deleted, not after the rest of the view reloads.
-    app.showToast(`Deleted “${c.name}”`, false, ["Undo", async () => {
-      try { await commands.collectionSave(c); await reload(); } catch (e) { app.showToast(String(e), true); }
-    }]);
+    say.note(`Deleted “${c.name}”`, { label: "Undo", run: async () => {
+      try { await commands.collectionSave(c); await reload(); } catch (e) { say.fail(`bring back “${c.name}”`, e); }
+    } }); // not on the undo stack: no key
     await reload();
   }
 
   async function openOffline(lib: OfflineLibrary, day: string) {
     selected = { kind: "offline", lib, day };
     shots = null; error = null; offShots = null;
-    offShots = await commands.offlineDay(lib.id, day).catch((e) => { error = String(e); return []; });
+    offShots = await commands.offlineDay(lib.id, day).catch((e) => { error = problemText(e, "read that day"); return []; });
   }
 
   const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);

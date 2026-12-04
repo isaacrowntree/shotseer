@@ -3,6 +3,7 @@
 // Cancel, per-row Reinstall / Remove, plain sentences with the raw detail behind "Details", a
 // persistent "updates available" state, and "Later" remembered.
 import { commands } from "./bindings";
+import { say, problemText } from "./messages.svelte";
 import type { AppState } from "./state.svelte";
 import type { AppUpdate, ComponentProblem, ComponentProgress, ComponentsDone, ComponentStatus, UpdatesAvailable } from "./types";
 
@@ -39,7 +40,7 @@ export class UpdatesFeature {
   async check() {
     this.checking = true;
     this.error = null;
-    try { const u = await commands.updatesCheck(); this.app = u.app; this.rows = u.components; } catch (e) { this.error = String(e); }
+    try { const u = await commands.updatesCheck(); this.app = u.app; this.rows = u.components; } catch (e) { this.error = problemText(e, "check for updates"); }
     this.checking = false;
     this.refreshPending();
   }
@@ -52,12 +53,12 @@ export class UpdatesFeature {
     this.problems = [];
     this.cancelled = false;
     this.progress = {};
-    try { await commands.componentsInstall(ids); } catch (e) { this.installing = false; this.error = String(e); }
+    try { await commands.componentsInstall(ids); } catch (e) { this.installing = false; this.error = problemText(e, "start the download"); }
   }
   cancel() { commands.componentsCancel().catch(() => {}); }
   async remove(r: ComponentStatus) {
-    try { await commands.componentsRemove(r.id); } catch (e) { this.error = String(e); return; }
-    this.root.showToast(`${r.title} removed. Install it again any time from here.`);
+    try { await commands.componentsRemove(r.id); } catch (e) { this.error = problemText(e, `remove ${r.title}`); return; }
+    say.note(`${r.title} removed. Install it again any time from here.`);
     await this.afterChange();
   }
   /** "Later": don't offer the downloads at startup again (features that need one still offer it). */
@@ -65,7 +66,7 @@ export class UpdatesFeature {
   async updateApp() {
     this.error = null;
     this.appProgress = 0;
-    try { await commands.appUpdateInstall(); } catch (e) { this.appProgress = null; this.error = String(e); }
+    try { await commands.appUpdateInstall(); } catch (e) { this.appProgress = null; this.error = problemText(e, "update Siftshot"); }
   }
   /** Overall progress of the running install, 0–100, and what it's on. */
   get overall(): { pct: number; what: string } {
@@ -92,9 +93,9 @@ export class UpdatesFeature {
     this.done = !d.error;
     if (!this.open) {
       // Finished in the background: say so once, with the way back to the details.
-      if (d.cancelled) this.root.showToast("Download cancelled. What was installed still works.");
-      else if (d.error) this.root.showToast(`${d.problems[0]?.title ?? "A download"} didn't install: ${d.problems[0]?.problem.sentence ?? ""}`, true, ["Details", () => this.show()]);
-      else if (d.installed.length) this.root.showToast(d.restart ? "Downloaded. Restart Siftshot to finish." : "Downloads installed.", false, d.restart ? ["Details", () => this.show()] : undefined);
+      if (d.cancelled) say.note("Download cancelled. What was installed still works.");
+      else if (d.error) say.problem(`${d.problems[0]?.title ?? "A download"} didn't install: ${d.problems[0]?.problem.sentence ?? ""}`, { label: "Details", run: () => this.show() });
+      else if (d.installed.length) say.note(d.restart ? "Downloaded. Restart Siftshot to finish." : "Downloads installed.", d.restart ? { label: "Details", run: () => this.show() } : undefined);
     }
     await this.afterChange();
   }

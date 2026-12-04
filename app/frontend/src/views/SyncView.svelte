@@ -3,6 +3,7 @@
   // Main library ⇄ travel machine. One computer holds the library; travel computers import while
   // away and hand everything over on the home network. Freeing the travel copies is the user's call.
   import { app } from "../lib/state.svelte";
+  import { say } from "../lib/messages.svelte";
   import { fmtN } from "../lib/format";
   import type { Keep, Role } from "../lib/types";
 
@@ -127,7 +128,7 @@
           <p class="muted" id="sync-pending">{st.pending_files ? `${fmtN(st.pending_files)} files · ${gb(st.pending_bytes)} not yet on ${main.name}.` : `Everything here is on ${main.name}.`}</p>
           {#if !here && !sy.progress}{@render checklist(`${main.name} isn't showing on this network right now. Siftshot checks every few minutes and tells you when it is.`)}{/if}
           {#if sy.progress}
-            <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(pct)}><i style:width={`${pct}%`}></i></div>
+            <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(pct)}><i style:--f={(pct / 100).toFixed(3)}></i></div>
             <p class="what mono">{fmtN(sy.progress.files_done)} / {fmtN(sy.progress.files_total)} · {gb(sy.progress.bytes_done)} of {gb(sy.progress.bytes_total)}{sy.eta() ? ` · ${sy.eta()}` : ""} · {sy.progress.current}</p>
             <p class="hint">Keep this computer plugged in{isMac ? " with its lid open" : ""}; Siftshot keeps it awake while sending. A cable is faster than Wi-Fi.</p>
             <button class="btn" type="button" onclick={() => api_cancel()}>Stop</button>
@@ -150,7 +151,7 @@
                 <details class="err" id="sync-failed"><summary>{fmtN(d.failed.length)} didn't go and stay here{d.failed[0] ? ` (${d.failed[0][1]}${d.failed.length > 1 ? ", …" : ""})` : ""}</summary>
                   <ul class="mono">{#each d.failed.slice(0, 200) as [f, why] (f)}<li>{f}: {why}</li>{/each}</ul>
                   <div class="btns"><button class="btn" type="button" disabled={sy.pushing} onclick={() => app.sync.push()}>Try again</button>
-                    <button class="btn ghost" type="button" onclick={() => navigator.clipboard.writeText(d.failed.map(([f, why]) => `${f}\t${why}`).join("\n")).then(() => app.showToast(`Copied the list of ${d.failed.length}`)).catch((e) => app.showToast(String(e), true))}>Copy list</button></div></details>
+                    <button class="btn ghost" type="button" onclick={() => navigator.clipboard.writeText(d.failed.map(([f, why]) => `${f}\t${why}`).join("\n")).then(() => say.note(`Copied the list of ${d.failed.length}`)).catch((e) => say.fail("copy the list", e))}>Copy list</button></div></details>
               {/if}
               {#if d.kept_main}<p class="muted">{fmtN(d.kept_main)} marks were changed more recently on {d.main}; kept {d.main}'s.</p>{/if}
               {#if sy.freed}
@@ -223,11 +224,11 @@
   .roles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   .role { display: grid; gap: 4px; text-align: left; padding: 12px; border-radius: var(--r3); border: 1.5px solid var(--line); background: var(--well); color: var(--fg); cursor: default; }
   .role span { color: var(--muted); font-size: var(--step--1); }
-  .role[aria-checked="true"] { border-color: var(--accent-text); background: var(--accent-soft); }
+  .role[aria-checked="true"] { border-color: var(--fg); background: var(--raised); }
   .peers { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
   .peers li { display: flex; gap: 10px; align-items: center; }
   .folders { margin: 0; padding: 0; list-style: none; font-size: var(--step--1); color: var(--muted); }
-  .folders .missing { color: var(--danger, oklch(0.65 0.2 25)); }
+  .folders .missing { color: var(--danger); }
   .cap { font-weight: 600; }
   .row { display: flex; align-items: center; gap: 10px; }
   .spacer { flex: 1; }
@@ -237,7 +238,7 @@
   .checklist ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: var(--step--1); display: grid; gap: 3px; }
   details.err ul { margin: 6px 0 0; padding-left: 18px; font-size: var(--step--1); max-height: 12rem; overflow: auto; }
   .code { display: grid; gap: 6px; padding: 14px; border-radius: var(--r3); background: var(--well); }
-  .code .mono { font: 600 2.2rem/1 var(--font-mono); letter-spacing: 0.08em; color: var(--accent-text); }
+  .code .mono { font: 600 2.2rem/1 var(--font-mono); letter-spacing: 0.08em; color: var(--fg); }
   .code p { margin: 0; color: var(--muted); }
   .found { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .found > span { flex: 1 1 14rem; min-width: 0; }
@@ -246,17 +247,18 @@
   .hint { font-size: var(--step--1); }
   .mono { font-family: var(--font-mono); }
   .bar { height: 8px; border-radius: 99px; background: var(--well); overflow: hidden; }
-  .bar i { display: block; height: 100%; background: var(--accent); transition: width 0.2s; }
+  /* Sending makes a second copy: --ok, the colour of safe. */
+  .bar i { display: block; height: 100%; background: var(--ok); transform: scaleX(var(--f, 0)); transform-origin: left; transition: transform var(--t-glide) linear; }
   .what { margin: 0; color: var(--muted); font-size: var(--step--1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .done { display: grid; gap: 10px; padding-top: 6px; border-top: 1px solid var(--line); }
   .done p { margin: 0; }
   fieldset { display: grid; gap: 6px; border: 0; padding: 0; margin: 0; }
   legend { font-weight: 600; margin-bottom: 4px; }
-  .err { color: var(--danger, oklch(0.65 0.2 25)); margin: 0; }
-  .ok { color: var(--accent-text); }
+  .err { color: var(--danger); margin: 0; }
+  .ok { color: var(--ok); }
   details summary { color: var(--muted); cursor: default; }
   .btn { justify-self: start; }
-  .btn.danger { background: var(--danger, oklch(0.6 0.2 25)); border-color: transparent; color: white; }
+  .btn.danger { background: var(--danger); border-color: transparent; color: var(--bg); }
   .confirm { display: grid; gap: 8px; padding: 12px; border-radius: var(--r3); background: var(--well); }
   .confirm p { margin: 0; }
   .confirm span { display: flex; gap: 8px; }

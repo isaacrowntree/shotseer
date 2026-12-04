@@ -1,3 +1,47 @@
+<script module lang="ts">
+  import { flushSync } from "svelte";
+  /**
+   * Safelight: opening a photo grows it out of its tile into the loupe. The loupe opens at once (keys and
+   * clicks never wait); a copy of the tile's picture, which takes no input, flies from the tile to where
+   * the loupe draws the photo over --t-zoom while the loupe's own picture fades in under it. Not a view
+   * transition: WebKit sends every click to the page's root while one runs. Reduced motion: no flight.
+   */
+  export function zoomOpen(key: string, open: () => void) {
+    const img = document.querySelector<HTMLImageElement>(`.tile[data-key="${CSS.escape(key)}"] img`);
+    const from = img?.getBoundingClientRect();
+    open();
+    if (!img || !from?.width || !img.naturalWidth || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    flushSync();
+    const view = document.getElementById("viewer-img");
+    const box = view?.getBoundingClientRect();
+    if (!view || !box?.width) return;
+    // Where the photo lands: the tile's picture fitted (contain) into the loupe's box.
+    const k = Math.min(box.width / img.naturalWidth, box.height / img.naturalHeight);
+    const w = img.naturalWidth * k, h = img.naturalHeight * k;
+    const to = { left: box.left + (box.width - w) / 2, top: box.top + (box.height - h) / 2, width: w, height: h };
+    const fly = img.cloneNode() as HTMLImageElement;
+    fly.removeAttribute("id");
+    fly.alt = "";
+    fly.setAttribute("aria-hidden", "true");
+    Object.assign(fly.style, { position: "fixed", left: `${to.left}px`, top: `${to.top}px`, width: `${w}px`, height: `${h}px`, margin: "0", objectFit: "fill", pointerEvents: "none", zIndex: "40", transformOrigin: "0 0" });
+    document.body.append(fly);
+    const css = getComputedStyle(document.documentElement);
+    const duration = parseFloat(css.getPropertyValue("--t-zoom")) || 320, easing = css.getPropertyValue("--ease-out").trim() || "ease-out";
+    const sx = from.width / w, sy = from.height / h;
+    const a = fly.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${sx}, ${sy})`, opacity: 1 }, { transform: "none", opacity: 1, offset: 0.8 }, { transform: "none", opacity: 0 }], { duration, easing });
+    const b = view.animate([{ opacity: 0 }, { opacity: 0, offset: 0.6 }, { opacity: 1 }], { duration, easing });
+    // Keys never wait: the first key or click (an arrow to the next photo) ends the flight at once.
+    const stop = () => { a.cancel(); b.cancel(); fly.remove(); };
+    addEventListener("keydown", stop, { capture: true, once: true });
+    addEventListener("pointerdown", stop, { capture: true, once: true });
+    a.finished.catch(() => {}).finally(() => {
+      fly.remove();
+      removeEventListener("keydown", stop, { capture: true });
+      removeEventListener("pointerdown", stop, { capture: true });
+    });
+  }
+</script>
+
 <script lang="ts">
   import { thumbUrl } from "../lib/api";
   import { preload, stampOf } from "../lib/editstamps.svelte"; // stream D2: tiles show the edit
@@ -42,13 +86,14 @@
   let pressing = false;
   function click(e: MouseEvent) {
     pressing = false;
-    if (!sel) { onopen?.(); return; }
+    if (!sel) { if (onopen) zoomOpen(shot.thumb, onopen); return; }
     if (e.detail > 1) return; // the second click of a double-click: `dblclick` opens
     sel.click(shot, e);
   }
   function dblclick(e: MouseEvent) {
     if (!sel || e.shiftKey || e.ctrlKey || e.metaKey) return;
-    if (onopen) onopen(); else sel.open(shot);
+    const s = sel;
+    zoomOpen(shot.thumb, () => { if (onopen) onopen(); else s.open(shot); });
   }
   const rejected = $derived(marks?.flag === "reject");
   /** Every verdict with its reason (J3-07, E-A4); kept, muted, once you've flagged the photo. */
@@ -116,10 +161,12 @@
   {#if reason}<span class="cull" aria-hidden="true"><span class="chip reason" title={reason.title}>{reason.text}</span></span>{/if}
   {#if marks || verdict || stack}
     <span class="cull" aria-hidden="true">
-      {#if marks?.flag === "pick"}<span class="chip pick-flag" title="Your pick (P)">Pick</span>
-      {:else if marks?.flag === "reject"}<span class="chip rej" title="You rejected this (X)">Rejected</span>{/if}
+      <!-- Safelight: marks by shape (the loupe's stamp, small): your pick a ✓ in an amber disc, a reject a ✕ on
+           the dark scrim; the words stay as hidden text. -->
+      {#if marks?.flag === "pick"}<span class="mark pick-flag" title="Your pick (P)"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg><span class="sr-only">Pick</span></span>
+      {:else if marks?.flag === "reject"}<span class="mark rej" title="You rejected this (X)"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17" /></svg><span class="sr-only">Rejected</span></span>{/if}
       {#each chips.filter((c) => c.bad).slice(0, 2) as c (c.text)}<span class="chip soft" class:muted={!!marks?.flag} data-verdict={c.text} title={c.why}>{c.text}</span>{/each}
-      {#if verdict?.suggested && !marks?.flag && !chips.some((c) => c.bad)}<span class="chip sug" title={`Suggested: ${chips.find((c) => c.text === "Suggested")?.why ?? ""}`} aria-label="Suggested"></span>{/if}
+      {#if verdict?.suggested && !marks?.flag && !chips.some((c) => c.bad)}<span class="chip sug" title={`Suggested: ${chips.find((c) => c.text === "Suggested")?.why ?? ""}`}><svg viewBox="0 0 10 10" width="9" height="9"><path d="M5 0.8L9.2 5 5 9.2 0.8 5z" /></svg><span class="sr-only">Suggested</span></span>{/if}
       {#if marks && shot.edited}<span class="chip exp edited" title="You edited this shot">Edited</span>{/if}<!-- stream D (named hunk, J5-09) -->
       {#if marks && shot.suggestion}<span class="chip exp suggested" data-suggestion={shot.suggestion} title={shot.suggestion === "stale" ? "A suggested edit waits, made before the crop changed: ask for a new one" : "A suggested edit waits: open it in Edit to see, apply or dismiss it"}>{shot.suggestion === "stale" ? "Suggestion (stale)" : "Suggested edit"}</span>{/if}<!-- stream AIEDIT -->
       {#if marks && shot.exported}<span class="chip exp" title="You exported this shot">Exported</span>{/if}
@@ -145,7 +192,7 @@
     aspect-ratio: var(--ar);
     background: var(--well); overflow: hidden; cursor: default;
   }
-  img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity 0.25s; }
+  img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity var(--t-glide) var(--ease-out); }
   img.loaded { opacity: 1; }
   /* Three rings, never confused (D1): your pick (amber, tight), the selection (a light frame around the
      tile, brighter on the focus shot) and keyboard focus (the outline, outside both). */
@@ -166,33 +213,39 @@
   .tile.unpicked img { opacity: 0.38; }
   .name {
     position: absolute; right: 5px; bottom: 9px; font: 500 var(--step--2)/1 var(--font-mono); color: var(--scrim-fg);
-    background: var(--scrim); padding: 3px 4px; border-radius: var(--r1); opacity: 0; transition: opacity 0.15s;
+    background: var(--scrim); padding: 3px 4px; border-radius: var(--r1); opacity: 0; transition: opacity var(--t-quick) var(--ease-out);
   }
   .tile:hover .name, .tile:focus-visible .name { opacity: 1; }
   .video-mark { position: absolute; inset: 0; margin: auto; width: 34px; height: 34px; border-radius: 50%; background: oklch(0.15 0 0 / 0.55); display: grid; place-items: center; }
   .video-mark::after { content: ""; border-left: 11px solid oklch(0.97 0 0); border-block: 7px solid transparent; margin-left: 3px; }
   .tile.rejected img { opacity: 0.35; filter: grayscale(0.7); }
   .tile.flag-pick { --pick-ring: inset 0 0 0 2px var(--accent); }
-  .cull { position: absolute; right: 5px; top: 5px; display: flex; gap: 4px; }
+  .cull { position: absolute; right: 5px; top: 5px; display: flex; align-items: center; gap: 4px; }
   .chip { font: 600 var(--step--2)/1 var(--font-ui); letter-spacing: 0.03em; padding: 4px 6px; border-radius: var(--r1); background: var(--scrim); color: var(--scrim-fg); backdrop-filter: blur(6px); }
-  .chip.pick-flag { background: var(--accent); color: var(--accent-ink); }
-  .chip.rej { background: oklch(0.55 0.17 28 / 0.9); }
+  /* Your flag: a 20 px disc, the loupe's stamp in small. */
+  .mark { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; box-shadow: 0 1px 3px oklch(0 0 0 / 0.4); }
+  .mark.pick-flag { background: var(--accent); color: var(--accent-ink); }
+  .mark.rej { background: var(--scrim); color: var(--stage-danger); box-shadow: inset 0 0 0 1.5px var(--stage-danger); backdrop-filter: blur(6px); }
   .chip.exp { background: oklch(0.45 0.09 240 / 0.9); }
+  .chip.exp.suggested { background: var(--scrim); color: var(--stage-suggest); }
   .chip.tool { background: oklch(0.42 0.1 300 / 0.9); }
-  .chip.soft { background: oklch(0.15 0 0 / 0.75); color: oklch(0.85 0.1 60); }
+  .chip.soft { background: var(--scrim); color: var(--stage-warn); }
   .chip.soft.muted { opacity: 0.6; }
-  /* stream E: a suggestion is a hollow dot, never a star (it isn't a rating or a pick). */
-  .chip.sug { width: 12px; height: 12px; padding: 0; border-radius: 50%; background: oklch(0.15 0 0 / 0.5); border: 2px solid var(--accent); box-sizing: border-box; align-self: center; }
-  .tile.instack { box-shadow: var(--pick-ring, 0 0 0 0 transparent), var(--sel-ring, 0 0 0 0 transparent), 0 4px 0 -1px var(--accent-soft, oklch(0.7 0.1 80 / 0.5)); }
-  .stack.hidden-best::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 5px; border-radius: 50%; border: 1.5px solid var(--accent); vertical-align: 0; }
+  /* stream E: a suggestion is a small ◆ in the cool --suggest, never a star or amber (it isn't a rating or
+     your pick); quieter than your own marks, edged in the scrim so it reads on any photo. */
+  .chip.sug { width: auto; height: auto; padding: 0; background: none; backdrop-filter: none; color: var(--stage-suggest); display: grid; place-items: center; }
+  .chip.sug svg { fill: currentColor; stroke: var(--scrim); stroke-width: 1.2; paint-order: stroke; overflow: visible; }
+  .tile.instack { box-shadow: var(--pick-ring, 0 0 0 0 transparent), var(--sel-ring, 0 0 0 0 transparent), 0 4px 0 -1px color-mix(in oklch, var(--fg) 30%, transparent); }
+  .stack.hidden-best::after { content: "◆"; margin-left: 5px; color: var(--stage-suggest); font-size: var(--step--2); }
   .stack { position: absolute; left: 5px; top: 5px; min-width: 26px; text-align: center; font: 700 var(--step--2)/1 var(--font-ui); padding: 4px 6px; border-radius: var(--r1); background: oklch(0.15 0 0 / 0.75); color: oklch(0.97 0 0); cursor: default; }
-  .stack:hover { background: var(--accent); color: var(--accent-ink); }
+  .stack:hover { background: var(--scrim-fg); color: var(--stage-well); }
   .pick {
     position: absolute; left: 6px; top: 6px; width: 20px; height: 20px; border-radius: var(--r2);
     background: oklch(0.15 0 0 / 0.55); border: 1.5px solid oklch(1 0 0 / 0.85); display: grid; place-items: center; cursor: default;
   }
-  .pick[data-on="true"] { background: var(--accent); border-color: var(--accent); }
-  .pick[data-on="true"]::after { content: ""; width: 10px; height: 5px; border: 2px solid var(--accent-ink); border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
+  /* Include in import: a checkbox, so neutral (amber is your pick, focus and the one primary action). */
+  .pick[data-on="true"] { background: var(--scrim-fg); border-color: var(--scrim-fg); }
+  .pick[data-on="true"]::after { content: ""; width: 10px; height: 5px; border: 2px solid var(--stage-well); border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
   /* Windows Contrast themes (J13-03): shadows and backgrounds are dropped, so the rings become outlines
      and the label keeps its own colour. */
   @media (forced-colors: active) {
@@ -200,6 +253,6 @@
     .tile.flag-pick { border: 3px solid Highlight; }
     .tile:focus-visible { outline: 3px dashed CanvasText; outline-offset: 6px; }
     .badge.label { forced-color-adjust: none; border-top: 1px solid CanvasText; }
-    .chip, .badge, .stack, .name { border: 1px solid CanvasText; }
+    .chip, .badge, .stack, .name, .mark { border: 1px solid CanvasText; }
   }
 </style>
