@@ -249,3 +249,40 @@ picture), the owner's A7 V frames unchanged (Lens Comp. off). Fit cache `VERSION
 `cargo run --release --example rawdev -- --survey <folder>` prints, per file, the Sony raw type, whether craft-raw's
 route read it, its frame against the camera's JPEG, the route that developed it and the fit's ΔE (or that the app uses
 the camera's picture; `SIFTSHOT_LOG=warn` says why): the owner's check on test frames shot in each of the A7 V's modes.
+
+## Addendum: X-Trans, CR3/RAF metadata and Sony's records from LightCraft's libraries (2026-12-04)
+
+Owner's decision, after a review of what Siftshot still reads itself where `craft-libs` already does: use
+craft-develop for X-Trans, craft-metadata for the files Siftshot's TIFF reader can't open, and craft-raw for Sony's
+lens records. Checked on the owner's 611 A7 V ARWs and on raw.pixls.us CC0 samples (X-T3, X-T4, X-T50, EOS R6, G9),
+plus rotated copies (exiftool, Orientation 6 and 8).
+
+- **X-Trans develops on every OS** (`rawdev::sensor::xtrans`): craft-develop's sensor stage (levels, white balance
+  before its X-Trans demosaic, the default crop) hands over linear camera RGB as `Mosaic::rgb`; everything after is
+  Siftshot's. OpcodeList3 is cleared first: craft-develop would lay the RAF's lens warp on the picture and Siftshot's
+  lens step would lay it again (the first measurement found exactly that: frames 1.3 px of 1024 off). Against Core
+  Image on the Mac, ΔE00 over the whole picture: X-T3 1.47 (Core Image 1.46), X-T4 1.39 (1.37), X-T50 4.04 (4.63);
+  geometry the same to 0.05 px; 0.6–1.1 s against 1.0–1.8 s. Off the Mac these had the camera's picture only.
+- **CR3 and RAF metadata** (`media::read_meta`, `lens::exif::read_other`): Siftshot's TIFF walk returned nothing for
+  them, so their shot time was the file's modification time (an import filed them under the day they were copied),
+  with no camera, lens, exposure or orientation. `craft-metadata` reads the first MB. Every sample now lands in its
+  shot day with time, offset, sub-second, camera, lens and exposure; rotated copies read 6 and 8 and render upright.
+  The lens is identified, so their corrections apply: the RAF's own tables (craft-raw) for the X-T3 and X-T4,
+  lensfun for the X-T50 and the R6. Not read for these makes: the camera's own correction settings.
+- **Where the file doesn't say whether the camera corrected distortion** (CR3, RAF), the fit tries the warp, then
+  none (`rawdev::match_camera`): the R6's JPEG isn't corrected (with the warp, 3 px of 1024 off; without, it develops,
+  fit ΔE 0.61). Files that say are fitted as before.
+- **Embedded previews** (`preview::embedded`): craft-raw's preview reader where Siftshot's TIFF walk finds nothing as
+  large as asked. `siftshot render --camera-picture` failed for every CR3, RAF and RW2 sample before; all render now,
+  upright.
+- **Sony's lens records** (`lens::exif::sony_records`): read through craft-raw's `RawInfo::lens_metadata` (the raw
+  IFD's tags, the encrypted SR2SubIFD copy when the raw IFD lacks one, malformed records dropped) instead of Siftshot's
+  own tag reading; darktable's conversion (`SonyParams::radial`) stays, as craft-raw validates its own only on the
+  A7R IVA, A7R VI and A7CR. On all 611 ARWs the tables are identical value for value, and `siftshot info` reports the
+  same lens, source and corrections for every file. craft-raw needs the whole file, so the correction data moved out
+  of `exif::read` (a few KB, all the catalog and the lens list need) into `exif::corrections`, read only where a
+  correction is worked out; that also stopped the catalog reading every non-Sony raw whole for its DNG opcodes.
+- Fit cache `VERSION` 5 (the fit's lens inputs changed for CR3 and RAF).
+
+Still the camera's picture: the G9 RW2 sample (frame 0.95 px of 1024 off, as before). RW2's ISO (Panasonic's own tag)
+isn't read.

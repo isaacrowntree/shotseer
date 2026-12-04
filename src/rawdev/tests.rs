@@ -435,3 +435,50 @@ fn a_raw_that_fails_to_read_is_remembered() {
     assert!(sensor::read(&p).is_none());
     assert!(!sensor::readable(&p), "remembered");
 }
+
+/// X-Trans (Fujifilm's 6×6 pattern) reaches the develop as linear RGB through craft-develop: the default
+/// crop's size, the white balance carried, and a flat grey sensor (grey once balanced) developed grey.
+#[test]
+fn an_xtrans_mosaic_develops_through_craft_develop() {
+    let (w, h, (cx, cy, cw, ch)) = (96usize, 72usize, (6usize, 6usize, 84usize, 60usize));
+    let wb = [2.0f32, 1.0, 1.5];
+    let cfa = craft_raw::Cfa::xtrans();
+    // A neutral grey at half scale: each colour's sample is the grey divided by its white balance gain.
+    let data: Vec<u16> =
+        (0..w * h).map(|i| (512.0 + 0.5 / wb[cfa.color_at(i % w, i / w) as usize] * (16383.0 - 512.0)).round() as u16).collect();
+    let r = craft_raw::RawImage {
+        format: craft_raw::RawFormat::Raf,
+        width: w,
+        height: h,
+        cpp: 1,
+        data: craft_raw::RawData::U16(data),
+        cfa: Some(cfa),
+        bits: 14,
+        black: craft_raw::BlackLevel::uniform(512.0),
+        white: vec![16383.0],
+        active_area: craft_raw::Rect::new(0, 0, w, h),
+        crop: craft_raw::Rect::new(cx, cy, cw, ch),
+        orientation: Default::default(),
+        color: Default::default(),
+        wb_multipliers: Some(wb),
+        linearized: true,
+        linearization_table: None,
+        pixel_aspect: 1.0,
+        opcodes: Default::default(),
+        camera: Default::default(),
+        cinema: Default::default(),
+        lens_metadata: Default::default(),
+        level_sources: Default::default(),
+        notices: Default::default(),
+    };
+    let m = sensor::mosaic(r).expect("X-Trans is developed");
+    assert!(m.rgb);
+    assert_eq!((m.w, m.h), (cw, ch), "the camera's default crop");
+    assert_eq!(m.wb, wb);
+    let d = demosaic::Developer::new(&m, demosaic::Mode::Full, 0);
+    let rows = d.rows(0, d.height);
+    let mid = &rows[((ch / 2) * cw + cw / 2) * 3..][..3];
+    for c in mid {
+        assert!((c - 0.5).abs() < 0.01, "grey at the centre: {mid:?}");
+    }
+}

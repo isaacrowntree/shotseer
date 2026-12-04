@@ -22,7 +22,7 @@
 //! kept on disk (`half_cache`), so a photo developed before comes back without reading its sensor
 //! data.
 //!
-//! Anything that can't be developed (X-Trans or another layout off the Mac, a damaged file, a fit that doesn't
+//! Anything that can't be developed (a layout craft-raw doesn't read off the Mac, a damaged file, a fit that doesn't
 //! match the camera's picture) falls back to the camera's picture, and the decision is remembered
 //! for the file in this process, so the lens correction (`lens`) follows what was actually used.
 //! Settings `develop_from_raw` (on by default) switches it; `SIFTSHOT_RAW_DEVELOP=0|1` overrides
@@ -38,7 +38,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// Bumped when what a raw develop looks like changes (caches of developed pictures key on it).
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 
 /// The long edge of the copies the camera match is fitted on.
 const FIT_LONG: u32 = 1024;
@@ -92,8 +92,8 @@ pub enum Route {
 
 /// The decoders to try, in order: craft-raw's sensor data first wherever it reads the file (on the
 /// owner's frames it matched the camera closer than Core Image, ran faster, and it renders the
-/// same on every OS), then Core Image on a Mac for what it doesn't read (X-Trans, compressed ORF,
-/// SRF). `SIFTSHOT_RAW_ROUTE=coreimage` or `craftraw` forces one (to compare).
+/// same on every OS; X-Trans through craft-develop's demosaic), then Core Image on a Mac for what it
+/// doesn't read (compressed ORF, SRF). `SIFTSHOT_RAW_ROUTE=coreimage` or `craftraw` forces one (to compare).
 fn routes() -> Vec<Route> {
     match std::env::var("SIFTSHOT_RAW_ROUTE").as_deref() {
         Ok("craftraw") => vec![Route::CraftRaw],
@@ -185,12 +185,11 @@ pub fn develop_with(path: &Path, max: u32, route: Option<Route>) -> Option<Devel
 /// strip, CR3, RAF, RW2, ORF).
 fn camera_picture(path: &Path) -> Option<(RgbImage, (u32, u32))> {
     let decode = |b: Vec<u8>| Some((crate::preview::decode_jpeg(&b, FIT_LONG * 2)?, crate::preview::jpeg_size(&b)?));
-    let own = match crate::preview::embedded(path, FIT_LONG * 2) {
+    // `preview::embedded` asks craft-raw where Siftshot's TIFF walk finds nothing large enough.
+    match crate::preview::embedded(path, FIT_LONG * 2) {
         Some(crate::preview::Preview::Jpeg(b)) => decode(b),
         _ => None,
-    };
-    own.filter(|p| p.1.0.max(p.1.1) >= FIT_LONG)
-        .or_else(|| decode(craft_raw::embedded_jpeg_preview_covering(&std::fs::read(path).ok()?, FIT_LONG)?))
+    }
 }
 
 /// Is the mosaic's default crop the camera picture's frame? A full-size picture (90% of the crop's
@@ -282,43 +281,61 @@ fn match_camera(path: &Path, small: &[f32], sw: usize, sh: usize, camera: &RgbIm
         return None;
     }
     let (fw, fh) = fit_size(sw as u32, sh as u32);
-    let mut lin = area_resize(small, sw, sh, fw, fh);
-    // The camera corrected the lens's distortion in its picture (Nikon's Z lenses always; Sony's with
-    // Lens Comp. on): the fit sees the raw in the same geometry.
-    if let Some(c) = camera_distortion(path, fw as f32 / fh as f32) {
-        lin = warp(&lin, fw, fh, &c);
-    }
-    // The camera corrected vignetting in its picture (on its sensor data): the fit sees the raw
-    // corrected the same way.
-    if let Some(v) = Vignette::of(path, fw as f32 / fh as f32) {
-        for (i, p) in lin.as_chunks_mut::<3>().0.iter_mut().enumerate() {
-            let g = v.gain(((i % fw) as f32 + 0.5) / fw as f32, ((i / fw) as f32 + 0.5) / fh as f32);
-            *p = p.map(|v| v * g);
-        }
-    }
+    let base = area_resize(small, sw, sh, fw, fh);
     let cam: Vec<f32> = camera.as_raw().iter().map(|&v| v as f32 / 255.0).collect();
     let mut jpg = area_resize(&cam, cw as usize, ch as usize, fw, fh);
     // A little blur on both: what's left of detail, sharpening and JPEG blocks drops out, colour and
     // tone stay.
-    soften(&mut lin, fw, fh);
     soften(&mut jpg, fw, fh);
-    let identity = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-    let model = fit::fit(&lin, &jpg, fw, fh, identity)?;
-    if model.fit_de > MAX_FIT_DE {
-        tracing::warn!("raw develop: the camera match is off by ΔE {:.1}, using the camera's picture", model.fit_de);
-        return None;
-    }
-    if placed {
-        let (dx, dy) = frame_shift(&lin, &jpg, fw, fh, &model);
-        tracing::debug!("raw develop: the raw's picture lands ({dx:+.2}, {dy:+.2}) px of {fw}x{fh} off the camera's");
-        if dx.hypot(dy) > MAX_SHIFT {
-            tracing::warn!(
-                "raw develop: the sensor data's frame is ({dx:+.2}, {dy:+.2}) px of {fw}x{fh} off the camera's, using the camera's picture"
-            );
+    // The camera corrected the lens's distortion in its picture (Nikon's Z lenses always; Sony's with
+    // Lens Comp. on): the fit sees the raw in the same geometry. Where the file doesn't say (Canon's and
+    // Fujifilm's settings aren't read), the frame decides: with the correction, else without it.
+    let distortion = camera_distortion(path, fw as f32 / fh as f32);
+    let tries: Vec<Option<&crate::lens::model::Correction>> = match &distortion {
+        Some((c, true)) => vec![Some(c)],
+        Some((c, false)) if placed => vec![Some(c), None],
+        Some((c, false)) => vec![Some(c)],
+        None => vec![None],
+    };
+    let vignette = Vignette::of(path, fw as f32 / fh as f32);
+    for (i, warped) in tries.iter().enumerate() {
+        let last = i + 1 == tries.len();
+        let mut lin = match warped {
+            Some(c) => warp(&base, fw, fh, c),
+            None => base.clone(),
+        };
+        // The camera corrected vignetting in its picture (on its sensor data): the fit sees the raw
+        // corrected the same way.
+        if let Some(v) = &vignette {
+            for (i, p) in lin.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+                let g = v.gain(((i % fw) as f32 + 0.5) / fw as f32, ((i / fw) as f32 + 0.5) / fh as f32);
+                *p = p.map(|v| v * g);
+            }
+        }
+        soften(&mut lin, fw, fh);
+        let identity = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        let model = fit::fit(&lin, &jpg, fw, fh, identity)?;
+        if model.fit_de > MAX_FIT_DE {
+            tracing::warn!("raw develop: the camera match is off by ΔE {:.1}, using the camera's picture", model.fit_de);
             return None;
         }
+        if placed {
+            let (dx, dy) = frame_shift(&lin, &jpg, fw, fh, &model);
+            tracing::debug!("raw develop: the raw's picture lands ({dx:+.2}, {dy:+.2}) px of {fw}x{fh} off the camera's");
+            if dx.hypot(dy) > MAX_SHIFT {
+                if !last {
+                    tracing::debug!("raw develop: the camera's picture isn't corrected for distortion, it seems: fitting without");
+                    continue;
+                }
+                tracing::warn!(
+                    "raw develop: the sensor data's frame is ({dx:+.2}, {dy:+.2}) px of {fw}x{fh} off the camera's, using the camera's picture"
+                );
+                return None;
+            }
+        }
+        return Some(model);
     }
-    Some(model)
+    None
 }
 
 /// How far (px at the fit's size) a raw's picture may land from the camera's: 0.2 px of 1024 is
@@ -433,13 +450,15 @@ pub fn area_resize(src: &[f32], w: usize, h: usize, nw: usize, nh: usize) -> Vec
 }
 
 /// The distortion part of the lens correction a raw develop gets, laid on the stored frame of
-/// `aspect`, when the camera's own picture had distortion corrected (or the file doesn't say).
-fn camera_distortion(path: &Path, aspect: f32) -> Option<crate::lens::model::Correction> {
-    if crate::lens::exif::read(path)?.in_camera.distortion == Some(false) {
+/// `aspect`, when the camera's own picture had distortion corrected (`true`) or the file doesn't say
+/// (`false`).
+fn camera_distortion(path: &Path, aspect: f32) -> Option<(crate::lens::model::Correction, bool)> {
+    let said = crate::lens::exif::read_with_corrections(path)?.in_camera.distortion;
+    if said == Some(false) {
         return None;
     }
     let c = crate::lens::raw_correction(path, aspect as f64)?;
-    c.lut.iter().any(|e| (0..3).any(|i| (e[i] - 1.0).abs() > 1e-5)).then_some(c)
+    c.lut.iter().any(|e| (0..3).any(|i| (e[i] - 1.0).abs() > 1e-5)).then_some((c, said.is_some()))
 }
 
 /// `src` (`w`×`h` RGB, linear) resampled through `c`'s geometry as `lens::correct` does (pixel

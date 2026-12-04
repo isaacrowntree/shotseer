@@ -390,9 +390,10 @@ pub(crate) fn open_tiff(path: &Path) -> Option<(BufReader<File>, Tiff)> {
     Some((r, t))
 }
 
-/// Read the metadata siftshot cares about, seeking only to the bytes needed.
+/// Read the metadata siftshot cares about, seeking only to the bytes needed. Files that aren't JPEG,
+/// TIFF-based or HEIF (Canon CR3, Fujifilm RAF) are read by LightCraft's `craft-metadata`.
 pub fn read_meta(path: &Path) -> Option<Meta> {
-    let (mut r, t) = open_tiff(path)?;
+    let Some((mut r, t)) = open_tiff(path) else { return craft_meta(path) };
     let ifd0 = t.ifd(&mut r, t.ifd0);
     let mut m = Meta { orientation: 1, ..Default::default() };
     let get = |ifd: &[Entry], tag: u16| ifd.iter().find(|e| e.tag == tag).cloned();
@@ -425,6 +426,49 @@ pub fn read_meta(path: &Path) -> Option<Meta> {
         m.taken = get(&ifd0, 0x0132).and_then(|e| t.ascii(&mut r, &e)).and_then(parse);
     }
     Some(m)
+}
+
+/// The head of a file read by `craft-metadata` (see [`craft_meta`]); also the lens step's identity of such files.
+pub(crate) fn craft_metadata(path: &Path) -> Option<craft_metadata::Metadata> {
+    let read = |n: u64| -> Option<craft_metadata::Metadata> {
+        let mut b = vec![];
+        File::open(path).ok()?.take(n).read_to_end(&mut b).ok()?;
+        let m = craft_metadata::extract(&b);
+        (m.make.is_some() || m.capture_time.is_some()).then_some(m)
+    };
+    read(1 << 20).or_else(|| read(4 << 20))
+}
+
+/// `craft-metadata`'s reading of a file's head: CR3 keeps its metadata in the `moov` box and RAF in the
+/// JPEG near its start, so the first MB nearly always holds it (4 MB when it doesn't). None when nothing
+/// is found, as for a file this reader can't open.
+fn craft_meta(path: &Path) -> Option<Meta> {
+    let c = craft_metadata(path)?;
+    let text = |s: Option<String>| s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let taken = c.capture_time.as_ref().and_then(|d| {
+        chrono::NaiveDate::from_ymd_opt(d.year as i32, d.month as u32, d.day as u32)?.and_hms_opt(
+            d.hour as u32,
+            d.minute as u32,
+            d.second as u32,
+        )
+    });
+    Some(Meta {
+        taken,
+        orientation: c.orientation.map_or(1, |o| o.to_exif()),
+        make: text(c.make),
+        model: text(c.model),
+        lens: text(c.lens_model),
+        iso: c.iso,
+        aperture: c.f_number,
+        shutter: c.exposure_time,
+        focal: c.focal_length,
+        software: text(c.software),
+        exposure_bias: c.exposure_bias,
+        subsec_ms: c.capture_time.as_ref().map(|d| d.millis as u32).filter(|&ms| ms > 0),
+        offset_minutes: c.capture_time.as_ref().and_then(|d| d.offset_minutes).map(i32::from),
+        serial: text(c.serial_number),
+        gps: c.gps.and_then(|g| crate::places::valid([g.latitude, g.longitude])),
+    })
 }
 
 /// The EXIF GPS block at `off`: latitude and longitude with their N/S, E/W references.

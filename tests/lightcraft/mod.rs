@@ -21,7 +21,7 @@
 
 #![allow(dead_code)]
 
-use craft_metadata::{MergeRules, Metadata, XmpNamespace, XmpWrite};
+use lightcraft_metadata::{MergeRules, Metadata, XmpNamespace, XmpWrite};
 use std::collections::BTreeMap;
 
 /// The LightCraft commit this layer was copied from (it pins craft-libs `b2d2a1e9`).
@@ -169,24 +169,24 @@ pub fn packet(p: &Photo) -> String {
         ..Default::default()
     };
     let lc = [("settings", p.settings.as_str()), ("flag", p.flag.as_str())];
-    craft_metadata::write_xmp_with(&meta, &XmpWrite { toolkit: "LightCraft", namespace: Some(LC), properties: &lc })
+    lightcraft_metadata::write_xmp_with(&meta, &XmpWrite { toolkit: "LightCraft", namespace: Some(LC), properties: &lc })
 }
 
 /// A LightCraft save of `p` over the sidecar `existing` (sidecar.rs `sidecar_contents`): merged by
 /// LightCraft's own rules, everything it doesn't own kept byte for byte.
-pub fn save(existing: Option<&str>, p: &Photo) -> Result<String, craft_metadata::XmpError> {
+pub fn save(existing: Option<&str>, p: &Photo) -> Result<String, lightcraft_metadata::XmpError> {
     let fresh = packet(p);
     match existing {
         None => Ok(fresh),
         Some(old) => {
-            craft_metadata::merge_xmp(old, &fresh, MergeRules { owned: OWNED, owned_if_present: OWNED_IF_STATED, namespaces: &[LC] })
+            lightcraft_metadata::merge_xmp(old, &fresh, MergeRules { owned: OWNED, owned_if_present: OWNED_IF_STATED, namespaces: &[LC] })
         }
     }
 }
 
 /// What LightCraft reads from a sidecar on import or Read Metadata from File (sidecar.rs `parse_sidecar`).
-pub fn read(xmp: &str) -> Result<Read, craft_metadata::XmpError> {
-    let d = craft_metadata::parse_xmp_with(xmp, &[LC])?;
+pub fn read(xmp: &str) -> Result<Read, lightcraft_metadata::XmpError> {
+    let d = lightcraft_metadata::parse_xmp_with(xmp, &[LC])?;
     let m = &d.metadata;
     let lc = |k: &str| d.properties.get(&format!("lc:{k}")).and_then(|v| v.first()).cloned();
     let mut out = Read {

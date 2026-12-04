@@ -318,7 +318,7 @@ fn decide(path: &Path, f: &exif::FileLens, user: &[lcp::Profile], db: Option<&le
 
 /// What siftshot knows and does about this photo's lens.
 pub fn report(path: &Path) -> Option<Report> {
-    let mut f = exif::read(path)?;
+    let mut f = exif::read_with_corrections(path)?;
     f.developed = crate::rawdev::develops(path);
     let db = lensfun::installed();
     // As an export would decode it (develop::render, up to the 2048 px rule of preview::decode).
@@ -329,7 +329,7 @@ pub fn report(path: &Path) -> Option<Report> {
 /// decoded at `long` px on its long edge; `developed`: the picture is siftshot's raw develop
 /// (`rawdev`), not the camera's.
 pub fn correction(path: &Path, aspect: f64, long: u32, developed: bool) -> Option<Correction> {
-    let mut f = exif::read(path)?;
+    let mut f = exif::read_with_corrections(path)?;
     f.developed = developed;
     let db = lensfun::installed();
     let (_, radial) = decide(path, &f, &lcp::installed(), db.as_deref(), long);
@@ -340,7 +340,7 @@ pub fn correction(path: &Path, aspect: f64, long: u32, developed: bool) -> Optio
 /// out on the frame as stored (`aspect` = its width / height): `rawdev` fits its camera match on the
 /// raw with this vignetting taken out, as the camera's picture had it.
 pub fn raw_correction(path: &Path, aspect: f64) -> Option<Correction> {
-    let mut f = exif::read(path)?;
+    let mut f = exif::read_with_corrections(path)?;
     f.developed = true;
     let db = lensfun::installed();
     let (_, radial) = decide(path, &f, &lcp::installed(), db.as_deref(), 0);

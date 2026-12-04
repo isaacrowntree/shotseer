@@ -5,10 +5,11 @@
 //!
 //! What it gives, [`Mosaic`], is what the in-house decoder gave before, sample for sample on Sony's
 //! ARWs: the develop ([`super::demosaic`], [`super::fit`]) is Siftshot's. Sony's M and S sizes come
-//! as linear RGB ([`Mosaic::rgb`]: no demosaic). Anything else that isn't one sample per pixel on a
-//! 2×2 Bayer pattern with square pixels (X-Trans, linear DNGs, Foveon, the F828's four colours) is
-//! refused, and so is a raw without an as-shot white balance: those fall back
-//! to Core Image on a Mac and to the camera's picture elsewhere.
+//! as linear RGB ([`Mosaic::rgb`]: no demosaic), and so do Fujifilm's X-Trans raws, demosaiced by
+//! LightCraft's `craft-develop` ([`xtrans`]). Anything else that isn't one sample per pixel on a 2×2
+//! Bayer pattern with square pixels (linear DNGs, Foveon, the F828's four colours) is refused, and so
+//! is a raw without an as-shot white balance: those fall back to Core Image on a Mac and to the
+//! camera's picture elsewhere.
 
 use rayon::prelude::*;
 use std::collections::HashMap;
@@ -46,7 +47,7 @@ fn developed_format(f: craft_raw::RawFormat) -> bool {
 }
 
 /// What the header check and earlier reads said about a file, by path, size and time: a file this
-/// process failed to read (an X-Trans RAF, a compressed ORF) isn't offered again.
+/// process failed to read (a compressed ORF) isn't offered again.
 type Seen = HashMap<PathBuf, (u64, Option<SystemTime>, bool)>;
 static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
 
@@ -106,6 +107,9 @@ fn has_wb(r: &craft_raw::RawImage) -> bool {
 /// the default crop inside the active area (the whole active area when the crop is degenerate).
 pub(crate) fn mosaic(mut r: craft_raw::RawImage) -> Option<Mosaic> {
     r.apply_linearization();
+    if r.cpp == 1 && r.cfa.as_ref().is_some_and(|c| !c.is_bayer() && c.width == 6 && c.height == 6) {
+        return xtrans(&r);
+    }
     // Sony's M / S sizes: linear RGB, white balanced (unit multipliers), one black for all.
     let rgb = r.format == craft_raw::RawFormat::Arw && r.cpp == 3 && r.cfa.is_none();
     let cfa = if rgb { craft_raw::Cfa::bayer("RGGB")? } else { r.cfa.clone().filter(|c| c.is_bayer())? };
@@ -154,6 +158,43 @@ pub(crate) fn mosaic(mut r: craft_raw::RawImage) -> Option<Mosaic> {
         return None;
     }
     Some(Mosaic { data, stride: r.width, ox, oy, w, h, black, white, cfa, wb, rgb })
+}
+
+/// An X-Trans raw (Fujifilm's 6×6 pattern) as linear RGB: craft-develop's sensor stage (levels, the as-shot
+/// white balance applied before its X-Trans demosaic and taken off again after, the camera's default crop),
+/// handed over like Sony's M and S sizes ([`Mosaic::rgb`]): the develop levels it and applies the white
+/// balance; the camera match and everything after are Siftshot's as for any raw.
+fn xtrans(r: &craft_raw::RawImage) -> Option<Mosaic> {
+    use craft_develop::sensor::{RawDevelopExt, demosaic::Method};
+    if (r.pixel_aspect - 1.0).abs() > 0.01 {
+        return None;
+    }
+    let neutral = || {
+        let n = r.color.as_shot_neutral?;
+        n.iter().all(|v| v.is_finite() && *v > 0.0).then(|| [n[1] / n[0], 1.0, n[1] / n[2]].map(|v| v as f32))
+    };
+    let wb = r.wb_multipliers.or_else(neutral)?;
+    let wb = [wb[0] / wb[1], 1.0, wb[2] / wb[1]];
+    if !wb.iter().all(|v| v.is_finite() && *v > 0.1 && *v < 10.0) {
+        return None;
+    }
+    // Without OpcodeList3: craft-develop would lay the file's lens warp on the picture here, and Siftshot's
+    // lens step (from the same opcodes, `lens::exif::corrections`) would lay it again.
+    let mut r = r.clone();
+    r.opcodes.list3.clear();
+    let rgb = r.develop_balanced(Method::Ahd, wb).map_err(|e| tracing::debug!("X-Trans not developed: {e}")).ok()?;
+    let (w, h) = (rgb.width, rgb.height);
+    if w < 16 || h < 16 || rgb.data.len() != w * h {
+        return None;
+    }
+    // On the sensor's scale, 0…1 from black to white: kept as 16-bit codes, white 65535.
+    let mut data = vec![0u16; w * h * 3];
+    data.par_chunks_mut(w * 3).zip(rgb.data.par_chunks(w)).for_each(|(out, row)| {
+        for (o, p) in out.as_chunks_mut::<3>().0.iter_mut().zip(row) {
+            *o = p.map(|v| (v.clamp(0.0, 1.0) * 65535.0).round() as u16);
+        }
+    });
+    Some(Mosaic { data, stride: w, ox: 0, oy: 0, w, h, black: [[0.0; 2]; 2], white: 65535.0, cfa: [[0, 1], [1, 2]], wb, rgb: true })
 }
 
 /// What kind of Sony raw a file is, from its raw IFD's tags (for `examples/rawdev.rs --survey`): the

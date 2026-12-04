@@ -126,18 +126,45 @@ fn sony(lens: &'static str, comp: [bool; 3], params: bool) -> Vec<u8> {
         let ca: Vec<i16> =
             std::iter::once(2 * nc).chain((0..16).map(|i| (i * 40) as i16)).chain((0..16).map(|i| -(i * 40) as i16)).collect();
         let vig: Vec<i16> = std::iter::once(nc).chain((0..16).map(|i| (i * i * 6) as i16)).collect();
+        // The raw IFD with a 16×16 uncompressed mosaic: craft-raw reads Sony's records only from an ARW
+        // it can open.
         ifd0.push((
             0x014A,
             V::Ifd(vec![
+                (0x0100, V::Long(vec![16])),
+                (0x0101, V::Long(vec![16])),
+                (0x0102, V::Short(vec![16])),
+                (0x0103, V::Short(vec![1])),
+                (0x0106, V::Short(vec![32803])),
+                (0x0111, V::Long(vec![STRIP])),
+                (0x0115, V::Short(vec![1])),
+                (0x0117, V::Long(vec![16 * 16 * 2])),
+                (0x828D, V::Short(vec![2, 2])),
+                (0x828E, V::Undef(vec![0, 1, 1, 2])),
+                (0x7310, V::Short(vec![512; 4])),
+                (0x7313, V::Short(vec![2048, 1024, 1024, 1536])),
+                (0xC61D, V::Short(vec![16383])),
                 (0x7031, V::SShort(vec![if comp[0] { 257 } else { 256 }])),
                 (0x7032, V::SShort(vig)),
+                (0x7034, V::SShort(vec![comp[1] as i16])),
                 (0x7035, V::SShort(ca)),
+                (0x7036, V::SShort(vec![comp[2] as i16])),
                 (0x7037, V::SShort(dist)),
             ]),
         ));
     }
-    tiff(ifd0)
+    let mut b = tiff(ifd0);
+    if params {
+        let at = b.windows(4).position(|w| w == STRIP.to_le_bytes()).expect("the strip's placeholder");
+        let end = b.len() as u32;
+        b[at..at + 4].copy_from_slice(&end.to_le_bytes());
+        b.extend((0..16 * 16).flat_map(|i: u32| (2000 + (i % 7) as u16 * 100).to_le_bytes()));
+    }
+    b
 }
+
+/// Where the synthetic ARW's mosaic goes, patched once the file's length is known.
+const STRIP: u32 = 0x5EED_0FF5;
 
 const LENSFUN_XML: &str = r#"<lensdatabase version="2">
     <camera><maker>Sony</maker><model>ILCE-7M4</model><mount>Sony E</mount><cropfactor>1</cropfactor></camera>
@@ -173,7 +200,7 @@ fn write(dir: &Path, name: &str, b: &[u8]) -> std::path::PathBuf {
 fn reads_lens_identity_and_sony_settings() {
     let d = tempfile::tempdir().unwrap();
     let p = write(d.path(), "DSC00001.ARW", &sony("FE 85mm F1.4 GM", [false, true, false], true));
-    let f = exif::read(&p).unwrap();
+    let f = exif::read_with_corrections(&p).unwrap();
     assert_eq!(f.lens_model.as_deref(), Some("FE 85mm F1.4 GM"));
     assert_eq!(f.lens_make.as_deref(), Some("Sony"));
     assert_eq!(f.focal, Some(85.0));
@@ -185,7 +212,7 @@ fn reads_lens_identity_and_sony_settings() {
     assert_eq!(s.distortion.len(), 16);
     assert_eq!(s.distortion[15], -(15 * 15 * 8));
     assert_eq!(s.ca_b[3], -120);
-    let rep = decide(&p, &exif::read(&p).unwrap(), &[], None, 2048).0;
+    let rep = decide(&p, &exif::read_with_corrections(&p).unwrap(), &[], None, 2048).0;
     assert_eq!(rep.spec.as_deref(), Some("85 mm f/1.4"));
     assert_eq!(rep.camera.as_deref(), Some("SONY ILCE-7M4"));
 }
@@ -211,7 +238,7 @@ fn unknown_lens_is_never_corrected() {
     let d = tempfile::tempdir().unwrap();
     for name in ["----", "", "  "] {
         let p = write(d.path(), "DSC00002.ARW", &sony(if name.is_empty() { " " } else { name }, [false, false, false], false));
-        let (rep, r) = decide(&p, &exif::read(&p).unwrap(), &[], Some(&db()), 2048);
+        let (rep, r) = decide(&p, &exif::read_with_corrections(&p).unwrap(), &[], Some(&db()), 2048);
         assert!(!rep.identified && r.is_none(), "{name:?}: {rep:?}");
         assert!(rep.note.contains("not identified"));
     }
@@ -225,12 +252,12 @@ fn fallbacks_file_then_lensfun_then_none() {
     let db = db();
     // Everything corrected in camera: nothing to do, whatever data there is.
     let p = write(d.path(), "A.ARW", &sony("FE 85mm F1.4 GM", [true, true, true], true));
-    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), &[], Some(&db), 2048);
+    let (rep, r) = decide(&p, &exif::read_with_corrections(&p).unwrap(), &[], Some(&db), 2048);
     assert!(r.is_none() && rep.note.contains("Already corrected in camera"), "{rep:?}");
 
     // Lens Comp. off, the raw carries Sony's data: the file's own data wins over lensfun.
     let p = write(d.path(), "B.ARW", &sony("FE 85mm F1.4 GM", [false, false, false], true));
-    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), &[], Some(&db), 2048);
+    let (rep, r) = decide(&p, &exif::read_with_corrections(&p).unwrap(), &[], Some(&db), 2048);
     assert_eq!(rep.source, Source::File, "{rep:?}");
     assert_eq!(rep.corrects, ["distortion", "vignetting", "chromatic aberration"]);
     let r = r.unwrap();
@@ -238,7 +265,7 @@ fn fallbacks_file_then_lensfun_then_none() {
 
     // Only distortion was off in camera: only distortion is corrected.
     let p = write(d.path(), "C.ARW", &sony("FE 85mm F1.4 GM", [true, true, false], true));
-    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), &[], Some(&db), 2048);
+    let (rep, r) = decide(&p, &exif::read_with_corrections(&p).unwrap(), &[], Some(&db), 2048);
     assert_eq!(rep.corrects, ["distortion"], "{rep:?}");
     let r = r.unwrap();
     assert!(r.vig.is_none());
@@ -248,17 +275,17 @@ fn fallbacks_file_then_lensfun_then_none() {
     // A camera JPEG (no raw data in it), Lens Comp. off: lensfun when installed…
     let jpg = as_jpeg(&sony("FE 85mm F1.4 GM", [false, false, false], false));
     let p = write(d.path(), "D.JPG", &jpg);
-    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), &[], Some(&db), 2048);
+    let (rep, r) = decide(&p, &exif::read_with_corrections(&p).unwrap(), &[], Some(&db), 2048);
     assert_eq!(rep.source, Source::Lensfun, "{rep:?}");
     assert_eq!(rep.corrects, ["distortion", "vignetting", "chromatic aberration"]);
     assert!(r.is_some());
     // …nothing when it isn't, saying why…
-    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), &[], None, 2048);
+    let (rep, r) = decide(&p, &exif::read_with_corrections(&p).unwrap(), &[], None, 2048);
     assert!(r.is_none() && rep.source == Source::None);
     assert!(rep.note.contains("lens profiles not installed"), "{rep:?}");
     // …and nothing for a lens the database doesn't have.
     let p = write(d.path(), "E.JPG", &as_jpeg(&sony("FE 50mm F1.2 GM", [false, false, false], false)));
-    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), &[], Some(&db), 2048);
+    let (rep, r) = decide(&p, &exif::read_with_corrections(&p).unwrap(), &[], Some(&db), 2048);
     assert!(r.is_none() && rep.note.contains("no profile for this lens"), "{rep:?}");
 
     // A camera whose JPEG doesn't record its settings: left as the camera rendered it.
@@ -268,7 +295,7 @@ fn fallbacks_file_then_lensfun_then_none() {
         (0x8769, V::Ifd(vec![(0x920A, V::Rational(vec![(50, 1)])), (0xA434, V::Ascii("NIKKOR Z 50mm f/1.8 S"))])),
     ]);
     let p = write(d.path(), "F.JPG", &as_jpeg(&t));
-    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), &[], Some(&db), 2048);
+    let (rep, r) = decide(&p, &exif::read_with_corrections(&p).unwrap(), &[], Some(&db), 2048);
     assert!(r.is_none() && rep.note.contains("doesn't say"), "{rep:?}");
 }
 
@@ -335,7 +362,7 @@ fn dng_opcodes_are_read_and_used_only_for_raw_develops() {
     // before lensfun, and carry their own framing.
     let d = tempfile::tempdir().unwrap();
     let p = write(d.path(), "G.DNG", &dng_with_ops(dng_ops()));
-    let f = exif::read(&p).unwrap();
+    let f = exif::read_with_corrections(&p).unwrap();
     let ops = f.opcodes.clone().expect("craft-raw read the opcodes");
     assert_eq!(ops.warp.len(), 1);
     assert!(ops.warp[0].iter().zip([1.0, -0.05, 0.01, 0.0]).all(|(a, b)| (a - b).abs() < 1e-9), "{ops:?}");
@@ -365,7 +392,7 @@ fn dng_opcodes_are_read_and_used_only_for_raw_develops() {
     let mark = t.windows(4).position(|w| w == 0xDEAD_BEEFu32.to_le_bytes()).unwrap();
     t[mark..mark + 4].copy_from_slice(&at.to_le_bytes());
     let p = write(d.path(), "H.DNG", &t);
-    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), &[], Some(&db()), 2048);
+    let (rep, r) = decide(&p, &exif::read_with_corrections(&p).unwrap(), &[], Some(&db()), 2048);
     assert!(r.is_none() && rep.note.contains("DNG's preview"), "{rep:?}");
 }
 
@@ -962,7 +989,7 @@ fn lcp_profile_comes_first_and_respects_the_camera() {
     // Distortion off in camera, shading and CA on (the owner's A7 V): only distortion, from the
     // JPEG profile (made on another full-frame body), before the file's Sony data and lensfun.
     let p = write(d.path(), "A.ARW", &sony("FE 85mm F1.4 GM", [true, true, false], true));
-    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), &both, Some(&db()), 2048);
+    let (rep, r) = decide(&p, &exif::read_with_corrections(&p).unwrap(), &both, Some(&db()), 2048);
     assert_eq!(rep.source, Source::Profile, "{rep:?}");
     assert_eq!(rep.corrects, ["distortion"]);
     assert_eq!(rep.note, "Corrected with your profile FE 85mm F1.4 GM (JPEG profile): distortion");
@@ -973,7 +1000,7 @@ fn lcp_profile_comes_first_and_respects_the_camera() {
 
     // Everything off in camera: all three from the profile.
     let p = write(d.path(), "B.ARW", &sony("FE 85mm F1.4 GM", [false, false, false], true));
-    let (rep, _) = decide(&p, &exif::read(&p).unwrap(), &both, Some(&db()), 2048);
+    let (rep, _) = decide(&p, &exif::read_with_corrections(&p).unwrap(), &both, Some(&db()), 2048);
     assert_eq!(
         (rep.source, rep.corrects.clone()),
         (Source::Profile, vec!["distortion".into(), "vignetting".into(), "chromatic aberration".into()])
@@ -982,23 +1009,23 @@ fn lcp_profile_comes_first_and_respects_the_camera() {
 
     // Everything on in camera: nothing, profile or not.
     let p = write(d.path(), "C.ARW", &sony("FE 85mm F1.4 GM", [true, true, true], true));
-    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), &both, Some(&db()), 2048);
+    let (rep, r) = decide(&p, &exif::read_with_corrections(&p).unwrap(), &both, Some(&db()), 2048);
     assert!(r.is_none() && rep.note.contains("Already corrected in camera"), "{rep:?}");
 
     // Only a raw profile: not for what the camera rendered (the file's own data, as before).
     let p = write(d.path(), "D.ARW", &sony("FE 85mm F1.4 GM", [true, true, false], true));
-    let (rep, _) = decide(&p, &exif::read(&p).unwrap(), &raw_prof, Some(&db()), 2048);
+    let (rep, _) = decide(&p, &exif::read_with_corrections(&p).unwrap(), &raw_prof, Some(&db()), 2048);
     assert_eq!(rep.source, Source::File, "{rep:?}");
 
     // Another lens, or a profile made for a different sensor format: not used.
     let other = lcp::parse(&lcp_xml("FE 50mm F1.2 GM", "SONY", "ILCE-7M4", false, &[prime(1.0, [0.0, 0.0])])).unwrap();
-    let (rep, _) = decide(&p, &exif::read(&p).unwrap(), &other, Some(&db()), 2048);
+    let (rep, _) = decide(&p, &exif::read_with_corrections(&p).unwrap(), &other, Some(&db()), 2048);
     assert_eq!(rep.source, Source::File);
     let mut apsc = jpeg_prof.clone();
     apsc[0].crop = 1.5;
-    let (rep, _) = decide(&p, &exif::read(&p).unwrap(), &apsc, Some(&db()), 2048);
+    let (rep, _) = decide(&p, &exif::read_with_corrections(&p).unwrap(), &apsc, Some(&db()), 2048);
     assert_eq!(rep.source, Source::Profile, "a photo that doesn't say its crop takes the lens's profile");
-    let f = exif::FileLens { focal_35: Some(85.0), ..exif::read(&p).unwrap() };
+    let f = exif::FileLens { focal_35: Some(85.0), ..exif::read_with_corrections(&p).unwrap() };
     let (rep, _) = decide(&p, &f, &apsc, Some(&db()), 2048);
     assert_eq!(rep.source, Source::File, "full frame photo, APS-C profile from another body: {rep:?}");
     // The same body wins over another body's profile.
@@ -1006,7 +1033,7 @@ fn lcp_profile_comes_first_and_respects_the_camera() {
     own[0].model = Some("ILCE-7M4".into());
     own[0].name = "own body".into();
     let mixed: Vec<lcp::Profile> = jpeg_prof.iter().chain(&own).cloned().collect();
-    assert_eq!(lcp::find(&mixed, &exif::read(&p).unwrap(), false).unwrap().name, "own body");
+    assert_eq!(lcp::find(&mixed, &exif::read_with_corrections(&p).unwrap(), false).unwrap().name, "own body");
 
     // A DNG developed from raw: the raw profile, before the DNG's own opcodes.
     let raw = vec![(0x00FE, V::Long(vec![0])), (0x0106, V::Short(vec![32803])), (0xC74E, V::Undef(dng_ops()))];
@@ -1017,7 +1044,7 @@ fn lcp_profile_comes_first_and_respects_the_camera() {
         (0x014A, V::Ifd(raw)),
     ]);
     let p = write(d.path(), "G.DNG", &t);
-    let (rep, _) = decide(&p, &exif::read(&p).unwrap(), &both, Some(&db()), 2048);
+    let (rep, _) = decide(&p, &exif::read_with_corrections(&p).unwrap(), &both, Some(&db()), 2048);
     assert_eq!(rep.source, Source::Profile, "{rep:?}");
     assert_eq!(rep.profile.as_deref(), Some("FE 85mm F1.4 GM (raw profile)"));
     assert_eq!(rep.corrects, ["distortion", "vignetting", "chromatic aberration"]);
@@ -1032,7 +1059,7 @@ fn real_lcp_against_sony_data() {
     let (Some(dir), Some(photo)) = (std::env::var_os("SIFTSHOT_LCP_DIR"), std::env::var_os("SIFTSHOT_LCP_PHOTO")) else { return };
     let profiles: Vec<lcp::Profile> = lcp::load_dir(Path::new(&dir)).into_iter().flat_map(|s| s.profiles).collect();
     assert!(!profiles.is_empty());
-    let f = exif::read(Path::new(&photo)).unwrap();
+    let f = exif::read_with_corrections(Path::new(&photo)).unwrap();
     let sony = f.sony.as_ref().expect("Sony correction data").radial(Parts::ALL);
     let sd = sony.dist.unwrap();
     for raw in [true, false] {
@@ -1061,13 +1088,46 @@ fn real_lcp_against_sony_data() {
 fn a_raw_develop_of_an_arw_takes_every_sony_correction() {
     let d = tempfile::tempdir().unwrap();
     let p = write(d.path(), "DSC00002.ARW", &sony("FE 85mm F1.4 GM", [false, true, false], true));
-    let camera = decide(&p, &exif::read(&p).unwrap(), &[], None, 2048).0;
+    let camera = decide(&p, &exif::read_with_corrections(&p).unwrap(), &[], None, 2048).0;
     assert_eq!(camera.corrects, ["distortion", "vignetting"], "Lens Comp. had CA on: the camera's picture has it");
-    let mut f = exif::read(&p).unwrap();
+    let mut f = exif::read_with_corrections(&p).unwrap();
     f.developed = true;
     let (rep, r) = decide(&p, &f, &[], None, 2048);
     assert_eq!(rep.source, Source::File);
     assert_eq!(rep.corrects, ["distortion", "vignetting", "chromatic aberration"]);
     let r = r.unwrap();
     assert!(r.dist.is_some() && r.vig.is_some());
+}
+
+/// A Fujifilm RAF (its header, then the camera's JPEG with the EXIF): Siftshot's TIFF reader can't open it,
+/// craft-metadata reads it, for the shot's metadata and for the lens's identity.
+#[test]
+fn a_raf_is_read_through_craft_metadata() {
+    let exif = vec![
+        (0x9003, V::Ascii("2024:06:26 07:27:39")),
+        (0x829D, V::Rational(vec![(50, 10)])),
+        (0x920A, V::Rational(vec![(35, 1)])),
+        (0xA434, V::Ascii("XF35mmF1.4 R")),
+    ];
+    let jpeg = as_jpeg(&tiff(vec![
+        (0x010F, V::Ascii("FUJIFILM")),
+        (0x0110, V::Ascii("X-T50")),
+        (0x0112, V::Short(vec![6])),
+        (0x8769, V::Ifd(exif)),
+    ]));
+    let mut raf = b"FUJIFILMCCD-RAW 0201FF383501X-T50".to_vec();
+    raf.resize(84, 0);
+    let at = 160u32;
+    raf.extend(at.to_be_bytes());
+    raf.extend((jpeg.len() as u32).to_be_bytes());
+    raf.resize(at as usize, 0);
+    raf.extend(&jpeg);
+    let d = tempfile::tempdir().unwrap();
+    let p = write(d.path(), "DSCF0001.RAF", &raf);
+    let m = crate::media::read_meta(&p).expect("the RAF's metadata");
+    assert_eq!(m.taken.map(|t| t.to_string()).as_deref(), Some("2024-06-26 07:27:39"));
+    assert_eq!((m.make.as_deref(), m.model.as_deref(), m.orientation), (Some("FUJIFILM"), Some("X-T50"), 6));
+    assert_eq!((m.aperture, m.focal), (Some(5.0), Some(35.0)));
+    let f = exif::read(&p).expect("the lens's identity");
+    assert_eq!((f.lens_model.as_deref(), f.orientation), (Some("XF35mmF1.4 R"), 6));
 }

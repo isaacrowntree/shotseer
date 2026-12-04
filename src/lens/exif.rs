@@ -1,6 +1,7 @@
 //! What a file says about its lens: identity (EXIF 2.3 lens tags), the camera's own lens
 //! corrections (Sony maker notes and raw tags) and the correction data some files carry (Sony's
-//! raw SubIFD parameters, DNG opcodes). Reads a few kilobytes, like `media::read_meta`.
+//! raw records, DNG opcodes). [`read`] reads a few kilobytes, like `media::read_meta`; the correction
+//! data ([`corrections`]) comes from craft-raw's read of the whole file.
 
 use super::model::{self, DngOpcodes, SonyParams};
 use crate::media::{Entry, Tiff, open_tiff};
@@ -56,13 +57,6 @@ fn bytes<R: Read + Seek>(t: &Tiff, r: &mut R, e: &Entry, size: usize, max: usize
     Some(b)
 }
 
-fn sshorts<R: Read + Seek>(t: &Tiff, r: &mut R, e: &Entry) -> Vec<i16> {
-    if e.ty != 3 && e.ty != 8 {
-        return vec![];
-    }
-    bytes(t, r, e, 2, 4096).map(|b| b.as_chunks::<2>().0.iter().map(|c| t.u16([c[0], c[1]]) as i16).collect()).unwrap_or_default()
-}
-
 fn rationals<R: Read + Seek>(t: &Tiff, r: &mut R, e: &Entry) -> Vec<f64> {
     if e.ty != 5 && e.ty != 10 {
         return vec![];
@@ -94,7 +88,7 @@ pub fn meaningful(s: &str) -> bool {
 }
 
 pub fn read(path: &Path) -> Option<FileLens> {
-    let (mut r, t) = open_tiff(path)?;
+    let Some((mut r, t)) = open_tiff(path) else { return read_other(path) };
     let mut f = FileLens { orientation: 1, ..Default::default() };
     f.is_dng = crate::media::confirmed(path) == Some(crate::media::Format::Dng);
     let ifd0 = t.ifd(&mut r, t.ifd0);
@@ -147,58 +141,82 @@ pub fn read(path: &Path) -> Option<FileLens> {
         }
     }
 
-    // Raw IFDs (ARW: the raw SubIFD; DNG: the raw SubIFD or IFD0) carry Sony's correction data
-    // and the DNG opcode lists.
-    let mut ifds = vec![ifd0.clone()];
-    if let Some(sub) = find(&ifd0, 0x014A) {
-        for off in t.ints(&mut r, &sub).into_iter().take(8) {
-            ifds.push(t.ifd(&mut r, off));
-        }
+    // The maker notes' settings; [`corrections`] adds the raw's record of them where these are silent.
+    f.in_camera = sony_flags;
+    Some(f)
+}
+
+/// [`read`] for files Siftshot's TIFF reader can't open (Canon CR3, Fujifilm RAF), from `craft-metadata`:
+/// the lens's identity and the exposure. The camera's own settings aren't read for these makes (unknown,
+/// so never corrected twice); their correction data is craft-raw's ([`corrections`]).
+fn read_other(path: &Path) -> Option<FileLens> {
+    let c = crate::media::craft_metadata(path)?;
+    let text = |s: Option<String>| s.map(|s| s.trim().to_string()).filter(|s| meaningful(s));
+    let pos = |v: Option<f64>| v.filter(|v| v.is_finite() && *v > 0.0);
+    Some(FileLens {
+        make: text(c.make),
+        model: text(c.model),
+        lens_make: text(c.lens_make),
+        lens_model: text(c.lens_model),
+        lens_spec: c.lens_spec.filter(|s| s[0] > 0.0),
+        focal: pos(c.focal_length),
+        focal_35: pos(c.focal_length_35mm),
+        aperture: pos(c.f_number),
+        orientation: c.orientation.map_or(1, |o| o.to_exif()),
+        ..Default::default()
+    })
+}
+
+/// The correction data the file carries, read only where a correction is worked out (the catalog and the
+/// lens list need [`read`] alone): Sony's raw records ([`sony_records`]), else the DNG opcodes craft-raw
+/// reads (a DNG's own lists, and what it derives from a maker's raw tags once checked against that
+/// camera's picture: Nikon's NEFInfo on the Z bodies). Both read the whole file once (kept per file).
+pub fn corrections(f: &mut FileLens, path: &Path) {
+    if let Some((sony, raw)) = sony_records(path) {
+        f.sony = sony;
+        // Maker notes first (the settings themselves), then the raw's record of them.
+        f.in_camera = InCamera {
+            distortion: f.in_camera.distortion.or(raw.distortion),
+            vignetting: f.in_camera.vignetting.or(raw.vignetting),
+            ca: f.in_camera.ca.or(raw.ca),
+        };
     }
-    let mut raw_flags = InCamera::default();
-    for ifd in &ifds {
-        let tag = |tag: u16| find(ifd, tag);
-        if let (Some(d), Some(c), Some(v)) = (tag(0x7037), tag(0x7035), tag(0x7032)) {
-            let (d, c, v) = (sshorts(&t, &mut r, &d), sshorts(&t, &mut r, &c), sshorts(&t, &mut r, &v));
-            f.sony = f.sony.take().or_else(|| SonyParams::from_tags(&d, &c, &v));
-        }
-        // The raw's record of the same settings (ExifTool EXIF 0x7031 / 0x7034 / 0x7036).
-        let int16 = |r: &mut _, e: Option<Entry>| e.and_then(|e| sshorts(&t, r, &e).first().copied());
-        if let Some(v) = int16(&mut r, tag(0x7031)) {
-            raw_flags.vignetting = match v {
-                256 => Some(false),
-                257 | 272 => Some(true),
-                _ => raw_flags.vignetting,
-            };
-        }
-        if let Some(v) = int16(&mut r, tag(0x7034)) {
-            raw_flags.ca = match v {
-                0 => Some(false),
-                1 => Some(true),
-                _ => raw_flags.ca,
-            };
-        }
-        if let Some(v) = int16(&mut r, tag(0x7036)) {
-            raw_flags.distortion = match v {
-                0 => Some(false),
-                1 | 17 => Some(true),
-                _ => raw_flags.distortion,
-            };
-        }
-    }
-    // The lens corrections craft-raw reads as DNG opcodes: a DNG's own lists, and what it derives from a
-    // maker's raw tags once checked against that camera's picture (Nikon's NEFInfo on the Z bodies).
-    // Sony's raw parameters above are read here still.
     if f.sony.is_none() {
         f.opcodes = file_opcodes(path);
     }
-    // Maker notes first (the settings themselves), then the raw's record of them.
-    f.in_camera = InCamera {
-        distortion: sony_flags.distortion.or(raw_flags.distortion),
-        vignetting: sony_flags.vignetting.or(raw_flags.vignetting),
-        ca: sony_flags.ca.or(raw_flags.ca),
-    };
+}
+
+/// [`read`] with [`corrections`].
+pub fn read_with_corrections(path: &Path) -> Option<FileLens> {
+    let mut f = read(path)?;
+    corrections(&mut f, path);
     Some(f)
+}
+
+/// Sony's raw-file correction records as craft-raw reads them (`RawInfo::lens_metadata`: the raw IFD's
+/// 0x7031–0x7037 and, where the raw IFD lacks one, its encrypted SR2SubIFD copy; a malformed record is
+/// dropped, not guessed at): the tables, for [`SonyParams`]' conversion, and the camera's settings.
+fn sony_records(path: &Path) -> Option<(Option<SonyParams>, InCamera)> {
+    use craft_raw::lens_metadata::SonySettingMeaning as M;
+    let info = probe(path)?;
+    let s = info.lens_metadata.sony.as_ref()?;
+    let on = |m: Option<M>| match m? {
+        M::Off => Some(false),
+        M::Auto | M::ForcedAuto => Some(true),
+        _ => None,
+    };
+    let flags = InCamera {
+        vignetting: on(s.shading.setting.value.map(|v| v.meaning)),
+        ca: on(s.chromatic_aberration.setting.value.map(|v| v.meaning)),
+        distortion: on(s.distortion.setting.value.map(|v| v.meaning)),
+    };
+    let params = s.distortion.table.value.map(|d| SonyParams {
+        distortion: d.to_vec(),
+        ca_r: s.chromatic_aberration.table.value.map(|c| c[0].to_vec()).unwrap_or_default(),
+        ca_b: s.chromatic_aberration.table.value.map(|c| c[1].to_vec()).unwrap_or_default(),
+        vignetting: s.shading.table.value.map(|v| v.to_vec()).unwrap_or_default(),
+    });
+    Some((params, flags))
 }
 
 /// craft-raw's header read of a raw (no pixels), kept per file (path, size, time): the lens step asks

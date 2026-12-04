@@ -45,6 +45,28 @@ struct Cand {
 /// The best embedded preview: the smallest whose long edge is at least `want` px
 /// (0 = the largest available).
 pub fn embedded(path: &Path, want: u32) -> Option<Preview> {
+    let own = own_embedded(path, want);
+    let big = |p: &Option<Preview>| match p {
+        Some(Preview::Jpeg(b)) => jpeg_size(b).map_or(0, |(w, h)| w.max(h)),
+        Some(Preview::Rgb { width, height, .. }) => (*width).max(*height),
+        Some(Preview::Jxl(_)) => u32::MAX,
+        None => 0,
+    };
+    // A picture as large as asked (any, when nothing is asked) or a DNG (its own rule, `decode`): done.
+    let have = big(&own);
+    if have > 0 && (have >= want || want == 0) || crate::media::confirmed(path) == Some(crate::media::Format::Dng) {
+        return own;
+    }
+    // Files whose previews Siftshot's TIFF walk doesn't find, or finds only a thumbnail of (Canon CR3, Fujifilm
+    // RAF, Panasonic RW2's JpgFromRaw): LightCraft's craft-raw reads them, the whole file once.
+    let bytes = std::fs::read(path).ok()?;
+    let theirs = if want > 0 { craft_raw::embedded_jpeg_preview_covering(&bytes, want) } else { craft_raw::embedded_jpeg_preview(&bytes) };
+    let theirs = theirs.filter(|b| !is_lossless_jpeg(b)).map(Preview::Jpeg);
+    if big(&theirs) > have { theirs } else { own }
+}
+
+/// [`embedded`] through Siftshot's own TIFF walk: IFDs, SubIFDs and JPEGInterchangeFormat, a few reads.
+fn own_embedded(path: &Path, want: u32) -> Option<Preview> {
     let (mut r, t) = open_tiff(path)?;
     let mut todo: Vec<u32> = vec![t.ifd0];
     let mut seen = std::collections::HashSet::new();

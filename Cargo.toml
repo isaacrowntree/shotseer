@@ -87,6 +87,12 @@ craft-heif = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be
 # Raw sensor data (ADR 0023 addendum): containers, decompression, levels, crop, CFA and as-shot white balance
 # for every Bayer make Siftshot lists, from LightCraft's libraries (MIT OR Apache-2.0). Same pin as craft-gainmap.
 craft-raw = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", default-features = false, features = ["arw", "nef", "cr2", "cr3", "raf", "rw2", "orf", "pef", "srw", "dng", "jxl"] }
+# X-Trans (Fujifilm) raws developed on every OS (ADR 0023 addendum, 2026-12-04): craft-develop's sensor stage
+# (normalisation, X-Trans demosaic with the white balance applied first) hands Siftshot linear camera RGB. Same pin.
+craft-develop = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
+# Shot metadata of the files Siftshot's own TIFF reader can't open (Canon CR3, Fujifilm RAF): time, camera,
+# lens, exposure, GPS and orientation (`media::read_meta`). Same pin.
+craft-metadata = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
 jxl-oxide = { version = "0.12.6", features = ["image"] }
 little_exif = "0.6.23"
 # Text watermarks on exports (src/develop/export/watermark.rs): glyph outlines and coverage, pure Rust.
@@ -188,4 +194,4 @@ clap_mangen = "0.3"
 # LightCraft round trip (ADR 0019, tests/xmp_lightcraft.rs): LightCraft's own XMP reader, writer and merge,
 # at the craft-libs revision LightCraft 4d83814 pins. Tests only; never in the binaries. Bump both together
 # (the rev here and LIGHTCRAFT_REV in tests/lightcraft/mod.rs) when LightCraft moves.
-craft-metadata = { git = "https://github.com/storytold/craft-libs", rev = "b2d2a1e948c43d95aa769d4f0a06fe6b869edc39" }
+lightcraft-metadata = { package = "craft-metadata", git = "https://github.com/storytold/craft-libs", rev = "b2d2a1e948c43d95aa769d4f0a06fe6b869edc39" }
