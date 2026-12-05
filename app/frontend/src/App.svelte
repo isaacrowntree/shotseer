@@ -149,7 +149,10 @@
   function keydown(e: KeyboardEvent) {
     if (e.defaultPrevented || document.querySelector("dialog[open]")) return;
     const t = e.target as HTMLElement;
-    if (t.matches?.(TEXTLIKE)) return;
+    // A list (the loupe's zoom, a tool's choice) keeps only the keys that work it; letters stay shortcuts,
+    // so G still goes back to the grid after choosing a zoom level.
+    if (t.matches?.("select")) { if (SLIDER_KEYS.has(e.key) || e.key === " " || e.key === "Enter" || e.key === "Escape" || e.key === "Tab") return; }
+    else if (t.matches?.(TEXTLIKE)) return;
     if (t.matches?.("input[type=range]") && SLIDER_KEYS.has(e.key)) return;
     if ((e.key === " " || e.key === "Enter") && !e.ctrlKey && !e.metaKey && !e.altKey && t.closest?.(CONTROL) && !t.closest(".player")) return;
     dispatch(e, (s) => s === "video" ? inPlayer() : s === "tethered" ? !!app.tether?.running

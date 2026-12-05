@@ -177,6 +177,9 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "filmstrip", scope: "loupe", label: "Show or hide the filmstrip", hint: "filmstrip", combos: [{ key: "f6" }] },
   // Safelight: Lightroom's L and I (a focused player's L, forward 5 s, comes first: the video scope is above).
   { id: "loupe-lights", scope: "loupe", label: "Lights: dim everything but the photo (the sidebar and title bar too), then only the photo, then back (Lightroom's L); flags and stars still show briefly in the middle", hint: "lights", combos: [{ key: "l" }] },
+  // Lightroom's Ctrl/⌘+0 (the Histogram panel) and J (clipping shown on the photo).
+  { id: "histogram", scope: "loupe", label: "Show or hide the histogram (the top of the right panel, as Lightroom's; also View › Histogram)", hint: "histogram", combos: [{ code: "Digit0", mod: true }, { code: "Numpad0", mod: true }], show: ["mod+0"] },
+  { id: "clipping", scope: "loupe", label: "Show clipping on the photo: highlights red, shadows blue (again: off)", hint: "clipping", combos: [{ key: "j" }] },
   { id: "loupe-info", scope: "loupe", label: "Info over the photo: file name, shutter, aperture, ISO, focal length (Lightroom's I)", hint: "info", combos: [{ key: "i" }] },
 
   // ---- develop ----

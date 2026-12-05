@@ -28,6 +28,10 @@ export interface Backend {
   canvas(w: number, h: number, hdr: boolean): void;
   /** Draw `pass` into `to` (the canvas: null), filling it. */
   run(pass: PassName, uniforms: Uniforms, textures: Record<string, Tex>, to: Tex | null): void;
+  /** The canvas as last drawn, scaled on the GPU (nearest sample) to w×h: RGBA8, row 0 = top. Call it
+   *  right after drawing (a WebGPU canvas is readable only in that task); resolves later (WebGPU reads
+   *  back without waiting on the GPU). Null while a read is still on its way. */
+  sample(w: number, h: number): Promise<Uint8Array> | null;
   free(t: Tex | undefined): void;
   dispose(): void;
 }

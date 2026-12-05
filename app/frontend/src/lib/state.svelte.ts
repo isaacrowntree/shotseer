@@ -425,6 +425,8 @@ export class AppState {
     // Stream DESKUI: the Mac's ⌘= and ⌘− (View menu) zoom the photo while the loupe is open, as Lightroom's.
     else if (id === "bigger") { if (!(this.viewer && perform("zoom-in"))) this.setTile(this.tile + 24); }
     else if (id === "smaller") { if (!(this.viewer && perform("zoom-out"))) this.setTile(this.tile - 24); }
+    // The histogram window belongs to the loupe and Edit (⌘0): from the grid, a word on where it is.
+    else if (id === "histogram") { if (!(this.viewer && perform("histogram"))) say.note("Open a photo to see its histogram."); }
     else if (id === "view-photos") this.showLibrary("photos");
     else if (id === "view-videos") this.showLibrary("videos");
     else if (id === "back") this.back();

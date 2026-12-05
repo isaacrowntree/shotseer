@@ -18,6 +18,7 @@ mod cull;
 mod data;
 mod develop;
 mod find;
+mod histogram;
 mod import;
 mod library;
 mod look;
@@ -140,6 +141,7 @@ async fn ui() {
     onboard::components(&mut c).await;
     library::steps(&mut c).await;
     develop::steps(&mut c).await;
+    histogram::steps(&mut c).await; // the histogram window
     aiedit::steps(&mut c).await; // stream AIEDIT: subjects and suggested edits
     media::steps(&mut c).await;
     marks::steps(&mut c).await;

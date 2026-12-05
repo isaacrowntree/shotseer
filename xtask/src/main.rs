@@ -363,6 +363,7 @@ fn shortcuts(check: bool) -> Result<()> {
         // Stream E2 (named hunk): the loupe filmstrip's window.
         run(Command::new(&node).current_dir(&fe).arg("scripts/cull-test.mjs"))?;
         run(Command::new(&node).current_dir(&fe).arg("scripts/messages-test.mjs"))?;
+        run(Command::new(&node).current_dir(&fe).arg("scripts/histogram-test.mjs"))?;
         // Stream PHONE (named hunk): the phone library page's logic.
         run(Command::new(&node).current_dir(&fe).arg("scripts/phone-test.mjs"))?;
     }

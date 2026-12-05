@@ -55,6 +55,8 @@
   import { LEVELS, MAX_K, contained, estimateFull, fillK, fitK, fractionAt, kOf, levelAt, levelLabel, percent, scrollFor, stepLevel, type Level, type Size } from "../lib/zoom"; // stream DESKUI
   import CullToggles from "./CullToggles.svelte"; // stream E2: Auto-advance, Show latest
   import LoupeReadings from "./LoupeReadings.svelte"; // Safelight: the verdicts as readings
+  import Histogram from "./Histogram.svelte";
+  import { clipMask, count, type Hist } from "../lib/histogram";
 
   const v = $derived(app.viewer!);
   const shot = $derived(v.list[v.index]);
@@ -208,6 +210,9 @@
           // Shown before it's saved: a change made the moment the save lands (a key right after
           // undo/redo) builds on this edit and isn't overwritten by it afterwards.
           saved.set(g.path, e);
+          // The grid's Edited badge (and the menu's Reset edit) follow an undo or redo too.
+          const sh = v.list.find((x) => x.view === g.path);
+          if (sh) sh.edited = !noEdit(e);
           const here = () => app.viewer && editFor && editFor.view === g.path && shot === editFor;
           if (here()) { edit = { ...e }; crop = e.crop ?? [0, 0, 1, 1]; queueRender(); }
           await commands.saveEdit(g.path, e);
@@ -681,6 +686,7 @@
       frame = requestAnimationFrame(() => {
         gl?.render(drawnEdit(), !cropping);
         glDrawn = glShot;
+        if (histWanted) histFromGpu(); // same task: WebGPU's frame is still there
         flushSync();
         measure();
         // Stepped here zoomed in: the same zoom and point (Lightroom), now the picture has its size.
@@ -938,6 +944,21 @@
     crop = [0, 0, 1, 1];
     changed({ ...NO_EDIT, spots: edit.spots ?? [], lens: edit.lens ?? "auto" }, true);
     say.done(`Reset light, colour, crop and straighten (${shot.name})`, () => { undo.pop().catch(() => {}); });
+  }
+  /** "Reset edit" from the photo's menu: in Edit, Reset; in the loupe, the saved edit reset the same
+   *  way (dust spots and the lens choice stay), one undo step. */
+  async function resetFromMenu() {
+    if (developing) { resetEdit(); return; }
+    const s = shot;
+    try {
+      const was = { ...NO_EDIT, ...(await commands.getEdit(s.view)) } as Edit;
+      const reset = { ...NO_EDIT, spots: was.spots ?? [], lens: was.lens ?? "auto" } as Edit;
+      await commands.saveEdit(s.view, reset);
+      await reloadEdit(s);
+      const what = `Reset light, colour, crop and straighten (${s.name})`;
+      undo.push(what, async () => { await commands.saveEdit(s.view, was); await reloadEdit(s); }, async () => { await commands.saveEdit(s.view, reset); await reloadEdit(s); });
+      say.done(what, () => { undo.pop().catch(() => {}); });
+    } catch (e) { say.fail("reset the edit", e); }
   }
   /** History: go back to a saved step (as a new change, so Undo returns). */
   function goToStep(h: Step_Serialize) {
@@ -1388,11 +1409,18 @@
     "spot-delete": () => { if (subjectTool) return subjSel < 0 ? false : deleteSubject(); if (!spotTool || spotSel < 0) return false; return deleteSpot(); },
     "loupe-lights": () => { cycleLights(); },
     "loupe-info": () => { toggleInfo(); },
+    histogram: () => toggleHist(),
+    clipping: () => toggleClip("both"),
     // Lights dimmed or off: a flag, stars or a label also shows briefly in the middle (the views mark;
     // these only look, then pass the key on).
     ...Object.fromEntries((["pick", "reject", "unflag", "pick-next", "reject-next", "unflag-next", "flag-toggle", "flag-up", "flag-down",
       "rate", "rate-next", "rate-up", "rate-down", "label", "label-next"] as const).map((id) => [id, (e: KeyboardEvent) => { if (!e.repeat) markHud(id); return false; }])),
   }));
+  /** Under the histogram, as Lightroom's: ISO, focal length, aperture, shutter. */
+  const histInfo = $derived(meta ? [
+    meta.iso && `ISO ${meta.iso}`, meta.focal && `${Math.round(meta.focal)} mm`, meta.aperture && `f/${+meta.aperture.toFixed(1)}`,
+    meta.shutter && (meta.shutter >= 1 ? `${+meta.shutter.toFixed(1)} s` : `1/${Math.round(1 / meta.shutter)} s`),
+  ].filter((x): x is string => !!x) : []);
   const exif = $derived(meta ? [
     meta.model && ["", meta.model], meta.lens && ["", meta.lens], meta.focal && ["", `${Math.round(meta.focal)} mm`],
     meta.aperture && ["f/", String(+meta.aperture.toFixed(1))],
@@ -1452,6 +1480,99 @@
     return () => { clearTimeout(idleTimer); clearTimeout(hudTimer); stopSize(); };
   });
 
+  // ---- The histogram window (Lightroom's Ctrl/⌘+0) and the clipping overlay (J): counted from what
+  // is drawn: the GPU canvas right after each render, else the picture shown (lib/histogram.ts) ----
+  let histOpen = $state({ loupe: store.get("histogramLoupe", false), edit: store.get("histogramEdit", true) });
+  const histShown = $derived(editable && (developing ? histOpen.edit : histOpen.loupe));
+  /** The loupe's own right panel for the histogram (Edit has its panel; Tools takes the place while open). */
+  const histSide = $derived(histShown && !developing && !toolsOpen && app.panels && lights !== 2);
+  let clipShow = $state({ shadows: false, highlights: false });
+  const clipOn = $derived(editable && (clipShow.shadows || clipShow.highlights));
+  const histWanted = $derived(histShown || clipOn);
+  let hist = $state<Hist | null>(null);
+  let clipCv = $state<HTMLCanvasElement>();
+  /** A picture shown without the GPU (the loupe, Before, the Rust fallback), counted the same way:
+   *  nearest-sample decimation (no averaging, so a clipped pixel stays clipped) to 400 px on the long
+   *  edge (~100k samples), 1200 while the clipping overlay is on; at most ~12 times a second. */
+  const sample = typeof document !== "undefined" ? document.createElement("canvas") : null;
+  const sampleCtx = sample?.getContext("2d") ?? null;
+  let histTrail: ReturnType<typeof setTimeout> | undefined, histLast = 0;
+  /** Too soon after the last count? Then the latest frame once things are still (`again`). */
+  function histTooSoon(again: () => void) {
+    clearTimeout(histTrail);
+    if (performance.now() - histLast >= 80) { histLast = performance.now(); return false; }
+    histTrail = setTimeout(again, 120);
+    return true;
+  }
+  /** Edit's GPU picture: scaled down on the GPU and only that read back (lib/gpu `sample`), never the
+   *  full-size canvas through a 2D canvas (that read back every pixel and stalled the frame). */
+  function histFromGpu() {
+    if (!gl || histTooSoon(() => { if (gpu) queueRender(); })) return;
+    const s = shot, got = gl.sample(clipOn ? 1200 : 400);
+    if (!got) { histLast = 0; return; }
+    got.data.then((px) => { if (shot === s) histTake(new ImageData(new Uint8ClampedArray(px), got.w, got.h)); }).catch(() => {});
+  }
+  function histTake(d: ImageData) {
+    hist = count(d.data);
+    drawClip(d);
+  }
+  function histCapture(src: CanvasImageSource, w: number, h: number) {
+    if (!sample || !sampleCtx || !w || !h || histTooSoon(() => histCapture(src, w, h))) return;
+    const k = Math.min(1, (clipOn ? 1200 : 400) / Math.max(w, h));
+    const sw = Math.max(1, Math.round(w * k)), sh = Math.max(1, Math.round(h * k));
+    if (sample.width !== sw || sample.height !== sh) { sample.width = sw; sample.height = sh; }
+    sampleCtx.imageSmoothingEnabled = false;
+    let d: ImageData;
+    try {
+      sampleCtx.drawImage(src, 0, 0, sw, sh);
+      d = sampleCtx.getImageData(0, 0, sw, sh);
+    } catch { hist = null; return; } // a picture the page may not read
+    histTake(d);
+  }
+  let lastSample: ImageData | null = null;
+  function drawClip(d: ImageData | null = lastSample) {
+    lastSample = d;
+    const cv = clipCv;
+    if (!cv || !d || !clipOn) return;
+    if (cv.width !== d.width || cv.height !== d.height) { cv.width = d.width; cv.height = d.height; }
+    const out = new ImageData(d.width, d.height);
+    clipMask(d.data, out.data, clipShow.shadows, clipShow.highlights);
+    cv.getContext("2d")!.putImageData(out, 0, 0);
+  }
+  // The picture element's source when the GPU isn't drawing (the loupe, Before, the Rust fallback): read
+  // through a CORS request (thumb:// answers the app's origin), so the page may count it.
+  $effect(() => {
+    const url = imgSrc, want = histWanted && editable && !gpu;
+    if (!want || !url) return;
+    const s = shot;
+    const im = new Image();
+    im.crossOrigin = "anonymous";
+    im.decoding = "async";
+    im.onload = () => { if (shot === s && !gpu) histCapture(im, im.naturalWidth, im.naturalHeight); };
+    im.src = url;
+    return () => { im.onload = null; };
+  });
+  // Another photo: nothing counted until it is drawn; the GPU's frame is counted when switched on.
+  $effect(() => { void shot; hist = null; lastSample = null; });
+  $effect(() => { if (histWanted && gpu) untrack(queueRender); });
+  $effect(() => { void clipShow.shadows; void clipShow.highlights; void clipCv; untrack(() => drawClip()); });
+  function toggleHist() {
+    if (!editable) return false;
+    const k = developing ? "edit" : "loupe";
+    histOpen = { ...histOpen, [k]: !histOpen[k] };
+    store.set(developing ? "histogramEdit" : "histogramLoupe", histOpen[k]);
+    announce(histOpen[k] ? "Histogram shown" : "Histogram hidden");
+  }
+  function toggleClip(which: "shadows" | "highlights" | "both") {
+    if (!editable) return false;
+    if (which === "both") { const on = !(clipShow.shadows && clipShow.highlights); clipShow = { shadows: on, highlights: on }; }
+    else clipShow = { ...clipShow, [which]: !clipShow[which] };
+    const words = [clipShow.shadows && "shadows", clipShow.highlights && "highlights"].filter(Boolean).join(" and ");
+    announce(words ? `Showing clipped ${words}` : "Clipping hidden");
+  }
+  /** Where the clipping overlay sits: on the picture as drawn (Edit's zoom included); none while the
+   *  loupe is zoomed (the picture scrolls there). */
+  const clipBox = $derived(developing ? box : zoomed ? null : fit);
   // ---- The header on one row, the photo first: the secondary buttons fold into More, one by one (the
   // rarest first), when they don't fit; Grid, the name, Edit and the zoom always stay ----
   let bar = $state<HTMLElement>(), titleEl = $state<HTMLElement>();
@@ -1513,7 +1634,10 @@
   function photoMenu(e: MouseEvent) {
     if (cropping || spotTool || subjectTool) return;
     const s = shot;
-    loupeMenu(e, s, v.list, { inDay: inDay || s.kind === "video", leave: () => { app.viewer = null; }, exportThis: s.kind === "video" ? undefined : () => { exportThis(); } });
+    loupeMenu(e, s, v.list, {
+      inDay: inDay || s.kind === "video", leave: () => { app.viewer = null; }, exportThis: s.kind === "video" ? undefined : () => { exportThis(); },
+      resetEdit: s.kind === "video" ? undefined : { run: () => { resetFromMenu(); }, disabled: developing ? !editLoaded || noEdit(edit) : !s.edited },
+    });
   }
   function findSimilar() { const s = shot; closeMore(); app.viewer = null; app.findSimilar(s); }
   function showDay() { const s = shot; closeMore(); app.viewer = null; app.showDayOf(s); }
@@ -1574,7 +1698,7 @@
 <svelte:window onresize={() => { ez = { k: 1, ox: 0, oy: 0 }; measure(); }} onfocus={reloadIfChanged} onkeyup={spaceUp} onblur={() => { spaceHeld = false; }}
   onpointermove={wake} onpointerdowncapture={(e) => { if (moreOpen && !(e.target as HTMLElement)?.closest?.(".more")) closeMore(); }} />
 
-<section id="viewer" class="viewer on-stage" class:dev={((developing && editable) || (toolsOpen && !developing)) && app.panels}
+<section id="viewer" class="viewer on-stage" class:dev={((developing && editable) || (toolsOpen && !developing) || histSide) && app.panels}
   class:lights-dim={lights === 1} class:lights-off={lights === 2} class:idle={idle && !moreOpen} data-lights={["on", "dim", "off"][lights]} aria-label={shot.kind === "video" ? "Clip" : "Photo"} tabindex="-1">
   <!-- Safelight: one row, the photo first. Grid, the name, Edit and the zoom stay; the rest folds into
        More when the row is short (More always holds Find similar, the photo's day and its folder). -->
@@ -1633,6 +1757,8 @@
     {/if}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (click to zoom, as the picture outside Edit; Z and Space zoom by keyboard) -->
     {#if developing && editable && !glFailed}<canvas id="viewer-canvas" class:under={!gpu} style={zoomStyle} data-path={shot.view} data-gpu={gpuKind} bind:this={canvas} aria-label={shot.name} onclick={devClick} oncontextmenu={photoMenu}></canvas>{/if}
+    {#if clipOn && clipBox && !cropping}<canvas class="clip" id="viewer-clip" aria-hidden="true" bind:this={clipCv}
+      style:left={`${clipBox.left}px`} style:top={`${clipBox.top}px`} style:width={`${clipBox.width}px`} style:height={`${clipBox.height}px`}></canvas>{/if}
     {#if cropping && box}<CropOverlay rect={box} bind:crop aspect={aspectRatio()} {ruler} onlevel={level} onorient={cropTurned} />{/if}
     {#if spotTool && box && spotView && !before && editLoaded}<SpotOverlay rect={box} view={spotView} spots={(edit.spots ?? []) as SpotT[]} {brush} bind:selected={spotSel}
       shown={spotsShown} done={spotsDone} aspect={sensorAspect} onadd={addSpot} onmove={moveSpot} onsource={sourceSpot} onwheel={resizeBy} />{/if}
@@ -1674,8 +1800,16 @@
     <ToolsPanel {shot} targets={toolTargets} picks={toolPicks} before={toolBefore} onbefore={() => (toolBefore = !toolBefore)}
       onpreview={(s) => { toolSrc = s; toolBefore = false; }} ondone={toolDone} />
   {/if}
+  {#snippet histogram()}
+    <Histogram {hist} shadows={clipShow.shadows} highlights={clipShow.highlights} onclip={toggleClip} onclose={toggleHist}
+      note={gpu && hdrOn && hdrReady ? "HDR shown: light past white counts as clipped here" : null}
+      info={histInfo}
+      edit={developing && editLoaded && !before && !showSuggestion && !lookPreview && !cropping ? edit : null}
+      onchange={(e, c) => { lookApplied = null; changed(e, c); }} />
+  {/snippet}
+  {#if histSide}<aside class="side" id="histogram-panel" aria-label="Histogram">{@render histogram()}</aside>{/if}
   {#if developing && editable && app.panels}
-    <DevelopPanel {edit} disabled={!editLoaded} {cropping} {aspect} {portrait} {custom} onchange={(e, c) => { lookApplied = null; changed(e, c); }} looks={editLoaded ? looksHooks : null} oncrop={toggleCrop} onaspect={setAspect}
+    <DevelopPanel top={histShown ? histogram : undefined} {edit} disabled={!editLoaded} {cropping} {aspect} {portrait} {custom} onchange={(e, c) => { lookApplied = null; changed(e, c); }} looks={editLoaded ? looksHooks : null} oncrop={toggleCrop} onaspect={setAspect}
       onswap={swapCrop} onrotate={rotate} oncustom={setCustom} {ruler} onruler={toggleRuler} onreset={resetEdit} onexport={exportThis}
       onauto={autoStraighten} {autoBusy} lensNote={lensRep ? (!lensRep.identified ? "Manual lens: not corrected." : lensRep.lens ? `${lensRep.lens}: ${lensRep.note}` : lensRep.note) : null}
       {before} onbefore={() => { before = !before; if (!before) queueRender(); }} {history} onhistory={goToStep}
@@ -1735,9 +1869,13 @@
   /* Stream F: a pressed toggle is raised with an edge; an unpressed one is plain, never faded (J5-13). */
   .bar :global(.btn[aria-pressed="true"]) { background: var(--stage-raised); color: var(--stage-fg); border-color: var(--stage-line); }
   .bar kbd { color: var(--stage-muted); border-color: var(--stage-line); }
-  .viewer-stage { position: relative; min-height: 0; overflow: hidden; }
+  /* Placed, not auto-placed: the histogram's layer shares this cell (an auto-placed stage would move to the next row). */
+  .viewer-stage { grid-row: 2; grid-column: 1; position: relative; min-height: 0; overflow: hidden; }
   .viewer-stage canvas { position: absolute; inset: 16px 64px 8px; width: calc(100% - 128px); height: calc(100% - 24px); object-fit: contain; }
   .viewer-stage .under { visibility: hidden; }
+  .viewer-stage canvas.clip { inset: auto; pointer-events: none; object-fit: fill; image-rendering: pixelated; z-index: 1; }
+  /* The loupe's histogram panel: Edit's panel's place and look, the histogram alone in it. */
+  .viewer.dev > .side { grid-column: 2; grid-row: 1 / -1; width: 18.75rem; background: oklch(0.2 0.002 260); border-left: 1px solid oklch(1 0 0 / 0.07); overflow: hidden auto; }
   .viewer-stage img { position: absolute; inset: 16px 64px 8px; width: calc(100% - 128px); height: calc(100% - 24px); object-fit: contain; cursor: zoom-in; }
   .viewer-stage.zoomed { overflow: auto; display: grid; }
   /* Stream DESKUI: sized by the zoom (image px per screen px), centred while smaller than the stage (Fill,

@@ -4,6 +4,7 @@
   // Alt or ⌥ (coarse) with the arrow keys, and double-click resets it. A drag is one change: the
   // panel reports live values while it moves (`commit` false) and the end of the gesture once
   // (`commit` true), which is what saving and undo listen to.
+  import type { Snippet } from "svelte";
   import type { Edit } from "../lib/types";
   import type { EditOrigin } from "../lib/bindings";
   import { COPY_TOOLS, SLIDERS, type Step_Serialize as Step, type SuggestionView_Serialize as SuggestionView, type Tool } from "../lib/bindings";
@@ -17,8 +18,10 @@
     origin = null,
     spotTool = false, spotsShown = true, brush = 0.012, handCount = 0, spotSelected = false, onspottool, onspotsshown, ondeletespot,
     suggestion = null, showSuggestion = false, onsuggestion, onapplysuggestion, ondismisssuggestion, subjectTool = false, subjectCount = 0, onsubjecttool,
-    looks = null,
+    looks = null, top,
   }: {
+    /** What sits first in the panel, above everything (the histogram, as Lightroom's). */
+    top?: Snippet;
     edit: Edit; disabled?: boolean; cropping: boolean; aspect: string; portrait: boolean; custom: [number, number]; ruler: boolean;
     onchange: (e: Edit, commit: boolean) => void; oncrop: () => void; onaspect: (a: string) => void; onswap: () => void; onrotate: (dir: 1 | -1) => void;
     oncustom: (w: number, h: number) => void; onruler: () => void; onreset: () => void; onexport: () => void;
@@ -94,6 +97,8 @@
 {/snippet}
 
 <aside class="develop" class:disabled aria-label="Develop" aria-busy={disabled} inert={disabled}>
+  <!-- Lightroom: the histogram first, staying in view while the panel scrolls under it. -->
+  {#if top}<div class="top">{@render top()}</div>{/if}
   <div class="tophead">
     <button class="btn small" type="button" id="develop-before" aria-pressed={before} onclick={onbefore} title="The photo before its edit (\)">Before <kbd>\</kbd></button>
     {#if lightroom}<span class="chip lr" id="develop-lightroom" title={lrTitle}>Lightroom edit (approximate)</span>{/if}
@@ -214,6 +219,7 @@
 <style>
   .develop { width: 18.75rem; display: flex; flex-direction: column; background: oklch(0.2 0.002 260); border-left: 1px solid oklch(1 0 0 / 0.07); overflow: hidden auto; color: oklch(0.92 0 0); }
   .develop.disabled { opacity: 0.55; }
+  .top { position: sticky; top: 0; z-index: 2; background: oklch(0.2 0.002 260); }
   section { display: grid; gap: 8px; padding: 12px 16px; border-bottom: 1px solid oklch(1 0 0 / 0.07); }
   .tophead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px 0; }
   /* Stream D2: the settings are Lightroom's, read back (ADR 0019). */

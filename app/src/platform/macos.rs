@@ -96,6 +96,9 @@ pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
         .item(&item("bigger", "Bigger Thumbnails", "Cmd+=")?)
         .item(&item("smaller", "Smaller Thumbnails", "Cmd+-")?)
         .separator()
+        // Lightroom's ⌘0; the loupe and Edit show or hide the histogram window (keys.ts "histogram").
+        .item(&item("histogram", "Histogram", "Cmd+0")?)
+        .separator()
         .fullscreen()
         .build()?;
     let go = SubmenuBuilder::new(app, "Go")
@@ -143,6 +146,7 @@ pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
             "view-videos",
             "bigger",
             "smaller",
+            "histogram",
             "back",
             "forward",
             "shortcuts",

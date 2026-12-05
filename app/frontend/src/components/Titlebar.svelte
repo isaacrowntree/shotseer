@@ -29,6 +29,8 @@
       { label: "Grid", keys: kbd("grid"), run: () => (app.viewer = null) },
       { label: "Bigger thumbnails", keys: kbd("bigger"), run: () => app.setTile(app.tile + 24) },
       { label: "Smaller thumbnails", keys: kbd("smaller"), run: () => app.setTile(app.tile - 24) },
+      "sep",
+      { label: "Histogram", keys: kbd("histogram"), run: () => app.onMenu("histogram") },
     ],
     Help: () => [
       { label: "Keyboard shortcuts", keys: kbd("help"), run: () => (app.helpOpen = true) },

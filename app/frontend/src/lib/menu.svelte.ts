@@ -76,7 +76,11 @@ function openIn(photos: Shot[], n: string): MenuItem[] {
 
 /** What the photo menus offer. `leave` runs first for the items that go somewhere else (the loupe
  *  closes itself), `exportThis` replaces the plain Export (the loupe saves its edit first). */
-type MenuOpts = { inDay?: boolean; leave?: () => void; exportThis?: () => void };
+type MenuOpts = {
+  inDay?: boolean; leave?: () => void; exportThis?: () => void;
+  /** The loupe and Edit: "Reset edit" for the photo shown (off when it has no edit). */
+  resetEdit?: { run: () => void; disabled: boolean };
+};
 
 function photoItems(s: Shot, list: Shot[], opts: MenuOpts): MenuItem[] {
   const sel = grid.sel?.targets() ?? [];
@@ -89,6 +93,7 @@ function photoItems(s: Shot, list: Shot[], opts: MenuOpts): MenuItem[] {
     { id: "similar", label: "Find similar photos", run: () => { leave(); app.findSimilar(s); }, disabled: s.kind === "video" },
     { id: "keywords", label: `Keywords${n}…`, keys: kbd("keywords"), disabled: !photos.length, run: () => { app.keywordsFor = photos; } },
     { id: "apply-look", label: `Apply a look${n}…`, keys: kbd("apply-look"), disabled: !photos.length, run: () => { looks.show(photos); } },
+    ...(opts.resetEdit ? [{ id: "reset-edit", label: "Reset edit", keys: kbd("reset"), disabled: opts.resetEdit.disabled, run: opts.resetEdit.run }] : []),
     "sep",
     { id: "copy-image", label: "Copy picture", keys: kbd("copy-image"), run: () => copyImage(s), disabled: s.kind === "video" },
     { id: "copy-path", label: many.length > 1 ? `Copy paths${n}` : "Copy path", run: () => copyPaths(many) },

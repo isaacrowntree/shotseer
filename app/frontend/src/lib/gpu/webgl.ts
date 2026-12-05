@@ -131,6 +131,24 @@ export class WebGl implements Backend {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
+  private small?: GlTex;
+  sample(w: number, h: number): Promise<Uint8Array> | null {
+    const gl = this.gl;
+    const t = (this.small = this.target(this.small, w, h) as GlTex);
+    // The drawing buffer (kept: preserveDrawingBuffer) scaled into the small target on the GPU, then read.
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.fb);
+    gl.blitFramebuffer(0, 0, this.cv.width, this.cv.height, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
+    const up = new Uint8Array(w * h * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, up);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    // GL's row 0 is the bottom.
+    const out = new Uint8Array(up.length), row = w * 4;
+    for (let y = 0; y < h; y++) out.set(up.subarray((h - 1 - y) * row, (h - y) * row), y * row);
+    return Promise.resolve(out);
+  }
+
   free(t: Tex | undefined) {
     if (!(t instanceof GlTex) || t === this.blank) return;
     this.gl.deleteTexture(t.t);

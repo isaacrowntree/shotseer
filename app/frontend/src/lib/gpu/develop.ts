@@ -41,6 +41,8 @@ export class Develop {
   private pic?: Tex;
   private misted?: Tex;
   private grids = new Map<string, Grid>();
+  /** The canvas's size as last drawn. */
+  private out: [number, number] = [0, 0];
 
   constructor(readonly gpu: Backend) {}
 
@@ -108,6 +110,7 @@ export class Develop {
     const pl = plan(e, source);
     [this.fw, this.fh] = pl.frame;
     const [ow, oh] = pl.out;
+    this.out = [ow, oh];
     const hdr = pl.develop.hdr[0] === 1;
     g.canvas(ow, oh, hdr);
     this.spots(e);
@@ -161,6 +164,17 @@ export class Develop {
     g.run("blur", { ...blur, dir: [1, 0] }, { t: grid.a }, grid.b);
     g.run("blur", { ...blur, dir: [0, 1] }, { t: grid.b }, grid.a);
     return grid.a;
+  }
+
+  /** The picture just drawn, at most `max` px on its long edge (nearest sample, on the GPU), for the
+   *  histogram: call right after `render`. Null while the last read is still on its way. */
+  sample(max: number): { w: number; h: number; data: Promise<Uint8Array> } | null {
+    const [ow, oh] = this.out;
+    if (!ow || !oh) return null;
+    const k = Math.min(1, max / Math.max(ow, oh));
+    const w = Math.max(1, Math.round(ow * k)), h = Math.max(1, Math.round(oh * k));
+    const data = this.gpu.sample(w, h);
+    return data ? { w, h, data } : null;
   }
 
   dispose() {
