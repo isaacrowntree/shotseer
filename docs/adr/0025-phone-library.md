@@ -167,8 +167,8 @@ The broker uses a second token for this (`CF_TUNNEL_TOKEN`: Account · Cloudflar
 so the LAN routes keep their narrower one. The daily cron removes the tunnel (its connections first) and the CNAME of
 every install released after 90 days (30 since the addendum below).
 
-**2. Tunnels are given out by hand** (`TUNNEL_INSTALLS` in `wrangler.toml`, comma-separated install ids; `*` for
-all). This differs from the LAN names on purpose. A LAN name can only point at a private address, so a stranger
+**2. Tunnels are given out by hand** (the Worker secret `TUNNEL_INSTALLS`, comma-separated install ids; `*` for
+all; a secret so the repo never names a live tunnel). This differs from the LAN names on purpose. A LAN name can only point at a private address, so a stranger
 who registers an id gains nothing. A tunnel's name is public and serves whatever its connector serves, so an open
 `/v1/tunnel` would hand anyone free hosting under the owner's domain, with a Cloudflare certificate (phishing on
 `siftshot-xxxx.zackdesign.biz`). An install not on the list gets 403, and Automatic mode quietly stays on the LAN.
@@ -262,7 +262,7 @@ Cloudflare streams them. Responses are `Cache-Control: private`, so the edge nev
   is awake, online and running Siftshot.
 - Pictures travel through Cloudflare in tunnel modes. They're slower than on the LAN, and full-size originals
   more so.
-- **The broker must be redeployed** with `ACCOUNT_ID`, `TUNNEL_INSTALLS` and the `CF_TUNNEL_TOKEN` secret before a
+- **The broker must be redeployed** with `ACCOUNT_ID` and the `TUNNEL_INSTALLS` and `CF_TUNNEL_TOKEN` secrets before a
   tunnel mode can come up (`services/dns-broker/README.md`). Until then Automatic stays on the LAN and says why.
 - New installs default to Automatic. An existing settings file keeps its `reach` (the owner's says `lan`), so the
   switch is made in Settings › Phone or with `siftshot mobile on --mode auto`.

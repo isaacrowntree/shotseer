@@ -37,8 +37,9 @@ switching on again resumes at once at the same address.
 
 **Why tunnels are given out by hand.** A LAN name can only point at a private address, so anyone may register one.
 A tunnel's name is public and serves whatever its connector serves: an open `/v1/tunnel` would give anyone hosting
-under zackdesign.biz with a Cloudflare certificate. So `TUNNEL_INSTALLS` (in `wrangler.toml`) lists the install ids
-that may have one; `*` opens it to every registered install.
+under zackdesign.biz with a Cloudflare certificate. So the secret `TUNNEL_INSTALLS` lists the install ids
+that may have one; `*` opens it to every registered install. It's a secret, not a `[vars]` entry, because a tunnel's
+public name is made from its install id: the repo never names a live one.
 
 **Why `siftshot-<id>.zackdesign.biz` and not `<id>.siftshot.zackdesign.biz`.** The tunnel's name is proxied, so the
 phone's TLS ends at Cloudflare's edge, and the free Universal SSL certificate covers only `zackdesign.biz` and
@@ -78,8 +79,10 @@ env -u CLOUDFLARE_API_TOKEN direnv exec . npx wrangler kv namespace create INSTA
 # 2. zackdesign.biz's zone id (dashboard › zackdesign.biz › Overview › API) into wrangler.toml's ZONE_ID.
 # 3. The token: a Cloudflare API token with Zone · DNS · Edit on zackdesign.biz only.
 env -u CLOUDFLARE_API_TOKEN direnv exec . npx wrangler secret put CF_API_TOKEN
-# 4. Tunnel mode: ACCOUNT_ID and TUNNEL_INSTALLS are in wrangler.toml's [vars] (check the install id:
-#    `siftshot mobile status --json`, the first label of lan_url). Then the second token (see Tokens):
+# 4. Tunnel mode: ACCOUNT_ID is in wrangler.toml's [vars]; the installs given a tunnel are a secret (the install id:
+#    `siftshot mobile status --json`, the first label of lan_url; several comma-separated):
+printf '<install id>' | env -u CLOUDFLARE_API_TOKEN direnv exec . npx wrangler secret put TUNNEL_INSTALLS
+#    Then the second token (see Tokens):
 env -u CLOUDFLARE_API_TOKEN direnv exec . npx wrangler secret put CF_TUNNEL_TOKEN
 # 5. Deploy (custom domain siftshot-dns.zackdesign.biz, the daily cleanup cron).
 env -u CLOUDFLARE_API_TOKEN direnv exec . npx wrangler deploy
@@ -102,7 +105,7 @@ Then switch the Mac to Automatic (`siftshot mobile on --mode auto`); `siftshot m
 In the dashboard: Zero Trust › Networks › Tunnels lists `siftshot-<id>` (Healthy once cloudflared runs), and
 zackdesign.biz › DNS lists the proxied CNAME `siftshot-<id>`.
 
-To give an install's tunnel back by hand: remove its id from `TUNNEL_INSTALLS` and redeploy (the install deletes its
+To give an install's tunnel back by hand: remove its id from the `TUNNEL_INSTALLS` secret (`wrangler secret put` again; it takes effect at once) (the install deletes its
 stored token and stops cloudflared at its next ask), then delete the tunnel and the CNAME in the dashboard.
 
 Siftshot's builds call `https://siftshot-dns.zackdesign.biz` (`mobile::BROKER`; another build sets
