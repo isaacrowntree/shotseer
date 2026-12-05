@@ -84,8 +84,7 @@ pub(super) async fn tether_state(s: &Session, want: &str) -> String {
 }
 
 pub(super) async fn switch_tethering(s: &Session) {
-    s.press("Mod+,").await;
-    s.wait_js("document.querySelector('#settings')?.open", 10, TRUE).await;
+    settings_at(s, "tether").await;
     s.click("#set-tether").await;
     s.click("#settings button[value=save]").await;
     s.wait_js("!document.querySelector('#settings')?.open", 10, TRUE).await;
@@ -221,8 +220,8 @@ async fn tether_live_login(c: &mut Ctx) {
 
     // A port nothing else holds (the OS's pick, released), and a new password.
     let new_port = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
-    s.press("Mod+,").await;
-    s.wait_js("document.querySelector('#settings')?.open && !!document.querySelector('#set-tether-password')", 10, TRUE).await;
+    settings_at(s, "tether").await;
+    s.wait_js("!!document.querySelector('#set-tether-password')", 10, TRUE).await;
     // Every address the camera could use is listed (loopback only under test).
     s.wait_js("document.querySelector('#set-tether-addresses li[data-ip]')?.dataset.ip", 10, |v| v == &json!("127.0.0.1")).await;
     set_field(s, "#set-tether-port", &new_port.to_string()).await;
@@ -345,8 +344,7 @@ impl FakePhone {
 /// the run's local-network check proves no Bonjour advertisement was made.
 async fn tether_phone_calls_a_soft_frame(c: &mut Ctx) {
     let s = &c.s;
-    s.press("Mod+,").await;
-    s.wait_js("document.querySelector('#settings')?.open", 10, TRUE).await;
+    settings_at(s, "tether").await;
     s.click("#set-tether").await;
     s.wait_js("!!document.querySelector('#set-tether-source-phone')", 10, TRUE).await;
     s.click("#set-tether-source-phone").await;
@@ -416,7 +414,7 @@ async fn tether_phone_calls_a_soft_frame(c: &mut Ctx) {
     assert!(unpaired.contains("not paired") && unpaired.contains("127.0.0.1"), "{unpaired}");
 
     // Settings lists the phone; Forget stops it at once.
-    s.press("Mod+,").await;
+    settings_at(s, "tether").await;
     s.wait_js("document.querySelector('#set-phone-list li[data-id] b')?.textContent", 10, |v| v == &json!("E2E Phone")).await;
     s.click("#set-phone-list li[data-id] button").await;
     s.wait_js("!document.querySelector('#set-phone-list li[data-id]')", 10, TRUE).await;

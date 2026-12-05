@@ -10,6 +10,11 @@ behaviour. Dates are when the version was cut; releases are tagged `v<version>`.
 ### Changed
 
 - Looks are a list, as Lightroom Classic's Presets: nothing shows a look until it's clicked.
+- **Settings is a preferences window.** Categories in a sidebar with icons (General, Library & import, Lightroom
+  Classic, Develop & export, Watermarks, Culling, People, Tethering, Phone, Sync, Map, Storage, Updates & components,
+  Advanced; along the top in a small window or at large text sizes), one at a time in grouped rows with a short help
+  line each; arrow keys move between them, a search box keeps the categories that have a word and marks it, and the
+  last one shown opens again. The tether bar, the phone badge and People open Settings at their own category.
 - Tethering's FTP server is now [libunftp](https://github.com/bolcom/libunftp) instead of siftshot's own: passive only,
   a lockout after repeated wrong passwords, and nothing can be downloaded back.
 - **Generated plumbing.** The app's commands and events are typed end to end: tauri-specta writes them, with every

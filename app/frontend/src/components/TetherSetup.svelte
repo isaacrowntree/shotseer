@@ -186,7 +186,7 @@
 {/if}
 
 <style>
-  .tether { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r3); }
+  .tether { display: grid; gap: 10px; padding: 12px 14px; background: var(--panel); border-radius: var(--r2); }
   .sources { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; border: 0; }
   .sources legend { color: var(--muted); font-size: var(--step--1); padding: 0; margin-bottom: 4px; }
   .sources label { display: inline-flex; align-items: center; gap: 6px; }
@@ -201,7 +201,7 @@
   .values { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; align-items: baseline; margin: 6px 0; }
   .values dt { color: var(--muted); font-size: var(--step--1); }
   .values dd { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
-  .values input { max-width: 16ch; }
+  .values input { max-width: 16ch; min-height: var(--target); padding: 4px 8px; border: 1px solid var(--control-border); border-radius: var(--r2); background: var(--well); color: var(--fg); }
   .values input.big { font-size: var(--step-1); letter-spacing: 0.04em; }
   .addrs { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
   .addrs .best b { font-size: var(--step-1); }

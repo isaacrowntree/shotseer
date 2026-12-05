@@ -68,6 +68,17 @@ dismissed; toasts wait while the pointer or focus is on them. Settings › Text 
 sizes in components are rem or `--step-*`, never px text. `forced-colors` and `prefers-contrast` keep every state
 an outline, border or text. axe-core runs over the main views in both themes in the UI test (`a11y` area).
 
+**D12. Settings is a preferences window** (macOS System Settings, Lightroom Classic's Preferences). The categories
+are one table, `lib/settingsTabs.ts` (id, name, icon, sidebar group); `SettingsSheet.svelte` shows one at a time
+(WAI-ARIA tabs: arrows, Home/End, automatic activation; along the top when the sheet is narrower than 40em, i.e. a
+small window or large text) in grouped rows (`.sgroup` › `.srow`: label and help line, the control at the end;
+`.stack` for a full-width one), shared with the categories' own components. Every category stays mounted while
+the sheet is open (hidden when not shown), so live parts (tether status, phone library, watermark preview) keep
+working and one Save sends all. The search box keeps the categories whose words have the text and marks it (CSS
+Custom Highlights); Esc empties it before it closes the sheet. "normal" opens the category last shown (local
+storage); a caller opens its own (`app.settingsOpen = "tether" | "phone" | "people" | "library" | …`) and lands on
+its row. The UI test chooses a category as a person would (`settings_at`, `settings_tab` in e2e/tests/ui/main.rs).
+
 **D8. Attention, not notifications**: when an import ends with the window unfocused, `request_user_attention`
 (taskbar flash / Dock bounce) plus the toast. No notification plugin yet.
 

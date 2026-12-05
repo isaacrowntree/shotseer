@@ -42,7 +42,9 @@ async fn people_opt_in(c: &mut Ctx) {
     s.wait_js("!!document.querySelector('#people-off')", 10, TRUE).await;
     s.shot("08b-people-off").await;
     s.click("#people-turn-on").await;
-    s.wait_js("document.querySelector('#settings')?.open", 10, TRUE).await;
+    // "Turn on in Settings…" opens Settings at People, on its switch.
+    s.wait_js("document.querySelector('#settings')?.open && !document.querySelector('#settings-panel-people').hidden", 10, TRUE).await;
+    s.wait_js("document.activeElement?.id", 5, |v| v == &json!("set-people-on")).await;
     s.click("#set-people-on").await;
     let terms = s.wait_js("document.querySelector('#set-people-terms')?.textContent", 10, Value::is_string).await;
     assert!(terms.as_str().unwrap().contains("non-commercial research use only"), "{terms}");
@@ -71,6 +73,7 @@ async fn people_opt_in(c: &mut Ctx) {
     // Off again: nothing more is looked at, and the day view has no person filter.
     s.click("#open-settings").await;
     s.wait_js("document.querySelector('#settings')?.open", 10, TRUE).await;
+    settings_tab(s, "people").await;
     s.click("#set-people-on").await;
     s.click("#settings button[value=save]").await;
     wait_for(10, || saved()["people"]["enabled"] == json!(false)).await;

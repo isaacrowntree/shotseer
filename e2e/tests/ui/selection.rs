@@ -293,6 +293,7 @@ async fn set_single_keys(c: &mut Ctx, on: bool) {
     let s = &c.s;
     s.press_on("#main .tile", "Mod+,").await;
     s.wait_js("!!document.querySelector('#settings')?.open", 5, TRUE).await;
+    settings_tab(s, "general").await;
     if s.js("return document.querySelector('#set-single-keys').checked").await != json!(on) {
         s.click("#set-single-keys").await;
     }

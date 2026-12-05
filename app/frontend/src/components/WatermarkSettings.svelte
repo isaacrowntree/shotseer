@@ -44,13 +44,15 @@
   });
 </script>
 
-<section class="marks" aria-labelledby="set-marks">
-  <h2 id="set-marks">Watermarks</h2>
-  <span class="hint">Set them once: those that are on go on every export, and on what you publish when you tick Watermarks there. Several can share a photo, each in its corner. A picture is kept by Siftshot, so you can delete the file you chose.</span>
+<div class="marks">
+  {#if !list.length}<p class="hint">None yet. A picture you add is kept by Siftshot, so you can delete the file you chose.</p>{/if}
   {#each list as m, i (i)}
     <fieldset class="mark" id={`set-mark-${i}`}>
       <legend>{m.name || (m.text !== null ? "Text" : "Picture")}</legend>
-      <label class="check"><input type="checkbox" id={`set-mark-${i}-on`} bind:checked={m.on} />On: on every export and publish</label>
+      <div class="bar">
+        <label class="check"><input type="checkbox" id={`set-mark-${i}-on`} bind:checked={m.on} />On: on every export and publish</label>
+        <button class="btn ghost small" type="button" id={`set-mark-${i}-remove`} onclick={() => list.splice(i, 1)}>Remove</button>
+      </div>
       <div class="grid2">
         <label for={`set-mark-${i}-name`}>Name</label>
         <input type="text" id={`set-mark-${i}-name`} bind:value={m.name} placeholder={m.text !== null ? "The text" : "The file's name"} />
@@ -72,7 +74,6 @@
         <span></span>
         <label class="check"><input type="checkbox" id={`set-mark-${i}-shadow`} bind:checked={m.shadow} />Shadow, so it reads on light and dark parts</label>
       </div>
-      <span class="row"><button class="btn small" type="button" id={`set-mark-${i}-remove`} onclick={() => list.splice(i, 1)}>Remove</button></span>
     </fieldset>
   {/each}
   <span class="row">
@@ -83,17 +84,18 @@
     {#if preview}<img class="preview" id="set-mark-preview" src={preview} alt="Preview: your watermarks that are on, over a sample of sky and ground" />{/if}
     {#if problem}<p class="hint" id="set-mark-problem">{problem}</p>{/if}
   {/if}
-</section>
+</div>
 
 <style>
-  .marks { display: grid; gap: 10px; }
-  h2 { margin: 0; font: 600 var(--step-1) var(--font-display); }
-  .mark { border: 1px solid var(--line); border-radius: var(--r2); padding: 8px 12px 10px; margin: 0; display: grid; gap: 6px; }
-  legend { color: var(--muted); font-size: var(--step--1); padding: 0 4px; }
-  .grid2 { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; align-items: center; }
+  .marks { display: grid; gap: 12px; }
+  .marks > .hint { margin: 0; }
+  .mark { border: 1px solid var(--line); border-radius: var(--r3); background: var(--raised); padding: 12px 16px 14px; margin: 0; display: grid; gap: 10px; min-width: 0; }
+  legend { float: left; width: 100%; padding: 0; color: var(--fg); font: 600 var(--step-0) var(--font-display); }
+  .bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+  .grid2 { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; align-items: center; }
   .grid2 > label:not(.check), .grid2 > span:first-child { color: var(--muted); font-size: var(--step--1); }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  input[type="text"], select { padding: 5px 8px; border-radius: var(--r2); border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; max-width: 100%; }
+  input[type="text"], select { min-height: var(--target); padding: 5px 8px; border-radius: var(--r2); border: 1px solid var(--control-border); background: var(--well); color: var(--fg); font: inherit; max-width: 100%; }
   .path { font-family: var(--font-mono); font-size: var(--step--1); overflow-wrap: anywhere; }
   .num { font-variant-numeric: tabular-nums; }
   .preview { width: 100%; border-radius: var(--r2); border: 1px solid var(--line); }

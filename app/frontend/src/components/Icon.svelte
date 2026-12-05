@@ -36,6 +36,20 @@
   import lPhone from "lucide-static/icons/smartphone.svg?raw";
   import fGlobe from "@fluentui/svg-icons/icons/globe_20_regular.svg?raw";
   import lGlobe from "lucide-static/icons/globe.svg?raw";
+  import fBook from "@fluentui/svg-icons/icons/book_open_20_regular.svg?raw"; // Settings' categories
+  import lBook from "lucide-static/icons/book-image.svg?raw";
+  import fSliders from "@fluentui/svg-icons/icons/options_20_regular.svg?raw";
+  import lSliders from "lucide-static/icons/sliders-horizontal.svg?raw";
+  import fSignature from "@fluentui/svg-icons/icons/signature_20_regular.svg?raw";
+  import lSignature from "lucide-static/icons/signature.svg?raw";
+  import fSparkle from "@fluentui/svg-icons/icons/sparkle_20_regular.svg?raw";
+  import lSparkle from "lucide-static/icons/sparkles.svg?raw";
+  import fDownload from "@fluentui/svg-icons/icons/arrow_download_20_regular.svg?raw";
+  import lDownload from "lucide-static/icons/download.svg?raw";
+  import fWrench from "@fluentui/svg-icons/icons/wrench_20_regular.svg?raw";
+  import lWrench from "lucide-static/icons/wrench.svg?raw";
+  import fSearch from "@fluentui/svg-icons/icons/search_20_regular.svg?raw";
+  import lSearch from "lucide-static/icons/search.svg?raw";
 
   const SETS = {
     photos: [fPhotos, lPhotos], videos: [fVideos, lVideos], card: [fCard, lCard], tidy: [fTidy, lTidy],
@@ -43,6 +57,8 @@
     folder: [fFolder, lFolder], calendar: [fCalendar, lCalendar], sync: [fSync, lSync],
     people: [fPeople, lPeople], collections: [fCollections, lCollections], drive: [fDrive, lDrive],
     map: [fMap, lMap], phone: [fPhone, lPhone], globe: [fGlobe, lGlobe],
+    book: [fBook, lBook], sliders: [fSliders, lSliders], signature: [fSignature, lSignature], sparkle: [fSparkle, lSparkle],
+    download: [fDownload, lDownload], wrench: [fWrench, lWrench], search: [fSearch, lSearch],
   } as const;
   export type IconName = keyof typeof SETS;
   const pick = platform === "windows" ? 0 : 1;
