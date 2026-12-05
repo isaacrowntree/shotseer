@@ -10,8 +10,6 @@
     applied: { name: string; amount: number; why: string | null } | null;
     /** The look being made now (its id). */
     busy: string | null;
-    /** Hovering or focusing a look: draw it (null: back to the edit). */
-    preview: (e: Edit | null) => void;
     apply: (id: string, name: string) => void;
     amount: (pct: number, commit: boolean) => void;
     profile: (p: Profile) => void;
@@ -20,17 +18,17 @@
 
 <script lang="ts">
   // Stream UICLUB (ADR 0028): Edit's Looks. Profiles (the base rendering) as a strip, then the looks
-  // as thumbnails of this photo: built-in (made per photo: who is lifted, faces kept out, checked)
-  // and yours (an edit saved with the tools chosen). Hover or focus one to see it on the photo;
-  // click to apply it (one undo step); the Amount eases it or pushes it (0–200%), live.
+  // as a list, as Lightroom Classic's Presets: built-in (made per photo: who is lifted, faces kept
+  // out, checked) and yours (an edit saved with the tools chosen). Nothing shows a look until it's
+  // clicked (owner's decision): a click makes and applies it (one undo step); the Amount eases it or
+  // pushes it (0–200%), live.
   // Recommended looks are left out: the culling profile learns which photos you keep, not how you
   // edit them, so it can't rank looks (ADR 0028).
-  import { commands, COPY_TOOLS, type LookInfo, type LookPreview_Serialize as LookPreview, type SavedLook_Serialize as SavedLook, type Tool } from "../lib/bindings";
+  import { commands, COPY_TOOLS, type LookInfo, type SavedLook_Serialize as SavedLook, type Tool } from "../lib/bindings";
   import { undo } from "../lib/undo";
   import { announce } from "../lib/announce";
   import { say } from "../lib/messages.svelte";
   import { store } from "../lib/format";
-  import { thumbUrl } from "../lib/api";
 
   let { hooks }: { hooks: LooksHooks } = $props();
   const PROFILES: [Profile, string, string][] = [
@@ -40,7 +38,6 @@
   /** The tools a look of yours may carry (never crop, straighten or spots: they belong to one frame). */
   const LOOK_TOOLS: Tool[] = ["profile", "light", "colour", "lens", "vignette", "mask"];
   let list = $state<LookInfo[]>([]);
-  let previews = $state<Record<string, LookPreview>>({});
   let open = $state(store.get("looksOpen", true));
   let saving = $state(false);
   let saveName = $state("");
@@ -52,23 +49,7 @@
 
   function loadList() { commands.looksList().then((l) => (list = l)).catch(() => {}); }
   loadList();
-  // Each look's thumbnail on this photo (made once per photo and edit, cached by the app).
-  let forPath = "";
-  $effect(() => {
-    // Again when the frame or the profile changes (a look sets the rest itself).
-    const p = hooks.path, stamp = JSON.stringify([hooks.edit.crop, hooks.edit.angle, hooks.edit.quarter, hooks.edit.profile]);
-    void stamp;
-    if (!open) return;
-    const t = setTimeout(() => {
-      forPath = p;
-      commands.lookPreviews(p).then((ps) => { if (forPath === p) previews = Object.fromEntries(ps.map((x) => [x.id, x])); }).catch(() => {});
-    }, 600);
-    return () => clearTimeout(t);
-  });
-  $effect(() => { void hooks.path; previews = {}; });
   function toggle() { open = !open; store.set("looksOpen", open); }
-  const hover = (id: string) => { const p = previews[id]; if (p) hooks.preview(p.edit as Edit); };
-  const leave = () => hooks.preview(null);
 
   async function save() {
     const tools = LOOK_TOOLS.filter((t) => saveTools[t]);
@@ -100,17 +81,10 @@
 </script>
 
 {#snippet look(l: LookInfo)}
-  {@const p = previews[l.id]}
   <li class="look" data-look={l.id}>
     <button type="button" class="pick" aria-busy={hooks.busy === l.id} disabled={!!hooks.busy}
       title={`${l.about}${l.adaptive ? ". Made for this photo: who is lifted, faces kept out, then checked" : ""}`}
-      onmouseenter={() => hover(l.id)} onmouseleave={leave} onfocus={() => hover(l.id)} onblur={leave}
-      onclick={() => { leave(); hooks.apply(l.id, l.name); }}>
-      <!-- Safelight: while the look is made, the photo itself, dimmed under a slow shimmer; the look fades in over it. -->
-      <span class="thumb" class:ready={!!p?.thumb} aria-hidden="true">
-        <img class="base" src={thumbUrl(hooks.path, 400)} alt="" draggable="false" />
-        {#if p?.thumb}<img class="made" src={p.thumb} alt="" draggable="false" />{/if}
-      </span>
+      onclick={() => hooks.apply(l.id, l.name)}>
       <span class="name">{hooks.busy === l.id ? "Making…" : l.name}{l.favourite ? " ★" : ""}</span>
     </button>
     {#if l.group === "yours"}
@@ -139,8 +113,8 @@
       {/each}
     </div>
     <h4>Built-in</h4>
-    <ul class="grid">{#each built as l (l.id)}{@render look(l)}{/each}</ul>
-    {#if yours.length}<h4>Yours</h4><ul class="grid">{#each yours as l (l.id)}{@render look(l)}{/each}</ul>{/if}
+    <ul class="list">{#each built as l (l.id)}{@render look(l)}{/each}</ul>
+    {#if yours.length}<h4>Yours</h4><ul class="list">{#each yours as l (l.id)}{@render look(l)}{/each}</ul>{/if}
     {#if hooks.applied}
       <div class="amount" id="develop-look-amount">
         <label for="look-amount">{hooks.applied.name} · Amount</label>
@@ -177,23 +151,14 @@
   .profiles button { color: oklch(0.82 0 0); font-size: var(--step--1); padding: 3px 7px; }
   /* The chosen profile: neutral and raised, like every segment (amber is your pick, focus and the one primary action). */
   .profiles button[aria-pressed="true"] { background: var(--raised); color: var(--fg); border-color: var(--control-border); }
-  .grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-  .look { display: grid; gap: 2px; }
-  .pick { display: grid; gap: 3px; padding: 3px; border: 1px solid oklch(1 0 0 / 0.1); border-radius: var(--r2); background: oklch(0 0 0 / 0.2); color: oklch(0.9 0 0); font: inherit; cursor: pointer; transition: border-color var(--t-quick) var(--ease-out); }
-  .pick:hover { border-color: var(--control-border); }
-  .pick:focus-visible { border-color: var(--control-border); outline: 2px solid var(--focus); outline-offset: 1px; }
-  .thumb { position: relative; display: block; width: 100%; aspect-ratio: 3 / 2; border-radius: var(--r1); background: var(--well); overflow: hidden; }
-  .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
-  .thumb .base { opacity: 0.4; filter: saturate(0.6); transition: opacity var(--t-glide) var(--ease-out); }
-  .thumb.ready .base { opacity: 1; }
-  .thumb .made { animation: made-in var(--t-glide) var(--ease-out); }
-  @keyframes made-in { from { opacity: 0; } }
-  .thumb:not(.ready)::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, oklch(1 0 0 / 0.14) 50%, transparent 70%); background-size: 250% 100%;
-    animation: shimmer calc(var(--t-dissolve) * 2.5) linear infinite; /* motion: loader */ }
-  @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
-  @media (prefers-reduced-motion: reduce) { .thumb::after { animation: none; } }
-  .name { font-size: var(--step--1); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .acts { display: flex; justify-content: center; gap: 2px; }
+  .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+  .look { display: flex; align-items: center; gap: 4px; }
+  .pick { flex: 1; min-width: 0; padding: 5px 8px; border: 1px solid transparent; border-radius: var(--r1); background: none; color: oklch(0.9 0 0); font: inherit; text-align: start; cursor: pointer; transition: background-color var(--t-quick) var(--ease-out); }
+  .pick:hover { background: oklch(1 0 0 / 0.06); }
+  .pick:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .pick[aria-busy="true"] { color: oklch(0.75 0 0); }
+  .name { display: block; font-size: var(--step--1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acts { display: flex; gap: 2px; }
   .mini { border: 0; background: none; color: oklch(0.7 0 0); font-size: var(--step--1); padding: 0 4px; cursor: pointer; border-radius: var(--r1); }
   .mini:hover, .mini[aria-pressed="true"] { color: var(--fg); }
   .mini:focus-visible { outline: 2px solid var(--focus); }

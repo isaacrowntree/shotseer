@@ -8,7 +8,7 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, slider_focus_keeps_shortcuts);
     step!(c, drag_is_one_undo_step);
     step!(c, vignette_darkens_the_corners);
-    step!(c, look_click_applies_what_it_showed);
+    step!(c, look_click_applies_it);
     step!(c, develop_export);
     step!(c, crop_and_straighten);
     step!(c, crop_esc_cancels_enter_keeps);
@@ -94,32 +94,30 @@ async fn vignette_darkens_the_corners(c: &mut Ctx) {
     assert_eq!(vignette(saved_edit(s, &path).await), 0.0, "double-click puts it back to none");
 }
 
-/// Edit's Looks: a look's thumbnail and hover preview are the look made in full (who the lift follows,
-/// keep-outs, checks), and a click applies exactly that edit, one undo step.
-async fn look_click_applies_what_it_showed(c: &mut Ctx) {
+/// Edit's Looks, as Lightroom Classic's Presets: a list, nothing shows a look until it's clicked (hovering
+/// one leaves the photo's edit as it is); a click makes it in full and applies it, one undo step.
+async fn look_click_applies_it(c: &mut Ctx) {
     let s = &c.s;
     let path = edit_photo(s, 2).await;
-    s.wait_js("!!document.querySelector('[data-look=club] img.made')", 90, TRUE).await;
-    let shown = s
-        .js(&format!("return (await window.__TAURI__.core.invoke('look_previews', {{path: {path}}})).find((p) => p.id === 'club').edit"))
-        .await;
+    s.wait_js("!!document.querySelector('[data-look=club] .pick')", 20, TRUE).await;
+    assert!(s.js("return document.querySelectorAll('#develop-looks img').length").await == json!(0), "no styled thumbnails");
+    let halation = |e: Value| e["halation"].as_f64().unwrap_or(0.0);
+    let before = halation(saved_edit(s, &path).await);
     s.js("document.querySelector('[data-look=club] .pick').scrollIntoView({block: 'center'}); return 1").await;
     s.click("[data-look=club] .pick").await;
-    let keys = ["exposure", "blacks", "pop", "sheen", "mist", "halation", "mask"];
-    let pick = |e: &Value| keys.iter().map(|k| e[*k].clone()).collect::<Vec<_>>();
-    let mut got = Value::Null;
-    for _ in 0..80 {
-        got = saved_edit(s, &path).await;
-        if pick(&got) == pick(&shown) {
+    let mut now = before;
+    for _ in 0..120 {
+        now = halation(saved_edit(s, &path).await);
+        if now != before {
             break;
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
-    assert_eq!(pick(&got), pick(&shown), "the click applied the look its thumbnail showed");
+    assert!(now > before, "the click applied Club (its halation): {before} → {now}");
     s.shot("07e-look").await;
     s.press("Mod+z").await;
     for _ in 0..40 {
-        if saved_edit(s, &path).await["halation"].as_f64().unwrap_or(0.0) == 0.0 {
+        if halation(saved_edit(s, &path).await) == before {
             return;
         }
         tokio::time::sleep(Duration::from_millis(250)).await;

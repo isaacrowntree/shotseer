@@ -144,11 +144,11 @@
   let before = $state(false);
   // The person matte a mask that follows the people uses (develop::matte), over the people it lifts
   // (`mask.people`: subjects and partners, not the crowd; develop::people); fetched again when they
-  // change, none until it arrives. Those of what's drawn: a look hovered, a suggestion shown, else the edit.
+  // change, none until it arrives. Those of what's drawn: a suggestion shown, else the edit.
   let matteKey = "";
   $effect(() => {
     const s = glShot as Shot | null;
-    const drawn = lookPreview ?? (showSuggestion && suggestion ? suggestion.edit : null) ?? edit;
+    const drawn = (showSuggestion && suggestion ? suggestion.edit : null) ?? edit;
     const people = drawn.mask?.people ?? [];
     const k = s ? s.view + JSON.stringify(people) : "";
     if (!s || !gl || k === matteKey) return;
@@ -334,7 +334,7 @@
     untrack(() => {
       commitCrop();
       flushSave();
-      if (s !== lastShot) { lastShot = s; origin = null; edit = { ...NO_EDIT }; editFor = null; crop = [0, 0, 1, 1]; devSrc = null; before = false; history = []; sizeNote = null; spotSel = -1; orient = 1; lensCorr = null; suggestion = null; showSuggestion = false; subjects = []; subjectsFor = null; subjSel = -1; lookPreview = null; lookApplied = null; }
+      if (s !== lastShot) { lastShot = s; origin = null; edit = { ...NO_EDIT }; editFor = null; crop = [0, 0, 1, 1]; devSrc = null; before = false; history = []; sizeNote = null; spotSel = -1; orient = 1; lensCorr = null; suggestion = null; showSuggestion = false; subjects = []; subjectsFor = null; subjSel = -1; lookApplied = null; }
     });
     if (!developing || !editable) { devSrc = null; return; }
     glShot = null;
@@ -519,7 +519,7 @@
   let suggestion = $state<SuggestionView | null>(null);
   let showSuggestion = $state(false);
   /** What the view draws: the suggestion while it is shown, else the edit. */
-  const drawnEdit = (): Edit => (lookPreview ? ($state.snapshot(lookPreview) as Edit) : showSuggestion && suggestion ? ({ ...NO_EDIT, ...suggestion.edit } as Edit) : ($state.snapshot(edit) as Edit));
+  const drawnEdit = (): Edit => (showSuggestion && suggestion ? ({ ...NO_EDIT, ...suggestion.edit } as Edit) : ($state.snapshot(edit) as Edit));
   function loadSuggestion(s: Shot) {
     commands.getSuggestion(s.view).then((g) => { if (shot === s) { suggestion = g; if (!g) showSuggestion = false; queueRender(); } }).catch(() => {});
   }
@@ -640,9 +640,8 @@
     subjectsChanged(subjects.filter((_, j) => j !== i), "Subject removed", true);
   }
   // ---- end suggested edits and subjects
-  // ---- Looks (stream UICLUB, ADR 0028): hover draws a look (the GPU path), a click applies it as one
+  // ---- Looks (stream UICLUB, ADR 0028): nothing shows a look until a click applies it as one
   // edit (one undo step), the Amount scales it from the edit it was applied to (each drag one step).
-  let lookPreview = $state<Edit | null>(null);
   let lookApplied = $state<{ path: string; name: string; before: Edit; made: Edit; amount: number; why: string | null } | null>(null);
   let lookBusy = $state<string | null>(null);
   async function applyLook(id: string, name: string) {
@@ -653,7 +652,6 @@
       await flushSave();
       const m = await commands.lookMake(s.view, id);
       if (shot !== s) return;
-      lookPreview = null;
       const why = m.check && !m.check.ok ? m.check.why : null;
       changed({ ...NO_EDIT, ...m.edit } as Edit, true);
       lookApplied = { path: s.view, name: m.name, before: { ...NO_EDIT, ...m.before } as Edit, made: { ...NO_EDIT, ...m.edit } as Edit, amount: 100, why };
@@ -676,7 +674,6 @@
     edit,
     applied: lookApplied && lookApplied.path === shot.view ? { name: lookApplied.name, amount: lookApplied.amount, why: lookApplied.why } : null,
     busy: lookBusy,
-    preview: (e: Edit | null) => { if (cropping) return; lookPreview = e ? ({ ...NO_EDIT, ...e, crop: edit.crop, angle: edit.angle, quarter: edit.quarter } as Edit) : null; queueRender(); },
     apply: (id: string, name: string) => { applyLook(id, name); },
     amount: (pct: number, commit: boolean) => { lookAmount(pct, commit); },
     profile: (p: Profile) => { lookApplied = null; changed({ ...($state.snapshot(edit) as Edit), profile: p }, true); },
@@ -1807,7 +1804,7 @@
     <Histogram {hist} shadows={clipShow.shadows} highlights={clipShow.highlights} onclip={toggleClip} onclose={toggleHist}
       note={gpu && hdrOn && hdrReady ? "HDR shown: light past white counts as clipped here" : null}
       info={histInfo}
-      edit={developing && editLoaded && !before && !showSuggestion && !lookPreview && !cropping ? edit : null}
+      edit={developing && editLoaded && !before && !showSuggestion && !cropping ? edit : null}
       onchange={(e, c) => { lookApplied = null; changed(e, c); }} />
   {/snippet}
   {#if histSide}<aside class="side" id="histogram-panel" aria-label="Histogram">{@render histogram()}</aside>{/if}

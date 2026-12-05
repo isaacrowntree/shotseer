@@ -1,8 +1,8 @@
 //! Looks (stream UICLUB, ADR 0028): Edit's Looks panel and "Apply a look" for a selection. The work
-//! is `siftshot::develop::looks` (shared with `siftshot looks`); here: thumbnails of each look on the
-//! photo, a look made in full for the loupe (the panel applies it as an edit, one undo step), the
-//! Amount, your looks, and a selection done in the background, one photo at a time, with progress
-//! and the photos whose check needs a look.
+//! is `siftshot::develop::looks` (shared with `siftshot looks`); here: a look made in full for the
+//! loupe when clicked (the panel applies it as an edit, one undo step; nothing shows a look before),
+//! the Amount, your looks, and a selection done in the background, one photo at a time, with
+//! progress and the photos whose check needs a look.
 
 use crate::prelude::*;
 use siftshot::develop::looks::{self, LookInfo, LookMade, Mode, SavedLook};
@@ -12,7 +12,6 @@ macro_rules! looks_commands {
     ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
         $next!($end [$($done)*
             looks::looks_list,
-            looks::look_previews,
             looks::look_make,
             looks::look_amount,
             looks::looks_save,
@@ -34,90 +33,6 @@ pub(crate) async fn looks_list() -> Vec<LookInfo> {
     tauri::async_runtime::spawn_blocking(looks::list).await.unwrap_or_default()
 }
 
-/// A look on a photo for the panel: its edit at 100% made in full (who the lift follows, keep-outs
-/// found and fixed, the checks), so the thumbnail and the hover preview are what a click applies,
-/// and a small thumbnail of it.
-#[derive(Debug, Clone, Serialize, specta::Type)]
-pub(crate) struct LookPreview {
-    pub id: String,
-    pub edit: Edit,
-    /// A JPEG data URL, ~160 px.
-    pub thumb: String,
-}
-
-/// A preview's key: the photo, its edit stamp, the look.
-type PreviewKey = (String, String, String);
-
-/// The previews made so far, with the look made in full each came from (a click applies that one).
-static PREVIEWS: Mutex<Vec<(PreviewKey, LookPreview, LookMade)>> = Mutex::new(Vec::new());
-const PREVIEWS_KEPT: usize = 48;
-
-fn stamp_of(p: &Path) -> String {
-    siftshot::develop::effective_stamp_of(p).unwrap_or_default()
-}
-
-/// Each look's preview on a photo (cached per photo, its edit and the look).
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn look_previews(path: String) -> Res<Vec<LookPreview>> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let p = siftshot::develop::edit_key(&local_path(&path).ok_or("Not a local file.")?);
-        let stamp = stamp_of(&p);
-        let engine = siftshot::faces::Engine::load();
-        let mut out = vec![];
-        let mut small: Option<siftshot::develop::Decoded> = None;
-        for l in looks::list() {
-            let key = (path.clone(), stamp.clone(), l.id.clone());
-            if let Some(hit) =
-                PREVIEWS.lock().unwrap_or_else(|p| p.into_inner()).iter().find(|(k, ..)| *k == key).map(|(_, v, _)| v.clone())
-            {
-                out.push(hit);
-                continue;
-            }
-            // In full: a quick look has no people to lift and draws the mask's ellipses instead.
-            let Ok(m) = looks::make(&p, &l.id, Mode::Full, engine.as_ref()) else { continue };
-            let base = m.edit.profile.base(siftshot::develop::Base::Camera);
-            let d = match &small {
-                Some(d) if base == siftshot::develop::Base::Camera => d.clone(),
-                _ => {
-                    let d = siftshot::develop::decode_base(&p, 320, base).ok_or("Couldn't read this photo")?;
-                    if base == siftshot::develop::Base::Camera {
-                        small = Some(d.clone());
-                    }
-                    d
-                }
-            };
-            let img = siftshot::develop::render_decoded(&p, d, &m.edit);
-            let (w, h) = img.dimensions();
-            let s = 160.0 / w.max(h).max(1) as f32;
-            let img = if s < 1.0 {
-                image::imageops::resize(
-                    &img,
-                    (w as f32 * s).round() as u32,
-                    (h as f32 * s).round() as u32,
-                    image::imageops::FilterType::Triangle,
-                )
-            } else {
-                img
-            };
-            use base64::Engine as _;
-            let thumb = siftshot::preview::encode_jpeg(&img, 82)
-                .map(|b| format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(b)))
-                .unwrap_or_default();
-            let pv = LookPreview { id: l.id.clone(), edit: m.edit.clone(), thumb };
-            let mut c = PREVIEWS.lock().unwrap_or_else(|p| p.into_inner());
-            if c.len() >= PREVIEWS_KEPT {
-                c.remove(0);
-            }
-            c.push((key, pv.clone(), m));
-            out.push(pv);
-        }
-        Ok(out)
-    })
-    .await
-    .map_err(err)?
-}
-
 /// A look made in full on one photo (who the lift follows, keep-outs found and fixed, the keep-out
 /// and lift checks): the panel applies `edit` (or its Amount) as one edit of the photo.
 #[tauri::command]
@@ -125,11 +40,6 @@ pub(crate) async fn look_previews(path: String) -> Res<Vec<LookPreview>> {
 pub(crate) async fn look_make(path: String, look: String) -> Res<LookMade> {
     tauri::async_runtime::spawn_blocking(move || {
         let p = local_path(&path).ok_or("Not a local file.")?;
-        // The one its thumbnail showed, when the photo's edit hasn't changed since.
-        let key = (path.clone(), stamp_of(&siftshot::develop::edit_key(&p)), look.clone());
-        if let Some(m) = PREVIEWS.lock().unwrap_or_else(|p| p.into_inner()).iter().find(|(k, ..)| *k == key).map(|(.., m)| m.clone()) {
-            return Ok(m);
-        }
         let engine = siftshot::faces::Engine::load();
         looks::make(&p, &look, Mode::Full, engine.as_ref()).map_err(err)
     })

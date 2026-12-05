@@ -469,8 +469,6 @@ export const commands = {
 	publishLiveRetry: (options?: InvokeOptions) => __TAURI_INVOKE<void>("publish_live_retry", undefined, options),
 	/**  Every look: built-in, then yours (favourites first). */
 	looksList: (options?: InvokeOptions) => __TAURI_INVOKE<LookInfo[]>("looks_list", undefined, options),
-	/**  Each look's preview on a photo (cached per photo, its edit and the look). */
-	lookPreviews: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<LookPreview_Serialize[]>("look_previews", { path }, options),
 	/**
 	 *  A look made in full on one photo (who the lift follows, keep-outs found and fixed, the keep-out
 	 *  and lift checks): the panel applies `edit` (or its Amount) as one edit of the photo.
@@ -2718,37 +2716,6 @@ export type LookMade_Serialize = {
 	check: Check_Serialize | null,
 	/**  Keep-outs the fix added or grew. */
 	fixed: Fixed[],
-};
-
-/**
- *  A look on a photo for the panel: its edit at 100% made in full (who the lift follows, keep-outs
- *  found and fixed, the checks), so the thumbnail and the hover preview are what a click applies,
- *  and a small thumbnail of it.
- */
-export type LookPreview = LookPreview_Serialize | LookPreview_Deserialize;
-
-/**
- *  A look on a photo for the panel: its edit at 100% made in full (who the lift follows, keep-outs
- *  found and fixed, the checks), so the thumbnail and the hover preview are what a click applies,
- *  and a small thumbnail of it.
- */
-export type LookPreview_Deserialize = {
-	id: string,
-	edit: Edit_Deserialize,
-	/**  A JPEG data URL, ~160 px. */
-	thumb: string,
-};
-
-/**
- *  A look on a photo for the panel: its edit at 100% made in full (who the lift follows, keep-outs
- *  found and fixed, the checks), so the thumbnail and the hover preview are what a click applies,
- *  and a small thumbnail of it.
- */
-export type LookPreview_Serialize = {
-	id: string,
-	edit: Edit_Serialize,
-	/**  A JPEG data URL, ~160 px. */
-	thumb: string,
 };
 
 /**  One photo of a selection done. */
