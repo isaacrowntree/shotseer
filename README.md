@@ -231,6 +231,17 @@ On a Core Ultra 9 285K with an RTX 4070 Ti (Sony A7 V RAWs; `cargo run --release
 | Export render + encode | 20 + 12.5 ms per 4 MP |
 | Import | card reads overlap writes |
 
+## Related projects
+
+Siftshot's own tools and companions, by the same author:
+
+- [clean-backdrop](https://github.com/isaacrowntree/clean-backdrop): cleans studio backdrops (shadows, marks) on the GPU; a Siftshot tool for photos.
+- [focalcut](https://github.com/isaacrowntree/focalcut): cuts dance and event footage by who the camera follows (per-subject clips, recap reels, editor timelines); a Siftshot tool for clips.
+- [Shutterdrop](https://github.com/isaacrowntree/shutterdrop): a phone as a wireless tethered camera; Siftshot's Phone tether source speaks its protocol.
+- [color-grade-ai](https://github.com/isaacrowntree/color-grade-ai): targeted .cube LUTs for grading footage (DaVinci Resolve, Premiere), for the clips Siftshot files.
+
+Raw decoding, metadata and parts of the develop come from [LightCraft](https://github.com/storytold/craft-libs)'s libraries (MIT OR Apache-2.0).
+
 ## Licence
 
 Dual-licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. The open-source crates and packages built into Siftshot, and their licence texts, are in
