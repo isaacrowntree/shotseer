@@ -33,6 +33,8 @@ pub struct Signals {
     /// Shot time with milliseconds.
     pub taken_ms: i64,
     pub exposure_bias: Option<f64>,
+    /// The light the frame took in, in stops (`media::Meta::exposure`): an HDR mode steps this.
+    pub exposure: Option<f64>,
     /// Width / height of the upright picture.
     pub aspect: f32,
     /// Faces, once a face engine has looked (None: not measured, e.g. no face models installed).
@@ -235,7 +237,8 @@ pub fn measure_with(path: &Path, engine: Option<&Engine>) -> Option<Signals> {
         detail: var.sqrt() / 255.0,
         dhash,
         taken_ms,
-        exposure_bias: meta.and_then(|m| m.exposure_bias),
+        exposure_bias: meta.as_ref().and_then(|m| m.exposure_bias),
+        exposure: meta.as_ref().and_then(crate::media::Meta::exposure),
         aspect: w as f32 / h as f32,
         faces,
         scene,
@@ -340,7 +343,8 @@ pub fn groups(signals: &[Option<Signals>], o: &Options) -> Vec<Group> {
         let s = signals[i].as_ref().unwrap();
         let join = runs.last().and_then(|g| g.last()).is_some_and(|&j| {
             let p = signals[j].as_ref().unwrap();
-            let bracket_step = s.exposure_bias.is_some() && p.exposure_bias.is_some() && s.exposure_bias != p.exposure_bias;
+            let bracket_step = (s.exposure_bias.is_some() && p.exposure_bias.is_some() && s.exposure_bias != p.exposure_bias)
+                || s.exposure.zip(p.exposure).is_some_and(|(a, b)| (a - b).abs() >= 1.0);
             s.taken_ms - p.taken_ms <= o.max_gap_ms
                 && (hamming(s.dhash, p.dhash) <= o.max_hash_distance || (bracket_step && hamming(s.dhash, p.dhash) <= 28))
         });
@@ -352,9 +356,11 @@ pub fn groups(signals: &[Option<Signals>], o: &Options) -> Vec<Group> {
     runs.into_iter()
         .filter(|g| g.len() > 1)
         .map(|g| {
-            let biases: std::collections::HashSet<i64> =
-                g.iter().filter_map(|&i| signals[i].as_ref().unwrap().exposure_bias).map(|b| (b * 10.0).round() as i64).collect();
-            Group { kind: if biases.len() > 1 { StackKind::Bracket } else { StackKind::Burst }, members: g, top: None }
+            let bracket = crate::stacks::is_bracket(g.iter().map(|&i| {
+                let s = signals[i].as_ref().unwrap();
+                (s.exposure_bias, s.exposure)
+            }));
+            Group { kind: if bracket { StackKind::Bracket } else { StackKind::Burst }, members: g, top: None }
         })
         .collect()
 }
@@ -828,6 +834,7 @@ mod tests {
             dhash: 0,
             taken_ms: t,
             exposure_bias: None,
+            exposure: None,
             aspect: 1.5,
             faces: faces.map(|faces| FaceSet { engine: "test".into(), faces }),
             scene: None,

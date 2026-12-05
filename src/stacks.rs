@@ -125,6 +125,26 @@ pub fn unstack(lib: &Path, photos: &[PathBuf]) -> Result<()> {
     save(lib, &m)
 }
 
+/// How far apart in light two frames of one bracket are at least (stops): auto exposure drifts a
+/// third of a stop or so inside a burst, a bracket steps 1 to 3.
+pub const BRACKET_STEP: f64 = 1.5;
+
+/// A run of frames (each its exposure compensation and the light it took in) is a bracket when the
+/// compensation steps, or when the light does by [`BRACKET_STEP`] with the compensation held (a
+/// camera's HDR mode stepping shutter and ISO, as the A7 V's Shooting for HDR).
+pub fn is_bracket(frames: impl Iterator<Item = (Option<f64>, Option<f64>)>) -> bool {
+    let (mut evs, mut lo, mut hi) = (std::collections::BTreeSet::new(), f64::INFINITY, f64::NEG_INFINITY);
+    for (ev, light) in frames {
+        if let Some(e) = ev {
+            evs.insert((e * 10.0).round() as i64);
+        }
+        if let Some(l) = light {
+            (lo, hi) = (lo.min(l), hi.max(l));
+        }
+    }
+    evs.len() > 1 || hi - lo >= BRACKET_STEP
+}
+
 /// What a shot's stack is worked out from.
 #[derive(Debug, Clone)]
 pub struct Moment {
@@ -133,6 +153,8 @@ pub struct Moment {
     /// Its time on the library's timeline (ms; [`crate::timeline::corrected`]).
     pub ms: i64,
     pub ev: Option<f64>,
+    /// The light it took in, in stops ([`crate::media::Meta::exposure`]).
+    pub light: Option<f64>,
     pub body: Option<String>,
     /// The shot's other files (a RAW's JPEG twin): a tool run on the JPEG names it as the original.
     pub others: Vec<String>,
@@ -146,6 +168,7 @@ impl Moment {
             rel: rel(&item.path),
             ms: crate::timeline::corrected(item, o),
             ev: item.exposure_bias,
+            light: item.exposure,
             body: item.body.clone(),
             others: files.iter().filter(|f| f.path != item.path).filter_map(|f| rel(&f.path)).collect(),
         }
@@ -215,8 +238,8 @@ pub fn assign(
     }
     for r in runs.into_iter().filter(|r| r.len() > 1) {
         let id = format!("auto:{}", moments[r[0]].rel.clone().unwrap_or_else(|| r[0].to_string()));
-        let evs: std::collections::BTreeSet<i64> = r.iter().filter_map(|&i| moments[i].ev).map(|e| (e * 10.0).round() as i64).collect();
-        kinds.insert(id.clone(), if evs.len() > 1 { Kind::Bracket } else { Kind::Burst });
+        let bracket = is_bracket(r.iter().map(|&i| (moments[i].ev, moments[i].light)));
+        kinds.insert(id.clone(), if bracket { Kind::Bracket } else { Kind::Burst });
         tops.insert(id.clone(), r[0]);
         for i in r {
             group[i] = Some(id.clone());
@@ -291,7 +314,7 @@ mod tests {
     use super::*;
 
     fn m(rel: &str, ms: i64) -> Moment {
-        Moment { rel: Some(rel.into()), ms, ev: None, body: Some("A".into()), others: vec![] }
+        Moment { rel: Some(rel.into()), ms, ev: None, light: None, body: Some("A".into()), others: vec![] }
     }
 
     fn kinds(refs: &[Option<StackRef>]) -> Vec<Option<(Kind, u32)>> {
@@ -323,6 +346,21 @@ mod tests {
         }
         assert_eq!(kinds(&assign(&ms, &BTreeMap::new(), &HashMap::new(), false).1), [Some((Kind::Bracket, 3)); 3]);
         assert!(!Kind::Bracket.ranked() && !Kind::Tool.ranked() && Kind::Burst.ranked());
+        // The A7 V's Shooting for HDR: compensation 0 throughout, shutter and ISO stepped (DSC01664–67:
+        // ISO 500 1/125, ISO 2000 1/125, 1/30, 1/125 at f/1.8, 33 ms apart).
+        let mut hdr: Vec<Moment> = (0..4).map(|k| m(&format!("h{k}"), k * 33)).collect();
+        for (x, light) in hdr.iter_mut().zip([(500.0, 1.0 / 125.0), (2000.0, 1.0 / 125.0), (2000.0, 1.0 / 30.0), (2000.0, 1.0 / 125.0)]) {
+            x.ev = Some(0.0);
+            x.light = Some((light.1 * light.0 / 100.0 / (1.8f64 * 1.8)).log2());
+        }
+        assert_eq!(kinds(&assign(&hdr, &BTreeMap::new(), &HashMap::new(), false).1), [Some((Kind::Bracket, 4)); 4]);
+        // Auto exposure drifting a third of a stop in a burst stays a burst.
+        let mut drift = vec![m("a", 0), m("b", 100), m("c", 200)];
+        for (x, l) in drift.iter_mut().zip([0.0, 0.33, 0.67]) {
+            x.ev = Some(0.0);
+            x.light = Some(l);
+        }
+        assert_eq!(kinds(&assign(&drift, &BTreeMap::new(), &HashMap::new(), false).1), [Some((Kind::Burst, 3)); 3]);
     }
 
     #[test]

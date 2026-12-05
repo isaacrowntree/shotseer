@@ -193,6 +193,9 @@ pub struct Item {
     pub subsec_ms: Option<u32>,
     /// Exposure compensation in EV (a bracket steps it).
     pub exposure_bias: Option<f64>,
+    /// The light the frame took in, in stops ([`Meta::exposure`]): a bracket that keeps the
+    /// compensation at 0 and steps shutter and ISO (the A7 V's Shooting for HDR) steps this.
+    pub exposure: Option<f64>,
     /// Which camera body took it: make, model and serial number where the file has them (E-A7:
     /// each body's clock offset is kept by this name, `timeline`).
     pub body: Option<String>,
@@ -213,6 +216,7 @@ impl Item {
         let orientation = meta.as_ref().map(|m| m.orientation).unwrap_or(1);
         let subsec_ms = meta.as_ref().and_then(|m| m.subsec_ms);
         let exposure_bias = meta.as_ref().and_then(|m| m.exposure_bias);
+        let exposure = meta.as_ref().and_then(Meta::exposure);
         let body = meta.as_ref().and_then(Meta::body);
         let export = match kind {
             Kind::Raw | Kind::Jpeg => meta.as_ref().is_some_and(Meta::is_export),
@@ -247,6 +251,7 @@ impl Item {
             export,
             subsec_ms,
             exposure_bias,
+            exposure,
             body,
         })
     }
@@ -392,6 +397,14 @@ pub(crate) fn open_tiff(path: &Path) -> Option<(BufReader<File>, Tiff)> {
 
 /// Read the metadata siftshot cares about, seeking only to the bytes needed. Files that aren't JPEG,
 /// TIFF-based or HEIF (Canon CR3, Fujifilm RAF) are read by LightCraft's `craft-metadata`.
+impl Meta {
+    /// The light the frame took in, in stops (brighter is higher): log2(shutter × ISO/100 / f²).
+    pub fn exposure(&self) -> Option<f64> {
+        let (t, iso, n) = (self.shutter?, self.iso?, self.aperture?);
+        (t > 0.0 && iso > 0 && n > 0.0).then(|| (t * f64::from(iso) / 100.0 / (n * n)).log2())
+    }
+}
+
 pub fn read_meta(path: &Path) -> Option<Meta> {
     let Some((mut r, t)) = open_tiff(path) else { return craft_meta(path) };
     let ifd0 = t.ifd(&mut r, t.ifd0);

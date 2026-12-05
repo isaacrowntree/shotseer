@@ -281,6 +281,7 @@ mod tests {
                 dhash: t as u64,
                 taken_ms: t,
                 exposure_bias: None,
+                exposure: None,
                 aspect: 1.5,
                 faces: Some(FaceSet { engine: "test".into(), faces: faces.into_iter().map(|(f, _)| f).collect() }),
                 scene: None,

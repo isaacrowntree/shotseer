@@ -677,6 +677,7 @@ mod tests {
                 dhash: 0,
                 taken_ms: t,
                 exposure_bias: None,
+                exposure: None,
                 aspect: 1.5,
                 faces: None,
                 scene: None,

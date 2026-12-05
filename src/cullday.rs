@@ -208,6 +208,7 @@ mod tests {
             dhash: (t as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15),
             taken_ms: t,
             exposure_bias: None,
+            exposure: None,
             aspect: 1.5,
             faces: None,
             scene: None,
