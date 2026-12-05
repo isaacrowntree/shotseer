@@ -1,5 +1,8 @@
 # Architecture decisions
 
+The product was called Siftshot until 2026-12-05 ([0031](0031-renamed-shotseer.md)); the decisions below were
+rewritten to the new name with everything else, so their names match the code.
+
 | # | Decision | Status |
 |---|---|---|
 | [0001](0001-always-latest-degrade-not-compat.md) | Always run the latest of everything; degrade instead of staying backwards compatible | Accepted, 2026-11-21 |
@@ -32,3 +35,4 @@
 | [0028](0028-looks-profiles-and-the-lift-check.md) | Looks (built-in and yours, adaptive ones made per photo with both checks) and profiles in Edit, applied directly with Undo and an Amount; the lift check (`liftcheck`) in every people suggestion; brackets and replacing in the Publish sheet | Accepted, 2026-12-01 |
 | [0029](0029-hdr-exports-and-preview.md) | HDR: the SDR picture stays, a gain map (`craft-gainmap`) adds what the raw held above white; geometry written once for every layer (`develop::frame`); a per-photo HDR amount; the Edit view's develop as WGSL in the library (WebGPU, WebGL2 by naga) | Accepted, 2026-12-03 |
 | [0030](0030-messages-have-one-owner.md) | Messages have one owner: every failure is a `Problem` (kind, sentence, what to do, detail) classified in Rust, worded in one table and shown by `lib/messages` in four tones (note, done with Undo, offer, problem until dismissed) | Accepted, 2026-12-04 |
+| [0031](0031-renamed-shotseer.md) | The product is Shotseer: every identifier renamed by one re-runnable script, no aliases; a library's state folder and sidecars, and this computer's settings, data and keychain entries, move once | Accepted, 2026-12-05 |

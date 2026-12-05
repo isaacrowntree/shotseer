@@ -9,6 +9,14 @@ behaviour. Dates are when the version was cut; releases are tagged `v<version>`.
 
 ### Changed
 
+- **The product is Shotseer** (it was called Siftshot until 2026-12-05: an App Store app already had the name;
+  [ADR 0031](docs/adr/0031-renamed-shotseer.md)). Every name follows: the app, the `shotseer` CLI, `shotseer://`
+  links, `SHOTSEER_*` variables, the bundle id `io.github.shotseer`, the install id `ShotseerApp`, the website
+  (isaacrowntree.com/shotseer/) and the repository. Nothing is lost on the way: the first start moves this
+  computer's settings, catalogs, components, caches, logs, keychain sign-ins and phone pairing to the new name, and
+  each library's `.siftshot` → `.shotseer` when it's first opened, its sidecars' Shotseer properties moved to the
+  new XMP namespace and every other byte left as it was (`shotseer migrate-name --dry-run` shows it). Phones pair
+  again at the phone library's new address.
 - Looks are a list, as Lightroom Classic's Presets: nothing shows a look until it's clicked.
 - **Settings is a preferences window.** Categories in a sidebar with icons (General, Library & import, Lightroom
   Classic, Develop & export, Watermarks, Culling, People, Tethering, Phone, Sync, Map, Storage, Updates & components,

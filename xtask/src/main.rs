@@ -28,6 +28,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 mod macinstall; // stream MACBUILD: `cargo xtask mac-install` (./build-mac.sh)
+mod old_name; // the product was called Siftshot until 2026-12-05: the signing record moves once
 mod oss; // licences: cargo-deny, THIRD_PARTY_NOTICES.md (stream OSS)
 mod site; // the website's screenshots on real photographs (`cargo xtask site-shots`)
 
@@ -1307,7 +1308,7 @@ fn art() -> Result<()> {
 fn mac_identity() -> String {
     std::env::var("SHOTSEER_MAC_IDENTITY")
         .ok()
-        .or_else(|| std::fs::read_to_string(home().join(".shotseer-signing")).ok())
+        .or_else(|| std::fs::read_to_string(old_name::signing_record(&home())).ok())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "-".into())

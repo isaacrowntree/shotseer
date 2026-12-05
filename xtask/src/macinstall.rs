@@ -197,7 +197,7 @@ impl Identity {
 
 /// `~/.shotseer-signing` (or `SHOTSEER_SIGNING_FILE`): the SHA-1 of the identity every build signs with.
 fn record_file() -> PathBuf {
-    std::env::var_os("SHOTSEER_SIGNING_FILE").map(PathBuf::from).unwrap_or_else(|| home().join(".shotseer-signing"))
+    std::env::var_os("SHOTSEER_SIGNING_FILE").map(PathBuf::from).unwrap_or_else(|| crate::old_name::signing_record(&home()))
 }
 
 /// Only ever written when there's none (callers check): the maintainer's must never change.
@@ -410,7 +410,7 @@ fn install(app: &Path, o: &Opts) -> Result<PathBuf> {
     Ok(dest)
 }
 
-/// /usr/local/bin/siftshot → the app's CLI (sudo: the folder belongs to the system). Skipped when it's there already.
+/// /usr/local/bin/shotseer → the app's CLI (sudo: the folder belongs to the system). Skipped when it's there already.
 fn link_cli(app: &Path) -> Result<()> {
     let cli = app.join("Contents/MacOS/shotseer-cli");
     if std::fs::read_link(CLI_LINK).is_ok_and(|t| t == cli) {

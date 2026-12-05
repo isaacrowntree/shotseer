@@ -168,10 +168,16 @@ fn main() {
         // Never pop "There is no disk in the drive" while probing card readers.
         SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
     }
+    // The product's old name (shotseer::old_name): settings, data, caches, logs, keychain entries and the
+    // libraries in Settings move once, before anything opens them (an installed release build only).
+    let renamed = shotseer::old_name::at_start();
     // stream ONBOARD: stderr into the log file on every OS when nothing else takes it (Windows had
     // none), and a crash report for any panic.
     logging::start_log();
     logging::install_crash_handler();
+    if let Some(m) = &renamed {
+        shotseer::old_name::log_user(m);
+    }
     let start_hidden = std::env::args().any(|a| a == "--hidden");
     leave_cards();
     let pool = thumbs::Pool::new();

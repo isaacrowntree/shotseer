@@ -52,6 +52,7 @@ pub mod mobile;
 pub mod ocr;
 #[cfg(windows)]
 pub mod ocr_windows;
+pub mod old_name;
 pub mod people;
 pub mod photo_state;
 pub mod picks;

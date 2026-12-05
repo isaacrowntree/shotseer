@@ -177,6 +177,18 @@ Settings › Apps › Installed apps › Shotseer › Uninstall removes the app,
 | `%LOCALAPPDATA%\shotseer` | downloaded components (ffmpeg, AI runtime and model, face models, lens profiles), thumbnails and caches, `logs\` (`Shotseer.log`, crash reports) | yes |
 | `%LOCALAPPDATA%\io.github.shotseer` | the window's web storage (WebView2) | yes |
 
+### Renamed from Siftshot
+
+Shotseer was called Siftshot until 2026-12-05 ([ADR 0031](docs/adr/0031-renamed-shotseer.md)). Nothing of yours is lost:
+at its first start Shotseer moves what the old name made (settings, catalogs, components, caches, logs, keychain
+sign-ins, phone pairing), and each library's `.siftshot` → `.shotseer` the first time it's opened, with Shotseer's
+properties in its XMP sidecars moved to the new namespace (`shotseer migrate-name --dry-run --json [LIBRARY]` shows
+what it would do). Left to you: quit the old app first and delete it afterwards (its login item goes with it; turn
+on Settings › Open at login in Shotseer if you want it), swap the CLI link (`sudo rm /usr/local/bin/siftshot` → then
+Shotseer › Install Command Line Tool), on Windows uninstall the old app from Installed apps (your data has moved by
+then), allow Shotseer again where macOS asks (cards, local network), and open the phone library's new address on
+your phones and pair them again.
+
 ## Installer, updates, components
 
 Shotseer installs and updates itself with [Velopack](https://velopack.io): a one-click per-user installer (no wizard, no admin) on Windows, a DMG on macOS once notarised builds exist (a copy built with `./build-mac.sh` updates with `git pull && ./build-mac.sh` instead). It checks once a day, offers what's new, and applies small delta updates on restart. Heavy dependencies aren't bundled: on first run (or Settings › Updates & components) it downloads the **latest** of each, skipping anything already on the computer:

@@ -17,6 +17,7 @@ pub mod info;
 pub mod lens;
 pub mod lightroom;
 pub mod looks;
+pub mod migrate;
 pub mod mobile;
 pub mod out;
 pub mod people;

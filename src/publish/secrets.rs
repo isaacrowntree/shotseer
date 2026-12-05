@@ -37,21 +37,26 @@ pub trait SecretStore: Send + Sync {
 
 /// The OS keychain, falling back to `fallback` when there's none.
 pub struct Keychain {
+    service: &'static str,
     fallback: FileStore,
 }
 
 impl Keychain {
     pub fn new(fallback: FileStore) -> Keychain {
-        Keychain { fallback }
+        Keychain { service: SERVICE, fallback }
     }
-    fn entry(name: &str) -> Option<keyring::Entry> {
-        keyring::Entry::new(SERVICE, name).ok()
+    /// The keychain under another service name (the old product name's entries, `old_name`).
+    pub fn for_service(service: &'static str, fallback: FileStore) -> Keychain {
+        Keychain { service, fallback }
+    }
+    fn entry(&self, name: &str) -> Option<keyring::Entry> {
+        keyring::Entry::new(self.service, name).ok()
     }
 }
 
 impl SecretStore for Keychain {
     fn get(&self, name: &str) -> Result<Option<String>> {
-        if let Some(e) = Self::entry(name) {
+        if let Some(e) = self.entry(name) {
             match e.get_password() {
                 Ok(s) => return Ok(Some(s)),
                 Err(keyring::Error::NoEntry) => {}
@@ -61,7 +66,7 @@ impl SecretStore for Keychain {
         self.fallback.get(name)
     }
     fn set(&self, name: &str, secret: &str) -> Result<Stored> {
-        if let Some(e) = Self::entry(name) {
+        if let Some(e) = self.entry(name) {
             match e.set_password(secret) {
                 Ok(()) => {
                     // A copy left in the fallback file from a time without a keychain goes now.
@@ -74,7 +79,7 @@ impl SecretStore for Keychain {
         self.fallback.set(name, secret)
     }
     fn delete(&self, name: &str) -> Result<()> {
-        if let Some(e) = Self::entry(name) {
+        if let Some(e) = self.entry(name) {
             match e.delete_credential() {
                 Ok(()) | Err(keyring::Error::NoEntry) => {}
                 Err(err) => tracing::warn!("keychain delete failed: {err}"),

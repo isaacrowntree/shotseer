@@ -652,6 +652,18 @@ pub(crate) enum Cmd {
         #[arg(long, short = 'y')]
         yes: bool,
     },
+    /// The product's old name, once: a library's state folder moved to `.shotseer` and its sidecars'
+    /// Shotseer properties moved to the new XMP namespace (only those; every other byte stays). Without a
+    /// LIBRARY, this computer's settings, data, caches, logs and keychain entries, then the libraries in
+    /// Settings. The app and a release CLI do this by themselves at start.
+    #[command(hide = true)]
+    MigrateName {
+        /// Libraries (default: this computer, then the libraries in Settings).
+        libraries: Vec<PathBuf>,
+        /// Say what would move; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+    },
     /// The suggested edits in a day folder (stale ones said: the crop changed since). Reads only.
     Suggestions {
         /// A day folder (or any folder of a library).
@@ -1699,7 +1711,14 @@ fn main() {
         .try_init();
     // Before parsing, so even a usage error comes out as JSON (parse() then reads the real flag).
     out::set_json(std::env::args_os().skip(1).take_while(|a| a != "--").any(|a| a == "--json"));
-    let Some(cmd) = parse().cmd else {
+    let cmd = parse().cmd;
+    // The product's old name (old_name): this computer's folders and keychain move once, in a release build.
+    if !matches!(cmd, Some(Cmd::MigrateName { .. }))
+        && let Some(m) = shotseer::old_name::at_start()
+    {
+        shotseer::old_name::log_user(&m);
+    }
+    let Some(cmd) = cmd else {
         // `arg_required_else_help` prints help for a bare `shotseer`; this is the belt to its braces.
         std::process::exit(out::report(&fail_hint(Code::Usage, "no command given", "See shotseer --help.")));
     };
@@ -1839,6 +1858,7 @@ fn run(cmd: Cmd) -> Result<()> {
             cli::aiedit::render(file, suggested, out, size, camera_picture, check, hdr)
         }
         Cmd::MigrateKeepouts { targets, dry_run, yes } => cli::aiedit::migrate_keepouts(targets, dry_run, yes),
+        Cmd::MigrateName { libraries, dry_run } => cli::migrate::migrate_name(libraries, dry_run),
         Cmd::Suggestions { day, .. } => cli::aiedit::suggestions(day),
         Cmd::ApplySuggestion { files, day, dry_run, yes, .. } => cli::aiedit::apply_suggestion(files, day, dry_run, yes),
         Cmd::DismissSuggestion { files, day, dry_run, .. } => cli::aiedit::dismiss_suggestion(files, day, dry_run),

@@ -96,6 +96,26 @@ impl Elem {
         self.touch();
     }
 
+    /// Give attribute `i` another name (a prefix moved to another namespace); its value, quotes and
+    /// layout stay.
+    pub fn rename_attr(&mut self, i: usize, name: &str) {
+        if self.attrs[i].name != name {
+            self.attrs[i].name = name.into();
+            self.touch();
+        }
+    }
+
+    /// Give the element another name, start and end tag alike; everything inside stays as read.
+    pub fn rename(&mut self, name: &str) {
+        if self.name != name {
+            if !self.empty {
+                self.raw_end = format!("</{name}>");
+            }
+            self.name = name.into();
+            self.touch();
+        }
+    }
+
     /// Whitespace that precedes child elements here ("\n   "), from an existing child, else the
     /// whitespace before the end tag plus one space.
     fn child_indent(&self) -> String {

@@ -164,6 +164,7 @@ pub fn registry() -> &'static [&'static dyn PhotoStore] {
 /// Everything else in `.shotseer`, and why it needn't follow a photo.
 pub const NOT_PER_PHOTO: &[(&str, &str)] = &[
     ("library-id", "the library's identity, not a photo's"),
+    ("name-migration-pending", "a marker: sidecars still to move to the new XMP namespace (old_name)"),
     ("collections.json", "saved queries over the library"),
     ("library-settings.json", "choices for the whole library (keyword suggestions on or off)"),
     ("taste.json", "a model learned from all picks; retrained when they change"),

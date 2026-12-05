@@ -24,6 +24,7 @@ pub const STATE_DIR: &str = ".shotseer";
 /// A random id for this library's storage (in `.shotseer/library-id`), so two machines can tell
 /// whether they're looking at the same drive or synced folder.
 pub fn library_id(root: &Path) -> Result<String> {
+    crate::old_name::ensure_library(root);
     let p = root.join(STATE_DIR).join("library-id");
     if let Ok(s) = std::fs::read_to_string(&p) {
         let s = s.trim().to_string();
@@ -49,7 +50,7 @@ pub fn skip_dir(e: &walkdir::DirEntry) -> bool {
 
 /// A folder below the walk's root that is a shotseer library of its own.
 pub fn is_nested_library(e: &walkdir::DirEntry) -> bool {
-    e.depth() > 0 && e.file_type().is_dir() && e.path().join(STATE_DIR).is_dir()
+    e.depth() > 0 && e.file_type().is_dir() && (e.path().join(STATE_DIR).is_dir() || e.path().join(crate::old_name::STATE_DIR).is_dir())
 }
 
 /// [`skip_dir`] without the nested-library rule: state, system and app-library folders only.
@@ -60,6 +61,7 @@ pub fn skip_app_dir(e: &walkdir::DirEntry) -> bool {
     let n = e.file_name().to_string_lossy();
     let l = n.to_ascii_lowercase();
     n == STATE_DIR
+        || n == crate::old_name::STATE_DIR
         || n == "$RECYCLE.BIN"
         || n == "System Volume Information"
         || n == "Photo Booth Library"
@@ -112,6 +114,7 @@ impl Library {
     /// Index a library. Folders listed in `exclude` (e.g. a folder being
     /// reorganised into the library) are not counted as "already there".
     pub fn open(root: &Path, exclude: &[PathBuf]) -> Result<Library> {
+        crate::old_name::ensure_library(root);
         let state = root.join(STATE_DIR);
         let excl: Vec<PathBuf> = exclude.iter().map(|p| p.canonicalize().unwrap_or(p.clone())).collect();
         let mut by_size: HashMap<u64, Vec<PathBuf>> = HashMap::new();
@@ -367,7 +370,9 @@ pub const LABELS: [&str; 5] = ["Red", "Yellow", "Green", "Blue", "Purple"];
 
 /// The library root that holds `file` (the nearest ancestor with a `.shotseer` folder).
 pub fn root_of(file: &Path) -> Option<PathBuf> {
-    file.ancestors().skip(1).find(|a| a.join(STATE_DIR).is_dir()).map(Path::to_path_buf)
+    let root = file.ancestors().skip(1).find(|a| a.join(STATE_DIR).is_dir() || a.join(crate::old_name::STATE_DIR).is_dir())?;
+    crate::old_name::ensure_library(root);
+    root.join(STATE_DIR).is_dir().then(|| root.to_path_buf())
 }
 
 fn load_map<T: serde::de::DeserializeOwned>(root: &Path, name: &str) -> HashMap<String, T> {
