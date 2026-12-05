@@ -741,6 +741,7 @@ complete -c shotseer -n "__fish_shotseer_using_subcommand migrate-keepouts" -s y
 complete -c shotseer -n "__fish_shotseer_using_subcommand migrate-keepouts" -l json -d 'Print the result as JSON (docs/cli/json.md); messages go to stderr'
 complete -c shotseer -n "__fish_shotseer_using_subcommand migrate-keepouts" -s h -l help -d 'Print help'
 complete -c shotseer -n "__fish_shotseer_using_subcommand migrate-name" -s n -l dry-run -d 'Say what would move; change nothing'
+complete -c shotseer -n "__fish_shotseer_using_subcommand migrate-name" -l json -d 'Print the result as JSON (docs/cli/json.md); messages go to stderr'
 complete -c shotseer -n "__fish_shotseer_using_subcommand migrate-name" -s h -l help -d 'Print help'
 complete -c shotseer -n "__fish_shotseer_using_subcommand suggestions" -l json -d 'Print the result as JSON (docs/cli/json.md); messages go to stderr'
 complete -c shotseer -n "__fish_shotseer_using_subcommand suggestions" -s h -l help -d 'Print help'

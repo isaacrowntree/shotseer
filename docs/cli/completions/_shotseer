@@ -2181,6 +2181,7 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '-n[Say what would move; change nothing]' \
 '--dry-run[Say what would move; change nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 '*::libraries -- Libraries (default\: this computer, then the libraries in Settings):_files' \

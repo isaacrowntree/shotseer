@@ -663,6 +663,9 @@ pub(crate) enum Cmd {
         /// Say what would move; change nothing.
         #[arg(long, short = 'n')]
         dry_run: bool,
+        /// Print the result as JSON (docs/cli/json.md); messages go to stderr.
+        #[arg(long)]
+        json: bool,
     },
     /// The suggested edits in a day folder (stale ones said: the crop changed since). Reads only.
     Suggestions {
@@ -1858,7 +1861,7 @@ fn run(cmd: Cmd) -> Result<()> {
             cli::aiedit::render(file, suggested, out, size, camera_picture, check, hdr)
         }
         Cmd::MigrateKeepouts { targets, dry_run, yes } => cli::aiedit::migrate_keepouts(targets, dry_run, yes),
-        Cmd::MigrateName { libraries, dry_run } => cli::migrate::migrate_name(libraries, dry_run),
+        Cmd::MigrateName { libraries, dry_run, .. } => cli::migrate::migrate_name(libraries, dry_run),
         Cmd::Suggestions { day, .. } => cli::aiedit::suggestions(day),
         Cmd::ApplySuggestion { files, day, dry_run, yes, .. } => cli::aiedit::apply_suggestion(files, day, dry_run, yes),
         Cmd::DismissSuggestion { files, day, dry_run, .. } => cli::aiedit::dismiss_suggestion(files, day, dry_run),

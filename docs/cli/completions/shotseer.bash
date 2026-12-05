@@ -4259,7 +4259,7 @@ _shotseer() {
             return 0
             ;;
         shotseer__subcmd__migrate__subcmd__name)
-            opts="-n -h --dry-run --help"
+            opts="-n -h --dry-run --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0

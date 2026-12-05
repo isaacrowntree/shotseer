@@ -1712,6 +1712,7 @@ Register-ArgumentCompleter -Native -CommandName 'shotseer' -ScriptBlock {
         'shotseer;migrate-name' {
             [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what would move; change nothing')
             [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what would move; change nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
