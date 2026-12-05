@@ -9613,6 +9613,7 @@ name = "xtask"
 version = "0.1.5"
 dependencies = [
  "anyhow",
+ "resvg",
  "serde_json",
  "zip 9.8.1",
 ]

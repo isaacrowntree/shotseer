@@ -13,5 +13,6 @@ workspace = true
 
 [dependencies]
 anyhow = "1.0.104"
+resvg = { version = "0.50.0", default-features = false } # cargo xtask icons
 serde_json = "1.0.154"
 zip = { version = "9.4.1", default-features = false, features = ["deflate"] }

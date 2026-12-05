@@ -7,6 +7,7 @@
 //! package [ver]    installers + update feed: Velopack on Windows (also from WSL), Velopack + DMG on macOS
 //! e2e [card]       the UI test, real input: Windows (from WSL) or macOS app; --linux: in a container
 //! art              render the installer splash and DMG background (headless Edge/Chrome)
+//! icons            every app, tray, phone and site icon from the SVGs in app/icons/src (resvg)
 //! site-shots       the website's screenshots (site/img/*.webp, og.png): the Linux UI test on real photographs
 //!                  from Wikimedia Commons (e2e/site-photos.json); --no-run: only convert the last run's shots
 //! gen              regenerate every generated file: bindings, CLI docs, shortcuts page, notices (run after a merge)
@@ -27,6 +28,7 @@ use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod icons; // `cargo xtask icons`: app, tray, phone and site icons from app/icons/src
 mod macinstall; // stream MACBUILD: `cargo xtask mac-install` (./build-mac.sh)
 mod old_name; // the product was called Siftshot until 2026-12-05: the signing record moves once
 mod oss; // licences: cargo-deny, THIRD_PARTY_NOTICES.md (stream OSS)
@@ -47,6 +49,7 @@ fn main() {
             if args.iter().any(|a| a == "--linux") { e2e_linux(card, &[]) } else { e2e(card) }
         }
         Some("art") => art(),
+        Some("icons") => icons::icons(),
         Some("site-shots") => site::shots(args.iter().any(|a| a == "--no-run")),
         Some("gen" | "bindings" | "cli-docs") => generate(),
         Some("shortcuts") => shortcuts(false),
@@ -629,7 +632,7 @@ fn package_windows(v: &str) -> Result<()> {
         .args(["--mainExe", "Shotseer.exe", "--icon", "app/icons/icon.ico", "--splashImage", "app/installer/splash.png"])
         .args([
             "--splashProgressColor",
-            "#F0B23E",
+            "#B3A2FA",
             "--runtime",
             "win-x64",
             "--framework",

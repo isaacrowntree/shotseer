@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><defs>
+<radialGradient id="bgC" cx="70%" cy="30%" r="90%"><stop offset="0" stop-color="#2b2550"/><stop offset=".5" stop-color="#181727"/><stop offset="1" stop-color="#0a0a15"/></radialGradient>
+<linearGradient id="slab" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e9e3ff"/><stop offset=".55" stop-color="#b3a2fa"/><stop offset="1" stop-color="#8670e0"/></linearGradient>
+<linearGradient id="sliv" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b3a2fa"/><stop offset="1" stop-color="#6b55c9"/></linearGradient>
+<filter id="halo" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="40"/></filter>
+<filter id="lift" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur in="SourceAlpha" stdDeviation="16"/><feOffset dx="-10" dy="16"/><feComponentTransfer><feFuncA type="linear" slope=".5"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<rect width="1024" height="1024" fill="url(#bgC)"/>
+<rect x="236" y="372" width="34" height="280" rx="11.899999999999999" fill="url(#sliv)" opacity="0.18"/><rect x="300" y="336" width="46" height="352" rx="16.099999999999998" fill="url(#sliv)" opacity="0.28"/><rect x="378" y="300" width="60" height="424" rx="21" fill="url(#sliv)" opacity="0.42"/>
+<rect x="476" y="240" width="320" height="544" rx="44" fill="#b3a2fa" opacity=".45" filter="url(#halo)"/>
+<g filter="url(#lift)"><rect x="476" y="240" width="320" height="544" rx="44" fill="url(#slab)"/></g>
+<rect x="478" y="242" width="316" height="540" rx="42" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="3"/>
+</svg>

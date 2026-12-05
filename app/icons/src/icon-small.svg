@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+<!-- The app icon drawn for 16–32 px (cargo xtask icons): two frames behind the kept one, on whole pixels at 16. -->
+<defs>
+<radialGradient id="bg" cx="70%" cy="30%" r="90%"><stop offset="0" stop-color="#2b2550"/><stop offset=".5" stop-color="#181727"/><stop offset="1" stop-color="#0a0a15"/></radialGradient>
+<linearGradient id="slab" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e2dbff"/><stop offset=".55" stop-color="#b3a2fa"/><stop offset="1" stop-color="#8f7ae6"/></linearGradient>
+</defs>
+<rect x="1" y="1" width="30" height="30" rx="7" fill="url(#bg)"/>
+<rect x="1.5" y="1.5" width="29" height="29" rx="6.5" fill="none" stroke="#fff" stroke-opacity=".1"/>
+<rect x="6" y="12" width="2" height="8" rx="1" fill="#b3a2fa" fill-opacity=".4"/>
+<rect x="10" y="10" width="2" height="12" rx="1" fill="#b3a2fa" fill-opacity=".7"/>
+<rect x="14" y="6" width="12" height="20" rx="2.5" fill="url(#slab)"/>
+</svg>

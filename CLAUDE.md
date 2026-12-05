@@ -130,6 +130,7 @@ cargo xtask e2e --linux    # the same steps on Linux (WebKitGTK) in an OrbStack/
                            #   when the owner asks, and say so first.
 cargo xtask package [ver]  # installers + update feed (Velopack; DMG on macOS)
 cargo xtask art            # re-render app/installer/*.png from their .html (headless Edge/Chrome)
+cargo xtask icons          # every icon (app .icns/.ico/PNGs, menu bar template, phone, site favicons) from app/icons/src/*.svg (resvg)
 cargo xtask gen            # regenerate every generated file (bindings, CLI docs, shortcuts page, notices): after a merge
 cargo xtask notices        # regenerate THIRD_PARTY_NOTICES.md + site/licenses.html after dependency changes
 cargo xtask mac <task>     # push the source + built frontend to the Mac and run the task there (e.g. `mac package`)
