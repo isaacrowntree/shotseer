@@ -99,7 +99,7 @@ pub const SLIDERS: &[Slider] = &[
     slider("vignette_feather", "Feather", "Vignette", 100.0, 1.0, 0, ""),
     range("vignette_highlights", "Highlights", "Vignette", 0.0, 100.0, 1.0, ""),
     // A merged set's (rawdev::merge): shown only for one, with its kind's (HDR, NR).
-    slider("merge_highlights", "Highlights", "Merge", 100.0, 1.0, 0, ""),
+    slider("merge_highlights", "Amount", "Merge", 100.0, 1.0, 0, ""),
     slider("merge_shadows", "Shadows", "Merge", 100.0, 1.0, 0, ""),
     slider("merge_smooth", "Smoothness", "Merge", 100.0, 1.0, 0, ""),
     slider("merge_ghost", "Ghosting", "Merge", 100.0, 1.0, 0, ""),

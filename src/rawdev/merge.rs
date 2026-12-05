@@ -76,7 +76,7 @@ impl Params {
 const NEAR: i64 = 16;
 
 /// Bumped when a merge's output changes, so cached develops of a set's frames are made again.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// The set `path` is a frame of: the frames beside it in its folder (by number, same name and extension)
 /// the camera marked too, of the same body, chained at most [`crate::stacks::BURST_GAP_MS`] apart, as
@@ -204,10 +204,14 @@ fn search(
     (px, py): (isize, isize),
     r: isize,
 ) -> (isize, isize) {
-    let mut best = (f32::INFINITY, (px, py));
+    // The guess first, and moving away costs a little more however flat the tile (a tile flat in both
+    // frames, such as a clipped window, has no cost anywhere: it keeps the guess instead of going to a
+    // corner of the search).
+    let away = |dx: isize, dy: isize| ((dx - px).abs() + (dy - py).abs()) as f32;
+    let mut best = (cost(a, b, w, h, win, px, py), (px, py));
     for dy in py - r..=py + r {
         for dx in px - r..=px + r {
-            let c = cost(a, b, w, h, win, dx, dy) * (1.0 + 0.01 * ((dx - px).abs() + (dy - py).abs()) as f32);
+            let c = cost(a, b, w, h, win, dx, dy) * (1.0 + 0.01 * away(dx, dy)) + 1e-4 * away(dx, dy);
             if c < best.0 {
                 best = (c, (dx, dy));
             }
@@ -274,6 +278,10 @@ static LAST: Mutex<Option<Arc<Merged>>> = Mutex::new(None);
 /// are left out.
 fn merged(set: &Set, p: Params) -> Option<Arc<Merged>> {
     let key = (set.frames.clone(), p.ghost, p.smooth.min(0));
+    // One merge at a time: the Edit view asks for its picture and gain plane at once, and they wait
+    // for the first instead of each merging the set.
+    static MERGING: Mutex<()> = Mutex::new(());
+    let _one = MERGING.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(m) = LAST.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|m| m.key == key) {
         return Some(m.clone());
     }
@@ -627,92 +635,156 @@ fn median(mut v: Vec<f32>) -> Option<f32> {
 
 /// The merged set as a mosaic for the develop: an HDR set's range above the reference's white rolled
 /// into it and its shadows lifted, per quad (one gain for its four samples, so colours keep their hue).
-pub fn mosaic(set: &Set, p: Params) -> Option<Mosaic> {
-    Some(mosaic_of(set, &*merged(set, p)?, p))
+pub fn mosaic(set: &Set, p: Params, level_for: &(dyn Fn(f32) -> f32 + Sync)) -> Option<Mosaic> {
+    Some(mosaic_of(set, &*merged(set, p)?, p, level_for))
 }
 
-fn mosaic_of(set: &Set, m: &Merged, p: Params) -> Mosaic {
+/// `level_for`: the level the develop shows at a display value (0…1), the camera match's curve read
+/// backwards.
+fn mosaic_of(set: &Set, m: &Merged, p: Params, level_for: &(dyn Fn(f32) -> f32 + Sync)) -> Mosaic {
     let (w, h) = (m.w, m.h);
-    let wb = |x: usize, y: usize| m.wb[m.cfa[y & 1][x & 1] as usize];
+    let (qw, qh) = (w / 2, h / 2);
     let v = &m.values;
-    // The brightest the merge holds, white balanced (a quad's largest sample).
-    let quad_max = |x: usize, y: usize| (0..4).map(|k| v[(y + k / 2) * w + x + k % 2] * wb(x + k % 2, y + k / 2)).fold(0.0, f32::max);
     let hdr = set.kind == Kind::Hdr;
+    // Each quad's colour, white balanced: its red, its greens' mean, its blue.
+    let colour = |qx: usize, qy: usize| -> [f32; 3] {
+        let (mut c, mut n) = ([0f32; 3], [0f32; 3]);
+        for k in 0..4 {
+            let (x, y) = (2 * qx + k % 2, 2 * qy + k / 2);
+            let ch = m.cfa[y & 1][x & 1] as usize;
+            c[ch] += v[y * w + x] * m.wb[ch];
+            n[ch] += 1.0;
+        }
+        [0, 1, 2].map(|i| if n[i] > 0.0 { c[i] / n[i] } else { 0.0 })
+    };
+    let luma = |c: [f32; 3]| (c[0] + 2.0 * c[1] + c[2]) / 4.0;
+    let cols: Vec<[f32; 3]> = (0..qw * qh).into_par_iter().map(|q| colour(q % qw, q / qw)).collect();
+    // The brightest the set holds (99.5th percentile of the rows' brightest, so a few hot pixels don't
+    // set it); what every frame clipped is at least that bright.
     let top = if hdr {
-        let maxes: Vec<f32> = (0..h / 2)
+        let mut maxes: Vec<f32> = (0..qh)
             .into_par_iter()
-            .map(|qy| (0..w / 2).filter(|&qx| !m.blown[qy * (w / 2) + qx]).map(|qx| quad_max(2 * qx, 2 * qy)).fold(0.0, f32::max))
+            .map(|qy| (0..qw).filter(|&qx| !m.blown[qy * qw + qx]).map(|qx| luma(cols[qy * qw + qx])).fold(0.0, f32::max))
             .collect();
-        // A few hot pixels don't set the range: the 99.99th percentile of rows' brightest.
-        let mut s = maxes;
-        s.sort_by(f32::total_cmp);
-        s[(s.len() as f32 * 0.995) as usize].max(1.0)
+        maxes.sort_by(f32::total_cmp);
+        maxes[(maxes.len() as f32 * 0.995) as usize].max(1.0)
     } else {
         1.0
     };
-    // Highlights: where the roll-off starts (0 → 0.5 of the white; +100 → 0.25; −100 → none: clipped).
-    let knee = if p.highlights <= -100 { 1.0 } else { (0.5 * 2f32.powf(-(p.highlights as f32) / 100.0)).min(0.999) };
-    let roll = |y: f32| -> f32 {
-        if top <= 1.0 || y <= knee || knee >= 1.0 {
-            return y.min(1.0);
-        }
-        let t = (y - knee) / (top - knee);
-        let a = 3.0;
-        knee + (1.0 - knee) * (1.0 - (-a * t).exp()) / (1.0 - (-a).exp())
+    // Amount (the Highlights slider: 0…1, ½ by default): an HDR set's range brought into the picture by
+    // a local tone map. The brightness of large areas (log2, smoothed by an edge-aware filter so a
+    // window's edge doesn't halo) above `pivot` is compressed so the brightest lands `amount` × 2.5
+    // stops under white, with each area's own detail kept on top; what's below the pivot, and every
+    // photo at Amount 0 (clipped as the reference frame was), is left as the camera exposed it.
+    let amount = ((p.highlights as f32 + 100.0) / 200.0).clamp(0.0, 1.0);
+    let tone = hdr && amount > 0.0 && top > 1.0;
+    let lum: Vec<f32> = (0..qw * qh).into_par_iter().map(|q| if m.blown[q] { top } else { luma(cols[q]) }.max(1e-5).log2()).collect();
+    let gain: Vec<f32> = if tone {
+        let radius = (qw.max(qh) / 60).max(4);
+        let base = guided(&lum, qw, qh, radius, 0.05);
+        // Aimed in display terms through the camera's curve (a frame exposed for the room shows much of
+        // the sensor's range near white): the brightest the set holds lands at 0.93 of the display's
+        // white at Amount 0 down to 0.70 at 1 (½: 0.81); the compression starts where the picture is at
+        // 0.62, below the window's glow.
+        let lv = |d: f32| level_for(d).max(1e-4).log2();
+        let pivot = lv(0.62);
+        let peak = top.log2();
+        let target = lv(0.93 - 0.23 * amount);
+        // A smooth knee: compressed by `k` past the pivot, eased in over a stop.
+        let k = ((target - pivot) / (peak - pivot)).clamp(0.05, 1.0);
+        let squeeze = |b: f32| {
+            let t = b - pivot;
+            if t <= -1.0 {
+                return b;
+            }
+            // Soft knee over [−1, 1] stops around the pivot, then the slope k.
+            let soft = if t < 1.0 { (t + 1.0).powi(2) / 4.0 } else { t };
+            b - soft * (1.0 - k)
+        };
+        base.par_iter().map(|&b| (squeeze(b) - b).exp2()).collect()
+    } else {
+        vec![1.0; qw * qh]
     };
     let lift = p.shadows as f32 / 100.0;
     let mut data = vec![0u16; w * h];
     data.par_chunks_mut(2 * w).enumerate().for_each(|(qy, rows)| {
         let y = 2 * qy;
-        for qx in 0..w / 2 {
+        for qx in 0..qw {
             let x = 2 * qx;
-            // The quad's colour, white balanced: its red, its greens' mean, its blue.
-            let (mut c, mut n) = ([0f32; 3], [0f32; 3]);
-            for k in 0..4 {
-                let (xx, yy) = (x + k % 2, y + k / 2);
-                let ch = m.cfa[yy & 1][xx & 1] as usize;
-                c[ch] += v[yy * w + xx] * m.wb[ch];
-                n[ch] += 1.0;
-            }
-            let c = [0, 1, 2].map(|i| if n[i] > 0.0 { c[i] / n[i] } else { 0.0 });
-            let blown = hdr && m.blown[qy * (w / 2) + qx];
-            let mx = c[0].max(c[1]).max(c[2]);
-            let luma = (c[0] + 2.0 * c[1] + c[2]) / 4.0;
-            let mut out = c;
-            if blown {
-                // No frame caught it: white, as the develop shows a clipped sensor.
-                out = [1.0; 3];
-            } else if hdr && mx > knee && top > 1.0 && knee < 1.0 {
-                // Rolled into the picture, and the colour faded towards neutral as it is (the camera's
-                // shoulder does the same: light the reference clipped comes in near white, not as a
-                // colour the camera never showed).
-                let g = roll(mx) / mx;
-                let fade = 1.0 - ((mx - knee) / (top - knee)).clamp(0.0, 1.0).sqrt();
-                out = c.map(|v| (luma + (v - luma) * fade) * g);
+            let q = qy * qw + qx;
+            let c = cols[q];
+            let blown = hdr && m.blown[q];
+            let mut out = if blown { [top; 3] } else { c };
+            if tone {
+                // The colour of what was past the reference's white fades towards neutral as it is (the
+                // camera's shoulder does the same: light it clipped comes in near white, not as a colour
+                // the camera never showed).
+                let l = luma(out);
+                let fade = 1.0 - ((l - 1.0) / (top - 1.0)).clamp(0.0, 1.0).sqrt();
+                out = out.map(|v| (l + (v - l) * fade) * gain[q]);
             } else if hdr {
-                out = c.map(|v| v.min(1.0));
+                out = out.map(|v| v.min(1.0));
             }
-            if hdr && lift != 0.0 && !blown {
-                let l = (out[0] + 2.0 * out[1] + out[2]) / 4.0;
+            if hdr && lift != 0.0 {
+                let l = luma(out);
                 let s = (1.0 - l.max(0.0) / 0.18).clamp(0.0, 1.0);
-                let g = 2f32.powf(lift * s * s);
-                out = out.map(|v| v * g);
+                out = out.map(|v| v * 2f32.powf(lift * s * s));
             }
             for k in 0..4 {
                 let (xx, yy) = (x + k % 2, y + k / 2);
                 let ch = m.cfa[yy & 1][xx & 1] as usize;
-                let level = if blown {
-                    1.0 / m.wb[ch]
+                let level = if blown || !hdr {
+                    if blown { out[ch] / m.wb[ch] } else { v[yy * w + xx] }
                 } else if c[ch] > 0.0 {
                     v[yy * w + xx] * out[ch] / c[ch]
                 } else {
                     v[yy * w + xx]
                 };
-                rows[(yy - y) * w + xx] = (level * 65535.0).round().clamp(0.0, 65535.0) as u16;
+                rows[(yy - y) * w + xx] = (level.min(1.0) * 65535.0).round().clamp(0.0, 65535.0) as u16;
             }
         }
     });
     Mosaic { data, stride: w, ox: 0, oy: 0, w, h, black: [[0.0; 2]; 2], white: 65535.0, cfa: m.cfa, wb: m.wb, rgb: false }
+}
+
+/// A box mean of `a` (`w`×`h`) over (2r+1)² by an integral image, clipped at the edges.
+fn box_mean(a: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
+    let mut sat = vec![0f64; (w + 1) * (h + 1)];
+    for y in 0..h {
+        let mut row = 0f64;
+        for x in 0..w {
+            row += a[y * w + x] as f64;
+            sat[(y + 1) * (w + 1) + x + 1] = sat[y * (w + 1) + x + 1] + row;
+        }
+    }
+    (0..w * h)
+        .into_par_iter()
+        .map(|i| {
+            let (x, y) = (i % w, i / w);
+            let (x0, y0, x1, y1) = (x.saturating_sub(r), y.saturating_sub(r), (x + r + 1).min(w), (y + r + 1).min(h));
+            let s = sat[y1 * (w + 1) + x1] - sat[y0 * (w + 1) + x1] - sat[y1 * (w + 1) + x0] + sat[y0 * (w + 1) + x0];
+            (s / ((x1 - x0) * (y1 - y0)) as f64) as f32
+        })
+        .collect()
+}
+
+/// `a` smoothed by He et al.'s guided filter with itself as the guide: means over (2r+1)², edges whose
+/// variance is well above `eps` kept (the local tone map's base layer, without halos at a window's edge).
+fn guided(a: &[f32], w: usize, h: usize, r: usize, eps: f32) -> Vec<f32> {
+    let mean = box_mean(a, w, h, r);
+    let sq: Vec<f32> = a.par_iter().map(|v| v * v).collect();
+    let mean_sq = box_mean(&sq, w, h, r);
+    let (ak, bk): (Vec<f32>, Vec<f32>) = mean
+        .par_iter()
+        .zip(&mean_sq)
+        .map(|(&m, &m2)| {
+            let var = (m2 - m * m).max(0.0);
+            let a = var / (var + eps);
+            (a, m - a * m)
+        })
+        .unzip();
+    let (ma, mb) = (box_mean(&ak, w, h, r), box_mean(&bk, w, h, r));
+    a.par_iter().zip(ma.par_iter().zip(&mb)).map(|(&v, (&a, &b))| a * v + b).collect()
 }
 
 #[cfg(test)]
@@ -841,9 +913,12 @@ mod tests {
         // Elsewhere the scene as it is.
         let shade = m.values[50 * w + 50];
         assert!((shade - scene(50.0, 50.0) * 0.5).abs() < 0.01, "the shade: {shade}");
-        let toned = mosaic_of(&set, &m, Params::default());
+        let toned = mosaic_of(&set, &m, Params::default(), &|d| d);
         let lit = toned.data[200 * w + 300] as f32 / 65535.0;
-        assert!(lit < 1.0 && lit > 0.8, "rolled into the picture: {lit}");
+        assert!(lit < 0.86 && lit > 0.6, "brought down into the picture: {lit}");
+        // Amount at its least: clipped as the reference frame did.
+        let none = mosaic_of(&set, &m, Params { highlights: -100, ..Default::default() }, &|d| d);
+        assert_eq!(none.data[200 * w + 300], 65535, "clipped");
     }
 
     #[test]
@@ -867,7 +942,7 @@ mod tests {
         let Ok(f) = std::env::var("SIFTSHOT_MERGE_PROBE") else { return };
         let set = set_of(Path::new(&f)).unwrap();
         eprintln!("{:?} ref {} stops {:?}", set.kind, set.reference, set.stops);
-        let m = mosaic(&set, Params::default()).unwrap();
+        let m = mosaic(&set, Params::default(), &|d| d).unwrap();
         let mm = merged(&set, Params::default()).unwrap();
         for (name, (x0, y0, x1, y1)) in [("window", (0.78, 0.05, 0.85, 0.25)), ("screen", (0.4, 0.4, 0.5, 0.5))] {
             let mut s = [[0f64; 3]; 2];
@@ -901,6 +976,24 @@ mod tests {
                     q(&|x, y| m.data[y * m.w + x] as f32 / 65535.0).iter().map(|v| (v * 100.0).round() / 100.0).collect::<Vec<_>>()
                 );
             }
+        }
+        if let Ok(out) = std::env::var("SIFTSHOT_MERGE_MAP") {
+            // Where the light came from: red, clipped in every frame (white); green, clipped in the
+            // reference and taken from a darker frame; else the reference, grey.
+            let r0 = sensor::read(&set.frames[set.reference]).unwrap();
+            let (_, rclip, qw, qh) = quads(&r0, 1.0);
+            let img = image::RgbImage::from_fn(qw as u32, qh as u32, |qx, qy| {
+                let q = qy as usize * qw + qx as usize;
+                let g = (mm.values[2 * qy as usize * m.w + 2 * qx as usize + 1].clamp(0.0, 1.0).powf(1.0 / 2.2) * 200.0) as u8;
+                if mm.blown[q] {
+                    image::Rgb([230, 40, 40])
+                } else if rclip[q] {
+                    image::Rgb([40, 200, 80])
+                } else {
+                    image::Rgb([g, g, g])
+                }
+            });
+            image::imageops::resize(&img, 1200, (1200 * qh / qw) as u32, image::imageops::FilterType::Nearest).save(out).unwrap();
         }
         if let Ok(out) = std::env::var("SIFTSHOT_MERGE_DUMP") {
             // Quads as pixels, white balanced, a plain gamma: the merge before the develop.

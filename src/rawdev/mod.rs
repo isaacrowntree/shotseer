@@ -168,7 +168,17 @@ pub fn develop_merged(set: &merge::Set, p: merge::Params, max: u32) -> Option<(R
             cached_model(reference, Route::CraftRaw)?
         }
     };
-    let m = timed("the merge", || merge::mosaic(set, p))?;
+    // The camera match's curve read backwards: the merge's level the picture shows at a display value
+    // (the HDR tone map aims there, so what it brings down isn't washed back to white).
+    let level_for = |d: f32| {
+        let (mut lo, mut hi) = (0f32, model.xmax.max(1.0));
+        for _ in 0..40 {
+            let mid = (lo + hi) / 2.0;
+            if model.curve(mid) < d { lo = mid } else { hi = mid }
+        }
+        lo
+    };
+    let m = timed("the merge", || merge::mosaic(set, p, &level_for))?;
     let (image, plane) = develop_mosaic(reference, &m, &model, max, chroma, false);
     Some((image, plane))
 }

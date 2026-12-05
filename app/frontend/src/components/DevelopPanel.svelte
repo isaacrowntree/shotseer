@@ -60,7 +60,7 @@
     vignette_round: "The vignette's shape: 0 follows the photo's frame, right is a circle, left a rounded rectangle",
     vignette_feather: "How soft the vignette's edge is: left harder, right softer",
     vignette_highlights: "Let bright areas show through a darkening vignette (Lightroom's Highlights)",
-    merge_highlights: "How much of the light the darker frames caught is brought into the picture: right more, left less (far left clips as the middle frame did)",
+    merge_highlights: "How much of the HDR set's range is brought into the picture: right brings bright areas (a window, a sky) further down with their detail, left less; far left is the normal exposure, clipped",
     merge_shadows: "Lift the shadows the brighter frames cleaned up (right), or deepen them (left)",
     merge_smooth: "Left: the other frames count for less (far left, the first frame alone); right: smooths colour noise further",
     merge_ghost: "Where something moved between frames: right leaves it out more strictly (no double edges), left keeps more frames (less noise)",
