@@ -476,6 +476,22 @@ fn page(pkgs: &[Pkg]) -> Result<String> {
         );
     }
     h += "    </dl>\n  </article>\n";
+    h += "  <article class=\"cmd\" id=\"films\">\n    <h2>Films on this website</h2>\n";
+    h += "    <p>The clips in the screenshots are a few seconds from each of these films, in the public domain, from Wikimedia Commons. They aren't part of Siftshot.</p>\n    <dl>\n";
+    for c in list["clips"].as_array().context("no clips in the list")? {
+        let f = |k: &str| esc(c[k].as_str().unwrap_or_default());
+        h += &format!(
+            "      <dt><a href=\"{}\"><i>{}</i> ({})</a></dt>\n      <dd>{} · <a href=\"{}\"><b>{}</b></a> ({})</dd>\n",
+            f("page"),
+            f("film"),
+            c["year"].as_u64().unwrap_or_default(),
+            f("makers"),
+            f("licence_url"),
+            f("licence"),
+            f("licence_tag")
+        );
+    }
+    h += "    </dl>\n  </article>\n";
     h += "  <article class=\"cmd\">\n    <h2>Components</h2>\n    <p>Downloaded when you ask for them (Settings › Updates &amp; components), or built in from outside the package managers.</p>\n    <dl>\n";
     for (name, from, lic, note) in COMPONENTS {
         h += &format!("      <dt>{}</dt>\n      <dd>{} · <b>{}</b>. {}</dd>\n", esc(name), esc(from), esc(lic), esc(note));

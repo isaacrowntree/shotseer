@@ -1,5 +1,5 @@
 {
-  "about": "The photographs in the website's screenshots (`cargo xtask site-shots`): one morning at the Bristol Balloon Fiesta from Wikimedia Commons, downloaded at run time (checked against each file's SHA-1, never committed) into the UI test's fixture card as its 16 RAW+JPEG pairs, in this order, at their own time of day on the fixture's date. The first is the pair the import step unticks. Credited on site/licenses.html (xtask/src/oss.rs).",
+  "about": "The photographs in the website's screenshots (`cargo xtask site-shots`): one morning at the Bristol Balloon Fiesta from Wikimedia Commons, downloaded at run time (checked against each file's SHA-1, never committed) into the UI test's fixture card as its 16 RAW+JPEG pairs, in this order, at their own time of day on the fixture's date. The first is the pair the import step unticks. Its `clips` are the fixture's 3 clips, in this order: about 6 s of a public-domain film each, fetched as two byte ranges of the file on Commons (its header up to the first cluster, then whole clusters from a keyframe on: `excerpt.header`, `excerpt.range`, end exclusive, measured on the file with this SHA-1) and checked by the SHA-256 of the two together; the clip is `excerpt.secs` seconds from `excerpt.from` seconds into that, cropped to 16:9 around `excerpt.centre_y` (0 top, 1 bottom). Credited on site/licenses.html (xtask/src/oss.rs) and the home page's footer.",
   "place": {
     "name": "Ashton Court, Bristol",
     "gps": [
@@ -167,6 +167,86 @@
       "licence_url": "https://creativecommons.org/licenses/by-sa/3.0/",
       "page": "https://commons.wikimedia.org/wiki/File:Bristol_Balloon_Fiesta_2009_MMB_37.jpg",
       "taken": "2009:08:08 07:32:50"
+    }
+  ],
+  "clips": [
+    {
+      "file": "Night of the Living Dead (1968).webm",
+      "sha1": "22d3d14f95c3fba9c366987ab7e478a89e478214",
+      "film": "Night of the Living Dead",
+      "year": 1968,
+      "makers": "George A. Romero (director); written by John A. Russo and George A. Romero; Image Ten",
+      "moment": "Barbra and Johnny walk through the cemetery (4:22)",
+      "licence": "Public domain",
+      "licence_tag": "PD-US-no notice",
+      "licence_url": "https://commons.wikimedia.org/wiki/Template:PD-US-no_notice",
+      "page": "https://commons.wikimedia.org/wiki/File:Night_of_the_Living_Dead_(1968).webm",
+      "excerpt": {
+        "header": [
+          0,
+          725
+        ],
+        "range": [
+          175777027,
+          180945814
+        ],
+        "sha256": "22f0c67469a6bcfb0a2a049ae9ac4dd7e16aab17c40cedd66db44f0e1a15aeed",
+        "from": 0.0,
+        "secs": 5.8,
+        "centre_y": 0.35
+      }
+    },
+    {
+      "file": "The General (1926).webm",
+      "sha1": "3cbbddcd225a001a116b323b3789a9f6ed4040dd",
+      "film": "The General",
+      "year": 1926,
+      "makers": "Buster Keaton and Clyde Bruckman (directors); Buster Keaton Productions, released by United Artists",
+      "moment": "the water tower's spout soaks Annabelle (52:41)",
+      "licence": "Public domain",
+      "licence_tag": "PD-old-auto-expired; published in the US in 1926",
+      "licence_url": "https://commons.wikimedia.org/wiki/Template:PD-old-auto-expired",
+      "page": "https://commons.wikimedia.org/wiki/File:The_General_(1926).webm",
+      "excerpt": {
+        "header": [
+          0,
+          468
+        ],
+        "range": [
+          750582421,
+          754579253
+        ],
+        "sha256": "7d8485ff37b11f6a0282f22dcac9e82669cba2376c7876fdf76dd26ea3501770",
+        "from": 5.0,
+        "secs": 6.0,
+        "centre_y": 0.6
+      }
+    },
+    {
+      "file": "Nosferatu (1922).webm",
+      "sha1": "dc0a18d84069c544d92b1454ce382cc298a4a3ea",
+      "film": "Nosferatu",
+      "year": 1922,
+      "makers": "F. W. Murnau (director); written by Henrik Galeen; Prana-Film; restored in 2006 by Luciano Berriatúa for the Friedrich Wilhelm Murnau Foundation",
+      "moment": "a ship under sail (52:04)",
+      "licence": "Public domain",
+      "licence_tag": "PD-old-auto-expired",
+      "licence_url": "https://commons.wikimedia.org/wiki/Template:PD-old-auto-expired",
+      "page": "https://commons.wikimedia.org/wiki/File:Nosferatu_(1922).webm",
+      "excerpt": {
+        "header": [
+          0,
+          443
+        ],
+        "range": [
+          2822632819,
+          2831224390
+        ],
+        "sha256": "014d655faa041ed54cb8298bfc68be45f308236b71c8c8bf80f6dd7e59dfebf0",
+        "from": 0.5,
+        "secs": 6.0,
+        "centre_y": 0.3
+      }
     }
   ]
 }

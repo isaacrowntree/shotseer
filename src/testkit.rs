@@ -267,6 +267,15 @@ pub fn with_exif(jpeg: &[u8], taken: &str) -> Vec<u8> {
     b
 }
 
+/// ffmpeg's video codec arguments for a card's clip: H.264 4:2:0, or 10-bit 4:2:2 HEVC like a Sony A7 V.
+fn clip_codec(sony_422: bool) -> &'static [&'static str] {
+    if sony_422 {
+        &["-c:v", "libx265", "-pix_fmt", "yuv422p10le", "-x265-params", "log-level=error"]
+    } else {
+        &["-c:v", "libx264", "-pix_fmt", "yuv420p"]
+    }
+}
+
 /// A structural JPEG: SOI + EXIF + a comment carrying `payload` (so contents differ) + EOI.
 pub fn jpeg_bytes(taken: &str, payload: &[u8]) -> Vec<u8> {
     let mut b = with_exif(&[0xFF, 0xD8], taken);
@@ -396,16 +405,11 @@ impl Card {
 
     fn video_with(&self, name: &str, created: &str, seed: u64, sony_422: bool, filter: &str) -> &Self {
         let tmp = std::env::temp_dir().join(format!("siftshot-testkit-{}-{name}.mp4", std::process::id()));
-        let codec: &[&str] = if sony_422 {
-            &["-c:v", "libx265", "-pix_fmt", "yuv422p10le", "-x265-params", "log-level=error"]
-        } else {
-            &["-c:v", "libx264", "-pix_fmt", "yuv420p"]
-        };
         let made = std::process::Command::new("ffmpeg")
             .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
             .arg(format!("testsrc2=size=1280x720:rate=25:duration=6,hue=h={}{filter}", seed % 360))
             .args(["-f", "lavfi", "-i", &format!("sine=frequency={}:duration=6", 220 + seed % 600)])
-            .args(codec)
+            .args(clip_codec(sony_422))
             .args(["-c:a", "aac", "-shortest", "-movflags", "+faststart"])
             .arg(&tmp)
             .status()
@@ -413,6 +417,48 @@ impl Card {
         let mp4 = if made { fs::read(&tmp).unwrap() } else { format!("mp4-{seed}").repeat(100).into_bytes() };
         let _ = fs::remove_file(&tmp);
         let thumb = with_exif(&crate::preview::encode_jpeg(&picture(seed, 320, 180), 85).expect("encode"), "2026:10:30 10:00:00");
+        self.clip_with(name, created, mp4, thumb)
+    }
+
+    /// A Sony clip made from real footage (the website's screenshots: an excerpt of a film): `secs` seconds of
+    /// `source` from `from` seconds in, filled to 1280×720 at 25 fps (cropped to 16:9, its centre `centre_y` of
+    /// the way down the frame), encoded as [`Card::video_as`] encodes, with the source's sound or silence.
+    /// The THMBNL thumbnail is the clip's first frame. Needs ffmpeg: panics without it (no stand-in for real footage).
+    #[allow(clippy::too_many_arguments, reason = "one call per clip in the fixture, each argument named there")]
+    pub fn video_from(&self, name: &str, created: &str, source: &Path, from: f64, secs: f64, centre_y: f64, sony_422: bool) -> &Self {
+        let tmp = std::env::temp_dir().join(format!("siftshot-testkit-{}-{name}.mp4", std::process::id()));
+        let fill =
+            format!("scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720:(iw-1280)/2:(ih-720)*{centre_y:.3},setsar=1,fps=25");
+        // The source's own sound when it has any, else silence (a camera always records some).
+        let has_sound = std::process::Command::new("ffprobe")
+            .args(["-v", "quiet", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0"])
+            .arg(source)
+            .output()
+            .is_ok_and(|o| !o.stdout.trim_ascii().is_empty());
+        // A cut-out excerpt ends mid-file ("File ended prematurely"): only fatal errors are worth printing.
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-v", "fatal", "-y", "-i"])
+            .arg(source)
+            .args(["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"])
+            .args(["-ss", &format!("{from:.3}"), "-t", &format!("{secs:.3}"), "-map", "0:v:0"])
+            .args(["-map", if has_sound { "0:a:0" } else { "1:a" }])
+            .args(["-map_metadata", "-1", "-map_chapters", "-1", "-write_tmcd", "0", "-vf", &fill])
+            .args(clip_codec(sony_422))
+            .args(["-c:a", "aac", "-ac", "2", "-ar", "48000", "-shortest", "-movflags", "+faststart"])
+            .arg(&tmp)
+            .status()
+            .is_ok_and(|s| s.success());
+        assert!(made, "ffmpeg couldn't make {name} from {}", source.display());
+        let mp4 = fs::read(&tmp).unwrap();
+        let first = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-i"])
+            .arg(&tmp)
+            .args(["-frames:v", "1", "-s", "320x180", "-f", "image2pipe", "-c:v", "png", "-"])
+            .output()
+            .expect("ffmpeg");
+        let _ = fs::remove_file(&tmp);
+        let frame = image::load_from_memory(&first.stdout).unwrap_or_else(|e| panic!("{name}'s first frame: {e}")).to_rgb8();
+        let thumb = with_exif(&crate::preview::encode_jpeg(&frame, 85).expect("encode"), "2026:10:30 10:00:00");
         self.clip_with(name, created, mp4, thumb)
     }
 
