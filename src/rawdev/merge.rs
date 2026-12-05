@@ -284,6 +284,9 @@ fn merged(set: &Set, p: Params) -> Option<Arc<Merged>> {
 /// [`merged`]'s work, each frame's mosaic from `read` (its index in the set).
 fn combine(set: &Set, p: Params, key: (Vec<PathBuf>, i16, i16), read: &(dyn Fn(usize) -> Option<Mosaic> + Sync)) -> Option<Merged> {
     let r = read(set.reference).filter(|m| !m.rgb)?;
+    if set.kind == Kind::Nr {
+        return Some(wiener(set, p, key, r, read));
+    }
     let (w, h) = (r.w & !1, r.h & !1);
     let (rq, rclip, qw, qh) = quads(&r, 1.0);
     // Square roots, held below the clip of whichever frame clips first: even noise, clipped areas alike.
@@ -421,6 +424,194 @@ fn combine(set: &Set, p: Params, key: (Vec<PathBuf>, i16, i16), read: &(dyn Fn(u
         .map(|q| (0..4).map(|k| den[(2 * (q / qw) + k / 2) * w + 2 * (q % qw) + k % 2]).sum::<f32>() < 1e-3)
         .collect();
     Some(Merged { key, values: Arc::new(values), blown, w, h, cfa: r.cfa, wb: r.wb })
+}
+
+/// A tile of the frequency merge: 16 samples of one colour each way, overlapping its neighbours by half.
+const WT: usize = 16;
+
+/// A frame's moves onto the reference (as [`align`]) from its quads, brought to the reference's
+/// exposure by `scale`.
+fn line_up(rq: &[f32], m: &Mosaic, scale: f32, qw: usize, qh: usize) -> Moves {
+    let (fq, _, _, _) = quads(m, scale);
+    let limit = CLIP * scale.min(1.0);
+    let rooted = |q: &[f32]| -> Vec<f32> { q.par_iter().map(|v| v.min(limit).sqrt()).collect() };
+    align(&rooted(rq), &rooted(&fq), qw, qh)
+}
+
+/// An NR set merged as Google's HDR+ merges a burst (Hasinoff et al., SIGGRAPH Asia 2016): each colour
+/// plane in tiles of [`WT`]², overlapping by half under a raised-cosine window; per tile and per
+/// frequency, a frame counts as far as it differs from the reference by no more than the noise there
+/// (a Wiener shrinkage of the difference), so a tile that moved in part still gives the noise reduction
+/// of its still frequencies, and nothing is cut at a tile's edge. The noise: variance a·level + b, fitted
+/// from how the frames differ in still tiles. Ghosting scales the noise the shrinkage allows (HDR+'s c,
+/// 8 by default); Smoothness below 0 weighs the other frames less.
+fn wiener(set: &Set, p: Params, key: (Vec<PathBuf>, i16, i16), r: Mosaic, read: &(dyn Fn(usize) -> Option<Mosaic> + Sync)) -> Merged {
+    use rustfft::{FftPlanner, num_complex::Complex};
+    let (w, h) = (r.w & !1, r.h & !1);
+    let (qw, qh) = (w / 2, h / 2);
+    let (rq, _, _, _) = quads(&r, 1.0);
+    let others = 1.0 + p.smooth.min(0) as f32 / 100.0;
+    let c = 8.0 * 2f32.powf(-(p.ghost as f32) / 50.0);
+    let mut planner = FftPlanner::<f32>::new();
+    let (fwd, inv) = (planner.plan_fft_forward(WT), planner.plan_fft_inverse(WT));
+    let win: Vec<f32> = (0..WT).map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * (i as f32 + 0.5) / WT as f32).cos()).collect();
+    let win2: f32 = win.iter().map(|a| win.iter().map(|b| (a * b) * (a * b)).sum::<f32>()).sum();
+    let fft2 = |t: &mut [Complex<f32>], f: &dyn rustfft::Fft<f32>| {
+        for row in t.chunks_mut(WT) {
+            f.process(row);
+        }
+        let mut col = [Complex::default(); WT];
+        for x in 0..WT {
+            for y in 0..WT {
+                col[y] = t[y * WT + x];
+            }
+            f.process(&mut col);
+            for y in 0..WT {
+                t[y * WT + x] = col[y];
+            }
+        }
+    };
+    // Each colour plane of the reference (quads' positions (px, py)).
+    let plane = |m: &Mosaic, px: usize, py: usize| -> Vec<f32> {
+        (0..qw * qh).into_par_iter().map(|q| level(m, 2 * (q % qw) + px, 2 * (q / qw) + py)).collect()
+    };
+    let refs: Vec<Vec<f32>> = (0..4).map(|k| plane(&r, k % 2, k / 2)).collect();
+    let mut corr: Vec<Vec<f32>> = vec![vec![0.0; qw * qh]; 4];
+    let origins = |n: usize| -> Vec<isize> { (-(WT as isize / 2)..n as isize).step_by(WT / 2).collect() };
+    let (ox, oy) = (origins(qw), origins(qh));
+    let clamp = |v: isize, n: usize| v.clamp(0, n as isize - 1) as usize;
+    let mut noise: Option<(f32, f32)> = None;
+    let mut used = 1usize;
+    for (i, f) in set.frames.iter().enumerate() {
+        if i == set.reference || others <= 0.0 {
+            continue;
+        }
+        let Some(m) = read(i).filter(|m| !m.rgb && (m.w & !1, m.h & !1) == (w, h) && m.cfa == r.cfa) else {
+            tracing::warn!("merge: {} isn't a frame of the same size and pattern: left out", f.display());
+            continue;
+        };
+        let (shifts, parts, tw, _) = line_up(&rq, &m, 1.0, qw, qh);
+        // The frame's planes lined up on the reference (the reference's own value where it falls outside).
+        let at = |px: usize, py: usize, qx: usize, qy: usize| -> f32 {
+            let t = (qy / TILE) * tw + qx / TILE;
+            let ((dx, dy), (fx, fy)) = (shifts[t], parts[t]);
+            let (sx, sy) = (qx as f32 + dx as f32 + fx, qy as f32 + dy as f32 + fy);
+            let (x0, y0) = (sx.floor(), sy.floor());
+            if x0 < 0.0 || y0 < 0.0 || x0 as usize + 1 >= qw || y0 as usize + 1 >= qh {
+                return refs[py * 2 + px][qy * qw + qx];
+            }
+            let (ax, ay, x0, y0) = (sx - x0, sy - y0, x0 as usize, y0 as usize);
+            let v = |x: usize, y: usize| level(&m, 2 * x + px, 2 * y + py);
+            (v(x0, y0) * (1.0 - ax) + v(x0 + 1, y0) * ax) * (1.0 - ay) + (v(x0, y0 + 1) * (1.0 - ax) + v(x0 + 1, y0 + 1) * ax) * ay
+        };
+        let aligned: Vec<Vec<f32>> =
+            (0..4).map(|k| (0..qw * qh).into_par_iter().map(|q| at(k % 2, k / 2, q % qw, q / qw)).collect()).collect();
+        // The noise, from the first frame: per tile of a green plane, its level and half the variance of
+        // its difference from the reference; per band of level the median (most tiles held still); a line.
+        let (a, b) = *noise.get_or_insert_with(|| {
+            let g = (0..4).find(|&k| r.cfa[k / 2][k % 2] == 1).unwrap_or(1);
+            let tiles: Vec<(f32, f32)> = (0..(qh / WT) * (qw / WT))
+                .into_par_iter()
+                .map(|t| {
+                    let (tx, ty) = (t % (qw / WT) * WT, t / (qw / WT) * WT);
+                    let (mut s, mut d, mut d2) = (0f64, 0f64, 0f64);
+                    for y in ty..ty + WT {
+                        for x in tx..tx + WT {
+                            let (rv, zv) = (refs[g][y * qw + x] as f64, aligned[g][y * qw + x] as f64);
+                            s += rv;
+                            d += rv - zv;
+                            d2 += (rv - zv) * (rv - zv);
+                        }
+                    }
+                    let n = (WT * WT) as f64;
+                    ((s / n) as f32, ((d2 / n - (d / n).powi(2)) / 2.0) as f32)
+                })
+                .collect();
+            let mut bands: Vec<Vec<f32>> = vec![vec![]; 24];
+            for (l, v) in &tiles {
+                if *l < CLIP {
+                    bands[((l.max(0.0).sqrt() * 24.0) as usize).min(23)].push(*v);
+                }
+            }
+            let pts: Vec<(f32, f32)> = bands
+                .iter()
+                .enumerate()
+                .filter(|(_, b)| b.len() >= 30)
+                .filter_map(|(k, b)| Some((((k as f32 + 0.5) / 24.0).powi(2), median(b.clone())?)))
+                .collect();
+            let n = pts.len() as f32;
+            let (mx, my) = (pts.iter().map(|p| p.0).sum::<f32>() / n, pts.iter().map(|p| p.1).sum::<f32>() / n);
+            let sxx: f32 = pts.iter().map(|p| (p.0 - mx).powi(2)).sum();
+            let a = if sxx > 0.0 { pts.iter().map(|p| (p.0 - mx) * (p.1 - my)).sum::<f32>() / sxx } else { 0.0 };
+            let (a, b) = (a.max(1e-7), (my - a.max(1e-7) * mx).max(1e-9));
+            tracing::debug!("merge: noise variance {a:.2e}·level + {b:.2e} (from {} bands)", pts.len());
+            if pts.is_empty() { (1e-5, 1e-6) } else { (a, b) }
+        });
+        // Per plane: every tile's correction (the frame's difference, kept where it's within the noise),
+        // then laid together.
+        for k in 0..4 {
+            let (rp, zp) = (&refs[k], &aligned[k]);
+            let tiles: Vec<(usize, Vec<f32>)> = oy
+                .par_iter()
+                .flat_map_iter(|&ty| ox.iter().map(move |&tx| (tx, ty)))
+                .map(|(tx, ty)| {
+                    let (mut rt, mut zt) = (vec![Complex::default(); WT * WT], vec![Complex::default(); WT * WT]);
+                    let mut mean = 0.0;
+                    for y in 0..WT {
+                        for x in 0..WT {
+                            let q = clamp(ty + y as isize, qh) * qw + clamp(tx + x as isize, qw);
+                            let wv = win[x] * win[y];
+                            rt[y * WT + x] = Complex::new(rp[q] * wv, 0.0);
+                            zt[y * WT + x] = Complex::new(zp[q] * wv, 0.0);
+                            mean += rp[q];
+                        }
+                    }
+                    let var = (a * (mean / (WT * WT) as f32).max(0.0) + b) * win2;
+                    fft2(&mut rt, fwd.as_ref());
+                    fft2(&mut zt, fwd.as_ref());
+                    // The correction Z − R where it's noise, nothing where the frame differs for real.
+                    for (zv, rv) in zt.iter_mut().zip(&rt) {
+                        let d = *rv - *zv;
+                        let d2 = d.norm_sqr();
+                        let keep = d2 / (d2 + c * var);
+                        *zv = -d * (1.0 - keep);
+                    }
+                    fft2(&mut zt, inv.as_ref());
+                    let o = (ty + WT as isize / 2) as usize * (qw + WT) + (tx + WT as isize / 2) as usize;
+                    (o, zt.iter().map(|v| v.re / (WT * WT) as f32).collect())
+                })
+                .collect();
+            let cp = &mut corr[k];
+            for (o, t) in tiles {
+                let (tx, ty) = ((o % (qw + WT)) as isize - WT as isize / 2, (o / (qw + WT)) as isize - WT as isize / 2);
+                for y in 0..WT {
+                    let yy = ty + y as isize;
+                    if yy < 0 || yy >= qh as isize {
+                        continue;
+                    }
+                    for x in 0..WT {
+                        let xx = tx + x as isize;
+                        if xx >= 0 && xx < qw as isize {
+                            cp[yy as usize * qw + xx as usize] += t[y * WT + x];
+                        }
+                    }
+                }
+            }
+        }
+        used += 1;
+        tracing::debug!("merge: {} merged", f.display());
+    }
+    // The reference plus the frames' mean correction, back into one mosaic.
+    let share = others / used as f32;
+    let mut values = vec![0f32; w * h];
+    values.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+        let (py, qy) = (y % 2, y / 2);
+        for (x, v) in row.iter_mut().enumerate() {
+            let (k, q) = (py * 2 + x % 2, qy * qw + x / 2);
+            *v = (refs[k][q] + share * corr[k][q]).max(0.0);
+        }
+    });
+    Merged { key, values: Arc::new(values), blown: vec![false; qw * qh], w, h, cfa: r.cfa, wb: r.wb }
 }
 
 fn median(mut v: Vec<f32>) -> Option<f32> {
@@ -600,6 +791,31 @@ mod tests {
         };
         let (a, b) = (err(&alone.values), err(&m.values));
         assert!(b < a * 0.65, "merged {b:.4} against one frame's {a:.4}");
+    }
+
+    /// Something that moved between frames (a bright block in a new place each frame) leaves no ghost:
+    /// where it was in another frame the merge stays the reference's.
+    #[test]
+    fn nr_leaves_no_ghost() {
+        let (w, h) = (512, 384);
+        let set =
+            Set { kind: Kind::Nr, frames: (0..4).map(|i| PathBuf::from(format!("f{i}"))).collect(), reference: 0, stops: vec![0.0; 4] };
+        let read = |i: usize| {
+            let mut m = frame(w, h, 0.0, 0.0, 0.5, 0.01, i as u32 + 1);
+            for y in 100..140 {
+                for x in 100 + 60 * i..140 + 60 * i {
+                    m.data[y * w + x] = 14000;
+                }
+            }
+            Some(m)
+        };
+        let m = combine(&set, Params::default(), (vec![], 0, 0), &read).unwrap();
+        // Where the block was in frames 1–3, the scene (the reference), not a quarter of the block.
+        for i in 1..4 {
+            let (x, y) = (120 + 60 * i, 120);
+            let want = scene(x as f32, y as f32) * 0.5;
+            assert!((m.values[y * w + x] - want).abs() < 0.06, "frame {i}'s block left a ghost: {} vs {want}", m.values[y * w + x]);
+        }
     }
 
     /// An exposure-stepped set: what the reference clipped comes from the darker frame, at its level.
