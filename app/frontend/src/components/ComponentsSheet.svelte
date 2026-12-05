@@ -144,7 +144,7 @@
   .head { display: flex; align-items: baseline; gap: 10px; }
   h2 { margin: 0; font: 600 var(--step-0) var(--font-display); }
   .state { margin-left: auto; font-size: var(--step--1); color: var(--muted); }
-  /* Quiet when nothing's to do ("Up to date", class ok); a row with something to do is told by weight, not amber. */
+  /* Quiet when nothing's to do ("Up to date", class ok); a row with something to do is told by weight, not violet. */
   .state.ok { color: var(--muted); }
   .state.install, .state.update { color: var(--fg); font-weight: 600; }
   .state.error { color: var(--danger); }

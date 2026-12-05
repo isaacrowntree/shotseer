@@ -205,7 +205,7 @@
   .note { color: var(--muted); font-size: var(--step--1); max-width: 60ch; }
   .note :global(p) { margin: 0; }
   .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
-  /* A primary that can't act reads as neutral, never as washed-out amber. */
+  /* A primary that can't act reads as neutral, never as washed-out violet. */
   .actions :global(.btn.primary:disabled) { background: var(--well); color: var(--muted); border-color: var(--control-border); opacity: 1; }
 
   @keyframes moment-rise { from { opacity: 0; transform: translateY(18px) scale(0.98); } }

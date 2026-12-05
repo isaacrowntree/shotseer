@@ -419,7 +419,7 @@
   .track { position: relative; width: 100%; height: 4px; border-radius: var(--r1); background: oklch(1 0 0 / 0.25); transition: height var(--t-quick) var(--ease-out); }
   .bar:hover .track { height: 6px; }
   .buf { position: absolute; top: 0; bottom: 0; background: oklch(1 0 0 / 0.4); border-radius: var(--r1); }
-  /* Neutral: on a clip, amber would read as a pick. */
+  /* Neutral: on a clip, violet would read as a pick. */
   .played { position: absolute; left: 0; top: 0; bottom: 0; background: var(--stage-fg); border-radius: var(--r1); }
   .hoverline { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: oklch(1 0 0 / 0.7); }
   .knob { position: absolute; top: 50%; width: 13px; height: 13px; margin: -6.5px 0 0 -6.5px; border-radius: 50%; background: var(--stage-fg); box-shadow: 0 1px 3px oklch(0 0 0 / 0.5); transform: scale(0); transition: transform var(--t-quick) var(--ease-out); pointer-events: none; }

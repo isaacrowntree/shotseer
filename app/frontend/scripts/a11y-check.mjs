@@ -6,7 +6,7 @@
 //   - radii are the three tokens (D7);
 //   - a focus style never just removes the outline (WCAG 2.4.7): it must leave a ring, a border or a
 //     background in its place (a container focused only to pass focus on says `/* focus moves into it */`);
-//   - colours are tokens, never a raw amber that the light theme can't read (D7);
+//   - colours are tokens, never a raw accent violet that the other theme can't read (D7);
 //   - every `svelte-ignore a11y_*` says why, in brackets after the codes;
 //   - motion uses Safelight's tokens (--t-quick, --t-glide, --t-zoom, --t-dissolve, --t-pulse, --t-spin): a `transition` or
 //     `animation` never names its own ms/s (0s is fine; a spinner or other endless loader whose rule says
@@ -71,7 +71,7 @@ for (const path of files) {
           const bare = v.replace(/var\(--[\w-]+\)/g, "").match(/(?<![\w.-])(?:\d*\.)?\d+m?s\b/g)?.filter((t) => !/^0*\.?0+m?s$/.test(t));
           if (bare?.length) problems.push(`${at}: ${p} ${v}: use the motion tokens (--t-quick/--t-glide/--t-zoom/--t-dissolve/--t-pulse/--t-spin), not ${bare.join(", ")}`);
         }
-        if (/oklch\(0\.(7\d|8\d) 0\.1[45]\d? (6\d|7\d)/.test(v) && !path.endsWith("global.css")) problems.push(`${at}: raw amber ${v}: use --accent / --accent-text (D7)`);
+        if (/oklch\(0\.[5-7]\d* 0\.1[2-5]\d* (28\d|29\d)/.test(v) && !/(global|phone)\.css$/.test(path)) problems.push(`${at}: raw accent ${v}: use --accent / --accent-text / --stage-accent (D7)`);
       }
     }
   }

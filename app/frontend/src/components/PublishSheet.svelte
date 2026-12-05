@@ -331,7 +331,7 @@
   .bar span { display: block; height: 100%; background: var(--accent); transition: width var(--t-glide); }
   .result p { margin: 0 0 6px; }
   .failures { margin: 0 0 6px; padding-left: 18px; font-size: var(--step--1); }
-  /* A primary that can't act reads as neutral, never as washed-out amber. */
+  /* A primary that can't act reads as neutral, never as washed-out violet. */
   footer .btn.primary:disabled { background: var(--well); color: var(--muted); border-color: var(--control-border); opacity: 1; }
   .body.live { padding: 14px 24px 24px; }
   .body.live :global(.moment) { box-shadow: none; padding: 8px 0 0; background: none; }

@@ -124,7 +124,7 @@
   .live-pub { position: relative; flex: none; justify-self: end; max-width: 100%; }
   .live-pub > .btn { max-width: 100%; }
   .live-pub > .btn .num { overflow: hidden; text-overflow: ellipsis; }
-  /* Safelight: live and sent are good news, in --ok (amber is only for the primary action and picks, D7). */
+  /* Safelight: live and sent are good news, in --ok (violet is only for the primary action and picks, D7). */
   .btn.on { color: var(--ok); }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; animation: live-pulse var(--t-pulse) var(--ease-out) 3; }
   @keyframes live-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in oklch, var(--ok) 55%, transparent); } 70%, 100% { box-shadow: 0 0 0 6px transparent; } }

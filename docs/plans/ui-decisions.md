@@ -58,6 +58,11 @@ of `global.css` and checks every pair the UI draws against WCAG 2.2 AA in both t
 check moved `--faint` to L 0.68 (dark) / 0.48 (light), the light `--danger`/`--ok`/`--accent-text` a little darker,
 and added `--warn` (orange, for "one copy only": amber stays the pick's), `--stage-*` (dark in both themes; inside
 `.on-stage` the chrome's tokens are the stage's) and `--scrim` for chips over photos.
+Rebrand (Shotseer, direction C "Burst"): the accent is ultraviolet instead of amber: `--accent` oklch(0.76 0.125 292)
+dark / oklch(0.56 0.15 290) light (white ink), `--accent-text` the dark value / oklch(0.50 0.155 290). The light
+fill is too dark for the stage, so `--stage-accent` (+ `-ink`, `-soft`) carries the dark theme's violet there and
+over photos (`.on-stage` maps `--accent` to it, as it does `--focus`). Apart from `--suggest` by ΔE(OKLab) 10.7 dark /
+12–14 light, and by shape (✓ disc vs ◆).
 
 **D11. Accessibility (stream F).** One polite and one assertive live region (`lib/announce.ts`, rendered by
 `Toast.svelte`) carry everything a screen reader hears: marks ("Pick", "3 stars"), loupe steps ("DSC09814, 4 of

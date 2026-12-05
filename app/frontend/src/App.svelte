@@ -372,6 +372,7 @@
     --bg: var(--stage); --panel: var(--stage); --raised: var(--stage-raised); --well: var(--stage-well);
     --fg: var(--stage-fg); --muted: var(--stage-muted); --faint: var(--stage-muted);
     --line: var(--stage-raised); --accent-text: var(--stage-focus); --focus: var(--stage-focus);
+    --accent: var(--stage-accent); --accent-ink: var(--stage-accent-ink); --accent-soft: var(--stage-accent-soft);
     color: var(--fg); transition: background-color var(--t-glide) var(--ease-out), opacity var(--t-quick) var(--ease-out);
   }
   .shell.stage .center { background: var(--stage); }

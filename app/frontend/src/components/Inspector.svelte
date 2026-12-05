@@ -27,7 +27,7 @@
   const finder = os.fileManager;
   // Safelight: while the import's Moment is up, this footer keeps only what to act on (each day, the
   // failures, the folder, the checks); the next step is the Moment's. Import stays only when there's
-  // something ticked to import (a cancelled import's rest), never as a disabled amber button.
+  // something ticked to import (a cancelled import's rest), never as a disabled violet button.
   const moment = $derived(!!app.importMoment());
 
   function confirmImport() {
@@ -193,7 +193,7 @@
   .verdict.OneCopy { color: var(--warn); }
   .verdict.Empty { color: var(--muted); }
   .verdict.quiet { font-weight: 400; font-size: var(--step--1); color: var(--muted); }
-  /* A primary that can't act reads as neutral, never as washed-out amber. */
+  /* A primary that can't act reads as neutral, never as washed-out violet. */
   .foot .btn.primary:disabled { background: var(--well); color: var(--muted); border-color: var(--control-border); opacity: 1; }
   .removed { margin: 0; font-weight: 600; }
   .why { color: var(--danger, oklch(0.65 0.2 25)); font-size: var(--step--1); }

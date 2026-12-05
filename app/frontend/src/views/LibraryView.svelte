@@ -135,7 +135,7 @@
   .month-title .s { font-weight: 400; }
   .years { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 24px 0; }
   .years .chip { padding: 3px 10px; border-radius: var(--r3); background: var(--raised); border: 1px solid var(--line); color: var(--fg); font-size: var(--step--1); }
-  /* The year shown: neutral and solid (amber is your pick, focus and the one primary action). */
+  /* The year shown: neutral and solid (the violet is your pick, focus and the one primary action). */
   .years .chip[aria-current="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 600; }
   .years .chip:not([aria-current="true"]):hover { border-color: var(--control-border); }
   .day-card { display: grid; gap: 8px; padding: 0; border: 0; background: none; text-align: left; cursor: default; }

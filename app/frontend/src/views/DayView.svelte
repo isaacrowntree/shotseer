@@ -537,7 +537,7 @@
     const a = document.activeElement;
     if (!a || a === document.body) deliverBtn?.focus();
   });
-  /** The day's one amber control: the next step, once there is one (every photo flagged, picks to edit). */
+  /** The day's one violet control: the next step, once there is one (every photo flagged, picks to edit). */
   const nextStep = $derived(!day.outside && stream === "photos" && !!shots?.length && !counts.left && pickedPhotos.length > 0);
 </script>
 

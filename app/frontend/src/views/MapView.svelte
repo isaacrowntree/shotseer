@@ -280,7 +280,7 @@
   .cluster { position: absolute; width: var(--d); height: var(--d); transform: translate(-50%, -50%); border-radius: 50%; border: 2px solid var(--panel);
     background: var(--fg); color: var(--bg); font: 600 var(--step--2) var(--font-ui, inherit); padding: 0; cursor: pointer; box-shadow: 0 1px 3px oklch(0 0 0 / 0.35);
     transition: transform var(--t-quick) var(--ease-out); }
-  /* Clusters are neutral (amber is your pick, focus and the one primary action); the chosen one inverts. */
+  /* Clusters are neutral (the violet is your pick, focus and the one primary action); the chosen one inverts. */
   .cluster:hover { transform: translate(-50%, -50%) scale(1.08); }
   .cluster.ringed { outline: 3px solid var(--focus); outline-offset: 1px; }
   .cluster.chosen { background: var(--bg); color: var(--fg); border-color: var(--fg); }

@@ -162,7 +162,7 @@
   {#if reason}<span class="cull" aria-hidden="true"><span class="chip reason" title={reason.title}>{reason.text}</span></span>{/if}
   {#if marks || verdict || stack}
     <span class="cull" aria-hidden="true">
-      <!-- Safelight: marks by shape (the loupe's stamp, small): your pick a ✓ in an amber disc, a reject a ✕ on
+      <!-- Safelight: marks by shape (the loupe's stamp, small): your pick a ✓ in a violet disc, a reject a ✕ on
            the dark scrim; the words stay as hidden text. -->
       {#if marks?.flag === "pick"}<span class="mark pick-flag" title="Your pick (P)"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg><span class="sr-only">Pick</span></span>
       {:else if marks?.flag === "reject"}<span class="mark rej" title="You rejected this (X)"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17" /></svg><span class="sr-only">Rejected</span></span>{/if}
@@ -195,7 +195,7 @@
   }
   img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity var(--t-glide) var(--ease-out); }
   img.loaded { opacity: 1; }
-  /* Three rings, never confused (D1): your pick (amber, tight), the selection (a light frame around the
+  /* Three rings, never confused (D1): your pick (violet, tight), the selection (a light frame around the
      tile, brighter on the focus shot) and keyboard focus (the outline, outside both). */
   .tile { box-shadow: var(--pick-ring, 0 0 0 0 transparent), var(--sel-ring, 0 0 0 0 transparent); }
   .tile:hover { --sel-ring: 0 0 0 1px var(--line); }
@@ -225,14 +225,14 @@
   .chip { font: 600 var(--step--2)/1 var(--font-ui); letter-spacing: 0.03em; padding: 4px 6px; border-radius: var(--r1); background: var(--scrim); color: var(--scrim-fg); backdrop-filter: blur(6px); }
   /* Your flag: a 20 px disc, the loupe's stamp in small. */
   .mark { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; box-shadow: 0 1px 3px oklch(0 0 0 / 0.4); }
-  .mark.pick-flag { background: var(--accent); color: var(--accent-ink); }
+  .mark.pick-flag { background: var(--stage-accent); color: var(--stage-accent-ink); }
   .mark.rej { background: var(--scrim); color: var(--stage-danger); box-shadow: inset 0 0 0 1.5px var(--stage-danger); backdrop-filter: blur(6px); }
   .chip.exp { background: oklch(0.45 0.09 240 / 0.9); }
   .chip.exp.suggested { background: var(--scrim); color: var(--stage-suggest); }
-  .chip.tool { background: oklch(0.42 0.1 300 / 0.9); }
+  .chip.tool { background: oklch(0.42 0.08 195 / 0.9); } /* teal: apart from the violet of your pick */
   .chip.soft { background: var(--scrim); color: var(--stage-warn); }
   .chip.soft.muted { opacity: 0.6; }
-  /* stream E: a suggestion is a small ◆ in the cool --suggest, never a star or amber (it isn't a rating or
+  /* stream E: a suggestion is a small ◆ in the cool --suggest, never a star or violet (it isn't a rating or
      your pick); quieter than your own marks, edged in the scrim so it reads on any photo. */
   .chip.sug { width: auto; height: auto; padding: 0; background: none; backdrop-filter: none; color: var(--stage-suggest); display: grid; place-items: center; }
   .chip.sug svg { fill: currentColor; stroke: var(--scrim); stroke-width: 1.2; paint-order: stroke; overflow: visible; }
@@ -244,7 +244,7 @@
     position: absolute; left: 6px; top: 6px; width: 20px; height: 20px; border-radius: var(--r2);
     background: oklch(0.15 0 0 / 0.55); border: 1.5px solid oklch(1 0 0 / 0.85); display: grid; place-items: center; cursor: default;
   }
-  /* Include in import: a checkbox, so neutral (amber is your pick, focus and the one primary action). */
+  /* Include in import: a checkbox, so neutral (the violet is your pick, focus and the one primary action). */
   .pick[data-on="true"] { background: var(--scrim-fg); border-color: var(--scrim-fg); }
   .pick[data-on="true"]::after { content: ""; width: 10px; height: 5px; border: 2px solid var(--stage-well); border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
   /* Windows Contrast themes (J13-03): shadows and backgrounds are dropped, so the rings become outlines

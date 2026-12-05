@@ -261,7 +261,7 @@
   .track:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--r1); }
   .aspects { flex-wrap: wrap; background: oklch(1 0 0 / 0.05); }
   .aspects button { color: oklch(0.82 0 0); font-size: var(--step--1); padding: 3px 7px; }
-  /* Chosen segments are neutral and raised (amber is your pick, focus and the one primary action). */
+  /* Chosen segments are neutral and raised (the violet is your pick, focus and the one primary action). */
   .aspects button[aria-pressed="true"] { background: var(--raised); color: var(--fg); border-color: var(--control-border); }
   .rotate { display: inline-flex; gap: 2px; margin-left: auto; margin-right: 6px; }
   .croprow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -269,14 +269,14 @@
   .custom input { width: 42px; padding: 2px 4px; border-radius: var(--r1); border: 1px solid oklch(1 0 0 / 0.2); background: oklch(0 0 0 / 0.25); color: inherit; font: inherit; text-align: center; }
   .note { margin: 0; font-size: var(--step--1); color: oklch(0.75 0 0); }
   .note.warn { color: var(--warn); }
-  /* A suggestion is the cool --suggest, never amber: tinted, with an edge, and its ◆ as on the tiles. */
+  /* A suggestion is the cool --suggest, never violet: tinted, with an edge, and its ◆ as on the tiles. */
   .suggested { background: color-mix(in oklch, var(--stage-suggest) 9%, transparent); box-shadow: inset 2px 0 0 var(--stage-suggest); }
   .sug-mark { color: var(--stage-suggest); font-size: var(--step--1); }
   .btn.small.apply { border-color: var(--stage-suggest); color: var(--fg); }
   .muted { margin: 0; font-size: var(--step--1); color: oklch(0.65 0 0); }
   .btn.small { padding: 4px 10px; font-size: var(--step--1); background: oklch(1 0 0 / 0.06); border-color: oklch(1 0 0 / 0.1); color: oklch(0.9 0 0); }
   .btn.small.primary { background: var(--accent); color: var(--accent-ink); }
-  /* Pressed: neutral and lit, with a full-strength edge (never amber). */
+  /* Pressed: neutral and lit, with a full-strength edge (never violet). */
   .btn.small[aria-pressed="true"] { background: oklch(1 0 0 / 0.16); border-color: var(--fg); color: var(--fg); }
   .btn.small.primary:disabled, .btn.small.apply:disabled { background: oklch(1 0 0 / 0.06); color: oklch(0.9 0 0); }
   .history ol { margin: 0; padding: 0 0 0 18px; display: grid; gap: 2px; max-height: 180px; overflow: auto; font-size: var(--step--1); }

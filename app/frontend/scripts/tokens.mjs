@@ -23,20 +23,20 @@ export const COLOURS = {
   muted: ["oklch(0.740 0.006 260)", "oklch(0.450 0.006 260)"],
   /** The quietest text there is (hints, counts): still 4.5:1 on every surface. */
   faint: ["oklch(0.680 0.006 260)", "oklch(0.480 0.006 260)"],
-  /** Amber is for the primary action, your Pick, the selection and focus only (D7). */
-  accent: ["oklch(0.800 0.145 75)", "oklch(0.720 0.150 70)"],
-  /** Amber as text or a thin line on the chrome (the light theme's amber is too pale for that). */
-  "accent-text": ["oklch(0.800 0.145 75)", "oklch(0.480 0.125 65)"],
-  "accent-ink": ["oklch(0.220 0.030 75)", "oklch(0.200 0.030 70)"],
-  "accent-soft": ["oklch(0.800 0.145 75 / 0.16)", "oklch(0.720 0.150 70 / 0.18)"],
-  /** "One copy only" and other not-yet-safe states: orange, apart from the amber of picks and focus. */
+  /** The brand's ultraviolet (Burst) is for the primary action, your Pick, the selection and focus only (D7). */
+  accent: ["oklch(0.760 0.125 292)", "oklch(0.560 0.150 290)"],
+  /** The accent as text or a thin line on the chrome (the light theme's fill is too pale for that). */
+  "accent-text": ["oklch(0.760 0.125 292)", "oklch(0.500 0.155 290)"],
+  "accent-ink": ["oklch(0.200 0.050 290)", "oklch(0.990 0.005 290)"],
+  "accent-soft": ["oklch(0.760 0.125 292 / 0.16)", "oklch(0.560 0.150 290 / 0.16)"],
+  /** "One copy only" and other not-yet-safe states: orange, apart from the violet of picks and focus. */
   warn: ["oklch(0.780 0.140 55)", "oklch(0.490 0.130 50)"],
-  /** "Suggested" (a suggested pick ◆, a suggested edit): cool and quiet, never the amber of your own pick. */
+  /** "Suggested" (a suggested pick ◆, a suggested edit): cool and quiet, never the violet of your own pick. */
   suggest: ["oklch(0.780 0.070 235)", "oklch(0.480 0.090 240)"],
   ok: ["oklch(0.760 0.120 155)", "oklch(0.460 0.115 155)"],
   danger: ["oklch(0.720 0.160 28)", "oklch(0.500 0.175 28)"],
   /** The focus ring: opaque, ≥ 3:1 on every surface (on the stage: --stage-focus). */
-  focus: ["oklch(0.800 0.145 75)", "oklch(0.480 0.125 65)"],
+  focus: ["oklch(0.760 0.125 292)", "oklch(0.500 0.155 290)"],
   // The stage under a photo (loupe, Edit, Compare): neutral and dark in both themes, so the photo's
   // colours read the same whatever the chrome is.
   stage: "oklch(0.190 0 0)",
@@ -45,7 +45,12 @@ export const COLOURS = {
   "stage-fg": "oklch(0.930 0 0)",
   "stage-muted": "oklch(0.740 0 0)",
   "stage-line": "oklch(0.560 0 0)",
-  "stage-focus": "oklch(0.800 0.145 75)",
+  "stage-focus": "oklch(0.760 0.125 292)",
+  /** The accent drawn on the stage or over a photo (the pick's disc, the loupe's stamp): the dark theme's
+   *  violet whatever the chrome's theme, since the light theme's is too dark to read on a dark ground. */
+  "stage-accent": "oklch(0.760 0.125 292)",
+  "stage-accent-ink": "oklch(0.200 0.050 290)",
+  "stage-accent-soft": "oklch(0.760 0.125 292 / 0.16)",
   /** States drawn on the stage: the dark theme's, whatever the chrome's theme. */
   "stage-ok": "oklch(0.760 0.120 155)",
   "stage-warn": "oklch(0.780 0.140 55)",
@@ -96,10 +101,13 @@ export const PAIRS = [
   ["stage-line", "stage", 3],
   ...["stage-ok", "stage-warn", "stage-danger", "stage-suggest"].flatMap((c) => [[c, "stage", 4.5], [c, "stage-raised", 4.5]]),
   ["scrim-fg", "scrim", 4.5],
-  ["accent", "scrim", 3],
+  ["stage-accent", "scrim", 3],
+  ["stage-accent", "stage", 3],
+  ["stage-accent", "stage-raised", 3],
+  ["stage-accent-ink", "stage-accent", 4.5],
   ["stage-suggest", "scrim", 3],
   ["stage-danger", "scrim", 3],
-  // Checkboxes, radios and the switch's on state are neutral (amber is only for picks, focus and the primary action).
+  // Checkboxes, radios and the switch's on state are neutral (the accent is only for picks, focus and the primary action).
   ...SURFACES.map((s) => ["fg", s, 3]),
   ["bg", "fg", 3],
 ];

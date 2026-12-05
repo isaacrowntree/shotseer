@@ -343,7 +343,7 @@
   .result { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--ok); border-radius: var(--r2); background: var(--well); scroll-margin: 8px; }
   .result p { margin: 0; }
   .failures, .notes { margin: 0; padding-left: 18px; font-size: var(--step--1); }
-  /* A primary that can't act reads as neutral, never as washed-out amber. */
+  /* A primary that can't act reads as neutral, never as washed-out violet. */
   footer .btn.primary:disabled { background: var(--well); color: var(--muted); border-color: var(--control-border); opacity: 1; }
   footer { display: flex; justify-content: flex-end; align-items: center; gap: 10px; padding: 14px 24px 18px; border-top: 1px solid var(--line); }
 </style>

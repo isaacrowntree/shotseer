@@ -149,7 +149,7 @@
   h4 { margin: 2px 0 0; font: 600 var(--step--1) var(--font-ui); color: oklch(0.72 0 0); }
   .profiles { flex-wrap: wrap; background: oklch(1 0 0 / 0.05); }
   .profiles button { color: oklch(0.82 0 0); font-size: var(--step--1); padding: 3px 7px; }
-  /* The chosen profile: neutral and raised, like every segment (amber is your pick, focus and the one primary action). */
+  /* The chosen profile: neutral and raised, like every segment (the violet is your pick, focus and the one primary action). */
   .profiles button[aria-pressed="true"] { background: var(--raised); color: var(--fg); border-color: var(--control-border); }
   .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
   .look { display: flex; align-items: center; gap: 4px; }
