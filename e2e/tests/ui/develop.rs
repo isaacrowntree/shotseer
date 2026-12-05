@@ -701,7 +701,7 @@ async fn paste_to_selection(c: &mut Ctx) {
     s.wait_js("!!document.querySelector('#develop-copy-box')", 5, TRUE).await;
     let ticked =
         s.js("return [...document.querySelectorAll('#develop-copy-box input')].filter(i => i.checked).map(i => i.dataset.tool)").await;
-    assert_eq!(ticked, json!(["profile", "light", "colour", "lens", "straighten"]), "crop and dust start unticked");
+    assert_eq!(ticked, json!(["profile", "light", "colour", "lens", "vignette", "straighten"]), "crop and dust start unticked");
     s.click("#develop-copy-go").await;
     let label = s
         .wait_js("document.querySelector('#develop-paste')?.textContent ?? ''", 5, |v| v.as_str().is_some_and(|t| t.contains("Paste to 3")))
