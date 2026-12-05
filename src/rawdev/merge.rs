@@ -83,7 +83,7 @@ impl Params {
 const NEAR: i64 = 16;
 
 /// Bumped when a merge's output changes, so cached develops of a set's frames are made again.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 
 /// The set `path` is a frame of: the frames beside it in its folder (by number, same name and extension)
 /// the camera marked too, of the same body, chained at most [`crate::stacks::BURST_GAP_MS`] apart, as
@@ -158,6 +158,98 @@ fn quads(m: &Mosaic, scale: f32) -> (Vec<f32>, Vec<bool>, usize, usize) {
         }
     });
     (q, clipped, qw, qh)
+}
+
+/// How far each quad of a frame may count, by how close its brightest sample came to clipping: 1 up
+/// to [`HEADROOM`] of the clip, falling smoothly to 0 at it, then held to its lowest over a few quads
+/// and softened, so a frame hands over to the next gradually and around an edge, never at one quad
+/// (a frame that counts fully until it clips draws a line wherever it does: around a dark object in
+/// front of a window, where the brighter frames clip a little way out in their glare).
+fn headroom(m: &Mosaic, qw: usize, qh: usize) -> Vec<f32> {
+    let near: Vec<f32> = (0..qw * qh)
+        .into_par_iter()
+        .map(|q| {
+            let (qx, qy) = (q % qw, q / qw);
+            let top = [level(m, 2 * qx, 2 * qy), level(m, 2 * qx + 1, 2 * qy), level(m, 2 * qx, 2 * qy + 1), level(m, 2 * qx + 1, 2 * qy + 1)]
+                .into_iter()
+                .fold(0f32, f32::max);
+            let t = ((CLIP - top) / (CLIP * (1.0 - HEADROOM))).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        })
+        .collect();
+    let r = (qw.max(qh) / 400).max(2);
+    box_mean(&erode(&near, qw, qh, r), qw, qh, r)
+}
+
+/// A frame's noise as variance a·level + b (levelled units), from the frame alone: per tile, the
+/// level and half the variance of the difference of each quad's two greens (the same light a sample
+/// apart, so their difference is the noise), the median per band of level, a line through them
+/// (the usual raw noise model: shot noise grows with the light, read noise doesn't). An X-Trans
+/// or other pattern without two greens per quad: a flat model, every level alike.
+fn noise_of(m: &Mosaic) -> (f32, f32) {
+    let greens: Vec<(usize, usize)> = (0..4).filter(|&k| m.cfa[k / 2][k % 2] == 1).map(|k| (k % 2, k / 2)).collect();
+    let [(g1x, g1y), (g2x, g2y)] = greens[..] else { return (0.0, 1e-5) };
+    const T: usize = 16;
+    let (qw, qh) = (m.w / 2, m.h / 2);
+    let (tw, th) = (qw / T, qh / T);
+    let tiles: Vec<(f32, f32)> = (0..tw * th)
+        .into_par_iter()
+        .map(|t| {
+            let (tx, ty) = (t % tw * T, t / tw * T);
+            let (mut s, mut d, mut d2) = (0f64, 0f64, 0f64);
+            for qy in ty..ty + T {
+                for qx in tx..tx + T {
+                    let (a, b) = (level(m, 2 * qx + g1x, 2 * qy + g1y) as f64, level(m, 2 * qx + g2x, 2 * qy + g2y) as f64);
+                    s += (a + b) / 2.0;
+                    d += a - b;
+                    d2 += (a - b) * (a - b);
+                }
+            }
+            let n = (T * T) as f64;
+            ((s / n) as f32, ((d2 / n - (d / n).powi(2)) / 2.0) as f32)
+        })
+        .collect();
+    let mut bands: Vec<Vec<f32>> = vec![vec![]; 24];
+    for (l, v) in &tiles {
+        if *l < CLIP * HEADROOM {
+            bands[((l.max(0.0).sqrt() * 24.0) as usize).min(23)].push(*v);
+        }
+    }
+    let pts: Vec<(f32, f32)> = bands
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| b.len() >= 30)
+        .filter_map(|(k, b)| Some((((k as f32 + 0.5) / 24.0).powi(2), median(b.clone())?)))
+        .collect();
+    if pts.len() < 2 {
+        return (0.0, 1e-5);
+    }
+    let n = pts.len() as f32;
+    let (mx, my) = (pts.iter().map(|p| p.0).sum::<f32>() / n, pts.iter().map(|p| p.1).sum::<f32>() / n);
+    let sxx: f32 = pts.iter().map(|p| (p.0 - mx).powi(2)).sum();
+    let a = if sxx > 0.0 { (pts.iter().map(|p| (p.0 - mx) * (p.1 - my)).sum::<f32>() / sxx).max(1e-8) } else { 1e-8 };
+    (a, (my - a * mx).max(1e-9))
+}
+
+/// Where a frame starts to hand over to the darker ones: this share of its clip.
+const HEADROOM: f32 = 0.6;
+
+/// The lowest value within `r` quads each way (separable).
+fn erode(a: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
+    let rows: Vec<f32> = (0..w * h)
+        .into_par_iter()
+        .map(|i| {
+            let (x, y) = (i % w, i / w);
+            a[y * w + x.saturating_sub(r)..y * w + (x + r + 1).min(w)].iter().copied().fold(f32::INFINITY, f32::min)
+        })
+        .collect();
+    (0..w * h)
+        .into_par_iter()
+        .map(|i| {
+            let (x, y) = (i % w, i / w);
+            (y.saturating_sub(r)..(y + r + 1).min(h)).map(|yy| rows[yy * w + x]).fold(f32::INFINITY, f32::min)
+        })
+        .collect()
 }
 
 /// A picture `f` times smaller (box), for the coarse search.
@@ -307,10 +399,17 @@ fn combine(set: &Set, p: Params, key: (Vec<PathBuf>, i16, i16), read: &(dyn Fn(u
     }
     let (w, h) = (r.w & !1, r.h & !1);
     let (rq, rclip, qw, qh) = quads(&r, 1.0);
+    let rroom = headroom(&r, qw, qh);
+    // Each sample counts by the inverse of its noise in the reference's units (Granados et al.,
+    // "Optimal HDR reconstruction with linear digital cameras", CVPR 2010): a frame's levelled value v
+    // times `scale` has variance scale²·(a·v + b) from its own noise model. `unit` keeps the weights
+    // near 1 (the reference's noise at a mid level).
+    let (ra, rb) = noise_of(&r);
+    let unit = ra * 0.1 + rb;
+    tracing::debug!("merge: reference noise {ra:.2e}·level + {rb:.2e}");
     // Square roots, held below the clip of whichever frame clips first: even noise, clipped areas alike.
     let rooted = |q: &[f32], limit: f32| -> Vec<f32> { q.par_iter().map(|v| v.min(limit).sqrt()).collect() };
-    // The reference counts fully; another frame by the light it took in (more light, less noise), less
-    // with Smoothness below 0.
+    // Smoothness below 0 weighs the other frames less.
     let others = 1.0 + p.smooth.min(0) as f32 / 100.0;
     let mut num: Vec<f32> = vec![0.0; w * h];
     let mut den: Vec<f32> = vec![0.0; w * h];
@@ -341,10 +440,10 @@ fn combine(set: &Set, p: Params, key: (Vec<PathBuf>, i16, i16), read: &(dyn Fn(u
             }
         });
     };
-    // The reference: a clipped quad counts for almost nothing, so another frame's light wins there.
+    // The reference: towards its clip it counts less and less, so a darker frame's light wins there.
     add(&mut num, &mut den, &r, 1.0, &|x, y| {
         let q = (y / 2).min(qh - 1) * qw + (x / 2).min(qw - 1);
-        Some((if rclip[q] { 1e-4 } else { 1.0 }, x as isize, y as isize, 0.0, 0.0))
+        Some((rroom[q].max(1e-6) * unit / (ra * rq[q] + rb), x as isize, y as isize, 0.0, 0.0))
     });
     let k = 2.5 * 2f32.powf(-(p.ghost as f32) / 50.0);
     for (i, f) in set.frames.iter().enumerate() {
@@ -358,6 +457,9 @@ fn combine(set: &Set, p: Params, key: (Vec<PathBuf>, i16, i16), read: &(dyn Fn(u
         // Levelled values times `scale` are in the reference's units.
         let scale = 2f32.powf(-set.stops[i] as f32);
         let (fq, fclip, _, _) = quads(&m, scale);
+        let room = headroom(&m, qw, qh);
+        let (fa, fb) = noise_of(&m);
+        tracing::debug!("merge: {} noise {fa:.2e}·level + {fb:.2e}", f.display());
         let limit = CLIP * scale.min(1.0);
         let (a, b) = (rooted(&rq, limit), rooted(&fq, limit));
         let (shifts, parts, tw, _) = align(&a, &b, qw, qh);
@@ -411,7 +513,8 @@ fn combine(set: &Set, p: Params, key: (Vec<PathBuf>, i16, i16), read: &(dyn Fn(u
                 }
                 // Where the reference clipped there's nothing to compare: the frame's light is taken.
                 let still = if rclip[q] { 1.0 } else { (2.0 - smooth[q] / (k * noise[band(q)])).clamp(0.0, 1.0) };
-                still * others / scale
+                let v = fq[sy * qw + sx] / scale;
+                still * others * room[sy * qw + sx] * unit / (scale * scale * (fa * v + fb))
             })
             .collect();
         // A quad next to a ghost is left out too (its edge moved).
@@ -439,7 +542,7 @@ fn combine(set: &Set, p: Params, key: (Vec<PathBuf>, i16, i16), read: &(dyn Fn(u
     let values: Vec<f32> = num.par_iter().zip(&den).map(|(n, d)| if *d > 0.0 { n / d } else { 0.0 }).collect();
     let blown: Vec<bool> = (0..qw * qh)
         .into_par_iter()
-        .map(|q| (0..4).map(|k| den[(2 * (q / qw) + k / 2) * w + 2 * (q % qw) + k % 2]).sum::<f32>() < 1e-3)
+        .map(|q| (0..4).map(|k| den[(2 * (q / qw) + k / 2) * w + 2 * (q % qw) + k % 2]).sum::<f32>() < 1e-4)
         .collect();
     Some(Merged { key, values: Arc::new(values), blown, w, h, cfa: r.cfa, wb: r.wb })
 }
@@ -688,45 +791,54 @@ fn mosaic_of(set: &Set, m: &Merged, p: Params, level_for: &(dyn Fn(f32) -> f32 +
     } else {
         1.0
     };
-    // The local tone map, on the brightness of large areas (log2, smoothed by an edge-aware filter so a
-    // window's edge doesn't halo), each area's detail kept on top. Aimed in display terms through the
-    // camera's curve (a frame exposed for the room shows much of the sensor's range near white):
-    // - Amount (the Highlights slider, 0…1, ½ by default): past where the picture is at 0.62, the range
-    //   is compressed so the brightest the set holds lands at 0.93 of white at Amount 0 down to 0.70 at 1
-    //   (½: 0.81); 0 clips as the reference frame did.
-    // - Shadows (0…1, ½ by default): areas under where the picture is at 0.30 are lifted, up to 1.6 ×
-    //   that stops two stops under it, eased in, and eased out again towards black (blacks stay black).
+    // The tone map, as Lightroom tones an HDR merge: first Shadows and Highlights as LightCraft's local
+    // Laplacian filter (`craft-develop`'s Camera Raw Shadows/Highlights, Paris et al. 2011: what is
+    // brighter than its surroundings comes down, what is darker comes up, detail and edges kept, no
+    // halo), then a global curve on each pixel's own brightness (it can't halo either) so the brightest
+    // the set holds lands under white. Aimed in display terms through the camera's curve (a frame
+    // exposed for the room shows much of the sensor's range near white):
+    // - Amount (the Highlights slider, 0…1, ½ by default): Highlights −100·Amount, and past where the
+    //   picture is at 0.62 the rest compressed so the brightest lands at 0.93 of white at Amount 0 down
+    //   to 0.70 at 1; 0 clips as the reference frame did.
+    // - Shadows (0…1, ½ by default): Shadows +100·Shadows (0: as the reference exposed).
     let amount = ((p.highlights as f32 + 100.0) / 200.0).clamp(0.0, 1.0);
     let shadows = ((p.shadows as f32 + 100.0) / 200.0).clamp(0.0, 1.0);
     let squeeze_on = amount > 0.0 && top > 1.0;
     let tone = hdr && (squeeze_on || shadows > 0.0);
-    let lum: Vec<f32> = (0..qw * qh).into_par_iter().map(|q| if m.blown[q] { top } else { luma(cols[q]) }.max(1e-5).log2()).collect();
+    let lin: Vec<f32> = (0..qw * qh).into_par_iter().map(|q| if m.blown[q] { top } else { luma(cols[q]) }.max(1e-5)).collect();
     // Per quad: the tone map's gain, and the part of it that brought highlights down.
     let (gain, down): (Vec<f32>, Vec<f32>) = if tone {
-        let radius = (qw.max(qh) / 60).max(4);
-        let base = guided(&lum, qw, qh, radius, 0.05);
+        let local = local_tone(&lin, qw, qh, 100.0 * shadows, if squeeze_on { -100.0 * amount } else { 0.0 });
         let lv = |d: f32| level_for(d).max(1e-4).log2();
         let pivot = lv(0.62);
-        let peak = top.log2();
+        let mut after: Vec<f32> = lin.iter().zip(&local).map(|(l, g)| l * g).collect();
+        let peak = {
+            let n = after.len();
+            let i = ((n as f32 * 0.9995) as usize).min(n - 1);
+            *after.select_nth_unstable_by(i, f32::total_cmp).1
+        }
+        .max(1e-4)
+        .log2();
         let target = lv(0.93 - 0.23 * amount);
         // A smooth knee: compressed by `k` past the pivot, eased in over a stop either side of it.
-        let k = ((target - pivot) / (peak - pivot)).clamp(0.05, 1.0);
-        let squeeze = |b: f32| {
-            let t = b - pivot;
+        let k = if peak > pivot { ((target - pivot) / (peak - pivot)).clamp(0.05, 1.0) } else { 1.0 };
+        let squeeze = |l: f32| {
+            let t = l - pivot;
             if !squeeze_on || t <= -1.0 {
                 return 0.0;
             }
             let soft = if t < 1.0 { (t + 1.0).powi(2) / 4.0 } else { t };
             -soft * (1.0 - k)
         };
-        let spivot = lv(0.30);
-        let most = 1.6 * shadows;
-        let lift = |b: f32| {
-            let t = ((spivot - b) / 2.0).clamp(0.0, 1.0);
-            let black = ((b - (spivot - 8.0)) / 2.0).clamp(0.0, 1.0);
-            most * t * t * (3.0 - 2.0 * t) * black
-        };
-        base.par_iter().map(|&b| ((squeeze(b) + lift(b)).exp2(), squeeze(b).exp2())).unzip()
+        lin.par_iter()
+            .zip(&local)
+            .map(|(&l, &g)| {
+                let sq = squeeze((l * g).max(1e-5).log2()).exp2();
+                // What the filter brought down, less the fifth of a stop it moves everything to keep
+                // the darkest where it was: only highlights come back on an HDR screen.
+                (g * sq, (g.max(1e-6).log2() + 0.2).min(0.0).exp2() * sq)
+            })
+            .unzip()
     } else {
         (vec![1.0; qw * qh], vec![1.0; qw * qh])
     };
@@ -768,6 +880,19 @@ fn mosaic_of(set: &Set, m: &Merged, p: Params, level_for: &(dyn Fn(f32) -> f32 +
     Toned { mosaic, restore, qw, qh }
 }
 
+/// The gain LightCraft's Shadows and Highlights (Camera Raw's local Laplacian filter, −100…100) give
+/// each of `w`×`h` scene-linear brightnesses (values past 1 kept: the filter works on log brightness).
+fn local_tone(lin: &[f32], w: usize, h: usize, shadows: f32, highlights: f32) -> Vec<f32> {
+    use craft_develop::camera_raw::{CameraRaw, DevelopInputs, develop};
+    let mut px: Vec<[f32; 4]> = lin.iter().map(|&l| [l, l, l, 1.0]).collect();
+    let mut cr = CameraRaw::default();
+    cr.shadows = shadows;
+    cr.highlights = highlights;
+    let inputs = DevelopInputs { encoding_gamma: 1.0, ..Default::default() };
+    develop(&mut px, w, h, &cr, &inputs, true);
+    px.iter().zip(lin).map(|(o, &l)| (o[1] / l.max(1e-6)).max(0.0)).collect()
+}
+
 /// A box mean of `a` (`w`×`h`) over (2r+1)² by an integral image, clipped at the edges.
 fn box_mean(a: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     let mut sat = vec![0f64; (w + 1) * (h + 1)];
@@ -787,25 +912,6 @@ fn box_mean(a: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
             (s / ((x1 - x0) * (y1 - y0)) as f64) as f32
         })
         .collect()
-}
-
-/// `a` smoothed by He et al.'s guided filter with itself as the guide: means over (2r+1)², edges whose
-/// variance is well above `eps` kept (the local tone map's base layer, without halos at a window's edge).
-fn guided(a: &[f32], w: usize, h: usize, r: usize, eps: f32) -> Vec<f32> {
-    let mean = box_mean(a, w, h, r);
-    let sq: Vec<f32> = a.par_iter().map(|v| v * v).collect();
-    let mean_sq = box_mean(&sq, w, h, r);
-    let (ak, bk): (Vec<f32>, Vec<f32>) = mean
-        .par_iter()
-        .zip(&mean_sq)
-        .map(|(&m, &m2)| {
-            let var = (m2 - m * m).max(0.0);
-            let a = var / (var + eps);
-            (a, m - a * m)
-        })
-        .unzip();
-    let (ma, mb) = (box_mean(&ak, w, h, r), box_mean(&bk, w, h, r));
-    a.par_iter().zip(ma.par_iter().zip(&mb)).map(|(&v, (&a, &b))| a * v + b).collect()
 }
 
 #[cfg(test)]
