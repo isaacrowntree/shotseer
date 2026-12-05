@@ -178,8 +178,15 @@ pub fn develop_merged(set: &merge::Set, p: merge::Params, max: u32) -> Option<(R
         }
         lo
     };
-    let m = timed("the merge", || merge::mosaic(set, p, &level_for))?;
-    let (image, plane) = develop_mosaic(reference, &m, &model, max, chroma, false);
+    let t = timed("the merge", || merge::mosaic(set, p, &level_for))?;
+    let (image, mut plane) = develop_mosaic(reference, &t.mosaic, &model, max, chroma, false);
+    // What the tone map brought down comes back on an HDR screen or export: the merge's restore map
+    // (per quad) laid into the gain plane, where it asks for more than the camera's shoulder did.
+    let restore = GrayImage::from_fn(t.qw as u32, t.qh as u32, |x, y| image::Luma([gain_code(t.restore[y as usize * t.qw + x as usize])]));
+    let restore = image::imageops::resize(&restore, plane.width(), plane.height(), image::imageops::FilterType::Triangle);
+    for (p, r) in plane.pixels_mut().zip(restore.pixels()) {
+        p.0[0] = p.0[0].max(r.0[0]);
+    }
     Some((image, plane))
 }
 

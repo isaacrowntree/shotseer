@@ -7,10 +7,16 @@
 //! weighted by the light it took in, a frame's quad left out where it clipped or where it differs from the
 //! reference by more than its noise (something moved: a ghost). An NR set averages frames of one
 //! exposure (four frames: half the noise). An HDR set's frames are brought to the reference's exposure
-//! first, so the highlights come from the darker frames and the shadows from the brighter, then the range
-//! above the reference's white is rolled into it ([`Params::highlights`]) and the shadows lifted as asked
-//! ([`Params::shadows`]). The result is a [`Mosaic`] like any raw's, developed with the reference frame's
-//! camera match, so a merged set looks like the camera's picture of its reference, with more in it.
+//! first, so the highlights come from the darker frames and the shadows from the brighter: the scene's
+//! whole range, scene-linear. Then a local tone map (as Lightroom's Highlights and Shadows act on its
+//! merged HDR DNG) brings it into the picture: the brightness of large areas, smoothed by an edge-aware
+//! filter, has its bright end brought down ([`Params::highlights`], Amount) and its dark end lifted
+//! ([`Params::shadows`]), each area's own detail kept on top, the mid-tones left where the camera put
+//! them. The tone map aims in display terms through the reference's camera match (its curve read
+//! backwards), so the camera's picture decides only the colour and the mid-tones' look, never where the
+//! ends clip. What it brought down is handed to the develop's HDR gain plane, so an HDR screen or export
+//! shows those lights above SDR white again ([`Toned::restore`]). The result is a [`Mosaic`] like any
+//! raw's, developed with the reference frame's camera match.
 //!
 //! The reference: an NR set's first frame; an HDR set's middle exposure (the A7 V shoots −2, 0, +2, 0 EV:
 //! a 0 EV frame). The stack's top (the edit's key) is its first frame either way.
@@ -40,10 +46,11 @@ pub struct Params {
     /// NR: below 0 the other frames count for less (−100: the reference alone); above 0 the develop's
     /// colour noise reduction reaches further.
     pub smooth: i16,
-    /// HDR: how much of the range above the reference's white is rolled into the picture (+ more, −
+    /// HDR, Amount: how far the bright end of the range is brought down into the picture (+ more, −
     /// less: −100 clips at the reference's white).
     pub highlights: i16,
-    /// HDR: lift the shadows (up to a stop at black) or deepen them.
+    /// HDR: how far large dark areas are lifted with the brighter frames' clean light (0: about ¾ of a
+    /// stop where it's darkest; +100 1½ stops; −100 as the reference exposed them).
     pub shadows: i16,
 }
 
@@ -76,7 +83,7 @@ impl Params {
 const NEAR: i64 = 16;
 
 /// Bumped when a merge's output changes, so cached develops of a set's frames are made again.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 /// The set `path` is a frame of: the frames beside it in its folder (by number, same name and extension)
 /// the camera marked too, of the same body, chained at most [`crate::stacks::BURST_GAP_MS`] apart, as
@@ -633,15 +640,25 @@ fn median(mut v: Vec<f32>) -> Option<f32> {
     Some(*v.select_nth_unstable_by(mid, f32::total_cmp).1)
 }
 
-/// The merged set as a mosaic for the develop: an HDR set's range above the reference's white rolled
-/// into it and its shadows lifted, per quad (one gain for its four samples, so colours keep their hue).
-pub fn mosaic(set: &Set, p: Params, level_for: &(dyn Fn(f32) -> f32 + Sync)) -> Option<Mosaic> {
+/// A merged set toned for the develop.
+pub struct Toned {
+    pub mosaic: Mosaic,
+    /// Per quad (`qw` × `qh`), how much brighter an HDR rendition may show it than the SDR picture
+    /// (≥ 1): what the tone map brought down, given back up to [`super::fit::HDR_STOPS`].
+    pub restore: Vec<f32>,
+    pub qw: usize,
+    pub qh: usize,
+}
+
+/// The merged set as a mosaic for the develop: an HDR set's range brought into the picture by the
+/// local tone map, per quad (one gain for its four samples, so colours keep their hue).
+pub fn mosaic(set: &Set, p: Params, level_for: &(dyn Fn(f32) -> f32 + Sync)) -> Option<Toned> {
     Some(mosaic_of(set, &*merged(set, p)?, p, level_for))
 }
 
 /// `level_for`: the level the develop shows at a display value (0…1), the camera match's curve read
 /// backwards.
-fn mosaic_of(set: &Set, m: &Merged, p: Params, level_for: &(dyn Fn(f32) -> f32 + Sync)) -> Mosaic {
+fn mosaic_of(set: &Set, m: &Merged, p: Params, level_for: &(dyn Fn(f32) -> f32 + Sync)) -> Toned {
     let (w, h) = (m.w, m.h);
     let (qw, qh) = (w / 2, h / 2);
     let v = &m.values;
@@ -671,41 +688,49 @@ fn mosaic_of(set: &Set, m: &Merged, p: Params, level_for: &(dyn Fn(f32) -> f32 +
     } else {
         1.0
     };
-    // Amount (the Highlights slider: 0…1, ½ by default): an HDR set's range brought into the picture by
-    // a local tone map. The brightness of large areas (log2, smoothed by an edge-aware filter so a
-    // window's edge doesn't halo) above `pivot` is compressed so the brightest lands `amount` × 2.5
-    // stops under white, with each area's own detail kept on top; what's below the pivot, and every
-    // photo at Amount 0 (clipped as the reference frame was), is left as the camera exposed it.
+    // The local tone map, on the brightness of large areas (log2, smoothed by an edge-aware filter so a
+    // window's edge doesn't halo), each area's detail kept on top. Aimed in display terms through the
+    // camera's curve (a frame exposed for the room shows much of the sensor's range near white):
+    // - Amount (the Highlights slider, 0…1, ½ by default): past where the picture is at 0.62, the range
+    //   is compressed so the brightest the set holds lands at 0.93 of white at Amount 0 down to 0.70 at 1
+    //   (½: 0.81); 0 clips as the reference frame did.
+    // - Shadows (0…1, ½ by default): areas under where the picture is at 0.30 are lifted, up to 1.6 ×
+    //   that stops two stops under it, eased in, and eased out again towards black (blacks stay black).
     let amount = ((p.highlights as f32 + 100.0) / 200.0).clamp(0.0, 1.0);
-    let tone = hdr && amount > 0.0 && top > 1.0;
+    let shadows = ((p.shadows as f32 + 100.0) / 200.0).clamp(0.0, 1.0);
+    let squeeze_on = amount > 0.0 && top > 1.0;
+    let tone = hdr && (squeeze_on || shadows > 0.0);
     let lum: Vec<f32> = (0..qw * qh).into_par_iter().map(|q| if m.blown[q] { top } else { luma(cols[q]) }.max(1e-5).log2()).collect();
-    let gain: Vec<f32> = if tone {
+    // Per quad: the tone map's gain, and the part of it that brought highlights down.
+    let (gain, down): (Vec<f32>, Vec<f32>) = if tone {
         let radius = (qw.max(qh) / 60).max(4);
         let base = guided(&lum, qw, qh, radius, 0.05);
-        // Aimed in display terms through the camera's curve (a frame exposed for the room shows much of
-        // the sensor's range near white): the brightest the set holds lands at 0.93 of the display's
-        // white at Amount 0 down to 0.70 at 1 (½: 0.81); the compression starts where the picture is at
-        // 0.62, below the window's glow.
         let lv = |d: f32| level_for(d).max(1e-4).log2();
         let pivot = lv(0.62);
         let peak = top.log2();
         let target = lv(0.93 - 0.23 * amount);
-        // A smooth knee: compressed by `k` past the pivot, eased in over a stop.
+        // A smooth knee: compressed by `k` past the pivot, eased in over a stop either side of it.
         let k = ((target - pivot) / (peak - pivot)).clamp(0.05, 1.0);
         let squeeze = |b: f32| {
             let t = b - pivot;
-            if t <= -1.0 {
-                return b;
+            if !squeeze_on || t <= -1.0 {
+                return 0.0;
             }
-            // Soft knee over [−1, 1] stops around the pivot, then the slope k.
             let soft = if t < 1.0 { (t + 1.0).powi(2) / 4.0 } else { t };
-            b - soft * (1.0 - k)
+            -soft * (1.0 - k)
         };
-        base.par_iter().map(|&b| (squeeze(b) - b).exp2()).collect()
+        let spivot = lv(0.30);
+        let most = 1.6 * shadows;
+        let lift = |b: f32| {
+            let t = ((spivot - b) / 2.0).clamp(0.0, 1.0);
+            let black = ((b - (spivot - 8.0)) / 2.0).clamp(0.0, 1.0);
+            most * t * t * (3.0 - 2.0 * t) * black
+        };
+        base.par_iter().map(|&b| ((squeeze(b) + lift(b)).exp2(), squeeze(b).exp2())).unzip()
     } else {
-        vec![1.0; qw * qh]
+        (vec![1.0; qw * qh], vec![1.0; qw * qh])
     };
-    let lift = p.shadows as f32 / 100.0;
+    let restore: Vec<f32> = down.par_iter().map(|d| (1.0 / d.max(1e-3)).min(super::fit::HDR_STOPS.exp2()).powf(0.8)).collect();
     let mut data = vec![0u16; w * h];
     data.par_chunks_mut(2 * w).enumerate().for_each(|(qy, rows)| {
         let y = 2 * qy;
@@ -720,15 +745,10 @@ fn mosaic_of(set: &Set, m: &Merged, p: Params, level_for: &(dyn Fn(f32) -> f32 +
                 // camera's shoulder does the same: light it clipped comes in near white, not as a colour
                 // the camera never showed).
                 let l = luma(out);
-                let fade = 1.0 - ((l - 1.0) / (top - 1.0)).clamp(0.0, 1.0).sqrt();
+                let fade = if top > 1.0 { 1.0 - ((l - 1.0) / (top - 1.0)).clamp(0.0, 1.0).sqrt() } else { 1.0 };
                 out = out.map(|v| (l + (v - l) * fade) * gain[q]);
             } else if hdr {
                 out = out.map(|v| v.min(1.0));
-            }
-            if hdr && lift != 0.0 {
-                let l = luma(out);
-                let s = (1.0 - l.max(0.0) / 0.18).clamp(0.0, 1.0);
-                out = out.map(|v| v * 2f32.powf(lift * s * s));
             }
             for k in 0..4 {
                 let (xx, yy) = (x + k % 2, y + k / 2);
@@ -744,7 +764,8 @@ fn mosaic_of(set: &Set, m: &Merged, p: Params, level_for: &(dyn Fn(f32) -> f32 +
             }
         }
     });
-    Mosaic { data, stride: w, ox: 0, oy: 0, w, h, black: [[0.0; 2]; 2], white: 65535.0, cfa: m.cfa, wb: m.wb, rgb: false }
+    let mosaic = Mosaic { data, stride: w, ox: 0, oy: 0, w, h, black: [[0.0; 2]; 2], white: 65535.0, cfa: m.cfa, wb: m.wb, rgb: false };
+    Toned { mosaic, restore, qw, qh }
 }
 
 /// A box mean of `a` (`w`×`h`) over (2r+1)² by an integral image, clipped at the edges.
@@ -913,11 +934,15 @@ mod tests {
         // Elsewhere the scene as it is.
         let shade = m.values[50 * w + 50];
         assert!((shade - scene(50.0, 50.0) * 0.5).abs() < 0.01, "the shade: {shade}");
-        let toned = mosaic_of(&set, &m, Params::default(), &|d| d);
+        let t = mosaic_of(&set, &m, Params::default(), &|d| d);
+        // What was brought down comes back on an HDR screen; the shade isn't touched.
+        assert!(t.restore[100 * t.qw + 150] > 1.2, "the light restored on HDR: {}", t.restore[100 * t.qw + 150]);
+        assert!((t.restore[25 * t.qw + 25] - 1.0).abs() < 1e-3, "the shade not: {}", t.restore[25 * t.qw + 25]);
+        let toned = t.mosaic;
         let lit = toned.data[200 * w + 300] as f32 / 65535.0;
         assert!(lit < 0.86 && lit > 0.6, "brought down into the picture: {lit}");
         // Amount at its least: clipped as the reference frame did.
-        let none = mosaic_of(&set, &m, Params { highlights: -100, ..Default::default() }, &|d| d);
+        let none = mosaic_of(&set, &m, Params { highlights: -100, shadows: -100, ..Default::default() }, &|d| d).mosaic;
         assert_eq!(none.data[200 * w + 300], 65535, "clipped");
     }
 
@@ -942,7 +967,7 @@ mod tests {
         let Ok(f) = std::env::var("SIFTSHOT_MERGE_PROBE") else { return };
         let set = set_of(Path::new(&f)).unwrap();
         eprintln!("{:?} ref {} stops {:?}", set.kind, set.reference, set.stops);
-        let m = mosaic(&set, Params::default(), &|d| d).unwrap();
+        let m = mosaic(&set, Params::default(), &|d| d).unwrap().mosaic;
         let mm = merged(&set, Params::default()).unwrap();
         for (name, (x0, y0, x1, y1)) in [("window", (0.78, 0.05, 0.85, 0.25)), ("screen", (0.4, 0.4, 0.5, 0.5))] {
             let mut s = [[0f64; 3]; 2];
