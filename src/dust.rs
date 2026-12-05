@@ -22,7 +22,7 @@
 //!    ratio. A candidate is dust when it is confirmed in at least 3 photos and in at least half
 //!    of the photos that could show it; people, birds and waves move, dust doesn't.
 //!
-//! Results are cached per day in the library's `.siftshot/dust-v1/` (versioned, rebuilt freely).
+//! Results are cached per day in the library's `.shotseer/dust-v1/` (versioned, rebuilt freely).
 
 pub mod aperture;
 pub mod body;
@@ -565,7 +565,7 @@ type PhotoMeta = (String, u16, Option<f32>, usize, usize);
 /// Pass 1 per photo: its meta, shot time, (maybe halved) prep, residual, narrow aperture?
 type Pass1 = (PhotoMeta, Option<i64>, Prep, Vec<f32>, bool);
 
-/// Where a day's time goes, printed when `SIFTSHOT_DUST_TIMES` is set (summed over threads).
+/// Where a day's time goes, printed when `SHOTSEER_DUST_TIMES` is set (summed over threads).
 struct Times {
     on: bool,
     load: std::sync::atomic::AtomicU64,
@@ -579,7 +579,7 @@ struct Times {
 impl Times {
     fn start() -> Times {
         let z = || std::sync::atomic::AtomicU64::new(0);
-        let on = std::env::var_os("SIFTSHOT_DUST_TIMES").is_some();
+        let on = std::env::var_os("SHOTSEER_DUST_TIMES").is_some();
         Times { on, load: z(), prep: z(), residual: z(), load2: z(), fit: z(), wall: std::time::Instant::now() }
     }
     fn time<T>(&self, slot: &std::sync::atomic::AtomicU64, f: impl FnOnce() -> T) -> T {
@@ -1094,8 +1094,8 @@ pub fn analyse_seeded<F: Fn(usize) -> Option<Shot> + Sync>(count: usize, load: F
     let t = Times::start();
     // A few photos at once (decoding is serial per photo; the planes are worked row-parallel),
     // and only their measurements are kept until stacked: the pixels go as soon as they're read.
-    // `SIFTSHOT_DUST_PAR` overrides how many (memory ∝ it: ~100 MB each at 33 MP).
-    let par = std::env::var("SIFTSHOT_DUST_PAR").ok().and_then(|v| v.parse().ok()).unwrap_or(4usize).clamp(1, 32);
+    // `SHOTSEER_DUST_PAR` overrides how many (memory ∝ it: ~100 MB each at 33 MP).
+    let par = std::env::var("SHOTSEER_DUST_PAR").ok().and_then(|v| v.parse().ok()).unwrap_or(4usize).clamp(1, 32);
     for chunk in idx.chunks(par) {
         let done: Vec<(usize, Option<Pass1>)> = chunk
             .par_iter()
@@ -1380,7 +1380,7 @@ pub struct BodyDust {
     pub absent: Vec<Absent>,
 }
 
-/// The day's result as cached in `.siftshot/dust-v1/<day>.json`.
+/// The day's result as cached in `.shotseer/dust-v1/<day>.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DayDust {
     pub version: u32,
@@ -1415,7 +1415,7 @@ fn key_of(paths: &[PathBuf]) -> String {
     blake3::hash(parts.join("\n").as_bytes()).to_hex().to_string()
 }
 
-/// Where a day's dust result is cached: `state` if given, else the library's `.siftshot/`
+/// Where a day's dust result is cached: `state` if given, else the library's `.shotseer/`
 /// (None when the folder isn't in a library: nothing is written).
 pub fn cache_path(day: &Path, state: Option<&Path>) -> Option<PathBuf> {
     let dir = match state {

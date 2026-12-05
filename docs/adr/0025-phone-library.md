@@ -5,7 +5,7 @@
 
 ## Context
 
-The owner wants to browse the library from an iPhone on the same network as the Mac running Siftshot, and post
+The owner wants to browse the library from an iPhone on the same network as the Mac running Shotseer, and post
 straight to Instagram (Stories, Feed, Reels), WhatsApp and AirDrop through the phone's share sheet.
 
 A web app installed to the home screen (PWA) does this without an App Store app, but only in a **secure context**.
@@ -21,17 +21,17 @@ its certificate, and who may see the library.
 
 ### 1. A public name, a private address, a real certificate
 
-Each install is **`<install-id>.siftshot.<zone>`**, for example `k3j9x2qa.siftshot.zackdesign.biz`. This is the Plex
+Each install is **`<install-id>.shotseer.<zone>`**, for example `k3j9x2qa.shotseer.zackdesign.biz`. This is the Plex
 `plex.direct` pattern.
 - **The zone is fixed per build.** It's `mobile::ZONE` (`zackdesign.biz`) and the broker's address is
-  `mobile::BROKER`. A build can override both with `SIFTSHOT_PHONE_ZONE` and `SIFTSHOT_PHONE_BROKER` at build time
+  `mobile::BROKER`. A build can override both with `SHOTSEER_PHONE_ZONE` and `SHOTSEER_PHONE_BROKER` at build time
   (`nexxara.media` is the likely zone for a released product). Neither is a setting: users never see a zone or a
   token.
 - **The install id** is 8 lowercase base32 characters, made once and kept in the settings (`mobile.install_id`), so
   it moves with the settings.
 - **The name's A/AAAA record points at the computer's LAN address.** It's kept so whenever that address changes. The
   phone's browser sees an ordinary trusted HTTPS site. The pictures never leave the LAN.
-- **The certificate is Let's Encrypt's** for exactly that name, with no wildcard. Siftshot runs ACME itself
+- **The certificate is Let's Encrypt's** for exactly that name, with no wildcard. Shotseer runs ACME itself
   (`instant-acme`, rustls with ring) with a **DNS-01** challenge. The certificate's key is made and kept on the
   computer (0600 files beside the settings); only a signing request leaves it. It is renewed with 30 days left (or the
   last third of a shorter life), and a failed renewal keeps the working certificate.
@@ -60,7 +60,7 @@ Worker that alone holds a Zone · DNS · Edit token (a Worker secret).
 
 ### 3. Pairing, tokens and the API
 
-- **Off until switched on.** It's in Settings › Phone, the tray's "Phone Library" item, and `siftshot mobile on`.
+- **Off until switched on.** It's in Settings › Phone, the tray's "Phone Library" item, and `shotseer mobile on`.
 - **Pairing uses a one-time code.** It's 10 Crockford base32 characters (50 bits), valid for 10 minutes and burned
   after 5 wrong tries. A QR code carries it as `https://<name>:47822/pair#code=…`. The code is in the fragment, which
   browsers never send to a server or in a Referer. It can also be typed, because a home-screen app has its own storage
@@ -68,7 +68,7 @@ Worker that alone holds a Zone · DNS · Edit token (a Worker secret).
   10 minutes).
 - **Device tokens.** Each phone gets a long-lived token (32 random bytes), stored only as a keyed BLAKE3 hash in
   `mobile-devices.json` (0600, beside the settings, shared with the CLI under a file lock). Every API call needs it as
-  `Authorization: Bearer`. Revoke (Settings or `siftshot mobile revoke`) takes effect on the next request.
+  `Authorization: Bearer`. Revoke (Settings or `shotseer mobile revoke`) takes effect on the next request.
 - **Pictures and clips** load through `<img>` and `<video>`, which can't send a header, so listings carry **signed
   addresses** (`/m/<kind>/<id>?…&d=<device>&x=<expiry>&s=<signature>`). The signature is a keyed BLAKE3 over device,
   expiry and id. Addresses are valid until the end of the next UTC day, so the phone's cache keeps them for a day.
@@ -95,7 +95,7 @@ Worker that alone holds a Zone · DNS · Edit token (a Worker secret).
   pairing. The QR code is shown on the owner's screen for 10 minutes, and a code is single-use. A neighbour can see
   that a name points at a private address, and nothing more.
 - **What the public name reveals.** The name and its private address are in public DNS, and the name is in
-  Certificate Transparency logs. They say a Siftshot install exists on some private network, not where or whose.
+  Certificate Transparency logs. They say a Shotseer install exists on some private network, not where or whose.
 - **A stolen install key** can move only its own name, only to private addresses, and only place that name's
   challenge record. It can't touch any other record in the zone or point anything at the internet. With such a key
   someone on the *same* LAN could get a certificate for that name and impersonate the server, but pairing and device
@@ -106,8 +106,8 @@ Worker that alone holds a Zone · DNS · Edit token (a Worker secret).
 
 ### 5. Discovery and DNS rebinding
 
-Bonjour advertises **`_siftshot-phone._tcp`** with the address in a TXT record, for a later native app. A browser
-can't browse Bonjour, and `_siftshot._tcp` is sync's: its browser would take the phone server for a main library.
+Bonjour advertises **`_shotseer-phone._tcp`** with the address in a TXT record, for a later native app. A browser
+can't browse Bonjour, and `_shotseer._tcp` is sync's: its browser would take the phone server for a main library.
 
 Some routers drop DNS answers that are private addresses for public names (DNS-rebinding protection; dnsmasq's
 `stop-dns-rebind`, Fritz!Box, pfSense, OpenWrt). The phone then can't find the name at all, and no page of ours can
@@ -121,7 +121,7 @@ See the addendum below: tunnel mode (built in stream TUNNEL).
 
 ## Alternatives rejected
 
-- **A local CA.** Siftshot makes a private CA, the phone installs a `.mobileconfig` profile and turns on full trust
+- **A local CA.** Shotseer makes a private CA, the phone installs a `.mobileconfig` profile and turns on full trust
   under Settings › General › About › Certificate Trust Settings. This works offline at venues and needs no
   infrastructure, but it's a long setup on every phone and teaches people to trust profiles. Name constraints limit
   the damage of a stolen CA key only where iOS enforces them. The owner chose connectivity: "I would rather use
@@ -129,7 +129,7 @@ See the addendum below: tunnel mode (built in stream TUNNEL).
 - **The owner's own Cloudflare token in the app**, with a zone setting. Every user would need a domain on Cloudflare
   and a scoped token, and the app would hold a credential that can rewrite a whole zone. The broker keeps that token
   in one place and gives each install exactly one name.
-- **A wildcard certificate shared by every install** (`*.siftshot.<zone>`). Its key would have to ship to every
+- **A wildcard certificate shared by every install** (`*.shotseer.<zone>`). Its key would have to ship to every
   computer, so one leak impersonates everyone. Per-install certificates through DNS-01 keep each key on its machine.
 - **Plain HTTP on the LAN.** No share sheet with files, no service worker, no install.
 - **A native iOS app.** App Store distribution and a second code base; the PWA covers browsing and sharing.
@@ -160,8 +160,8 @@ owner asked for a tunnel mode that works with WARP on.
 
 **1. A Cloudflare Tunnel per install, made by the broker.** `POST /v1/tunnel {port}` (signed, fresh, never
 replayed, rate-limited and trust-on-first-use, like every other route) finds or makes a remotely managed tunnel
-named `siftshot-<install-id>`, sets its only ingress to `http://127.0.0.1:<port>` (anything else answers 404), points
-the proxied CNAME `siftshot-<install-id>.<zone>` → `<tunnel-id>.cfargotunnel.com`, and returns the connector's
+named `shotseer-<install-id>`, sets its only ingress to `http://127.0.0.1:<port>` (anything else answers 404), points
+the proxied CNAME `shotseer-<install-id>.<zone>` → `<tunnel-id>.cfargotunnel.com`, and returns the connector's
 token. One tunnel per install, found by its name, so asking again is idempotent; a new port only moves the ingress.
 The broker uses a second token for this (`CF_TUNNEL_TOKEN`: Account · Cloudflare Tunnel · Edit and Zone · DNS · Edit),
 so the LAN routes keep their narrower one. The daily cron removes the tunnel (its connections first) and the CNAME of
@@ -171,13 +171,13 @@ every install released after 90 days (30 since the addendum below).
 all; a secret so the repo never names a live tunnel). This differs from the LAN names on purpose. A LAN name can only point at a private address, so a stranger
 who registers an id gains nothing. A tunnel's name is public and serves whatever its connector serves, so an open
 `/v1/tunnel` would hand anyone free hosting under the owner's domain, with a Cloudflare certificate (phishing on
-`siftshot-xxxx.zackdesign.biz`). An install not on the list gets 403, and Automatic mode quietly stays on the LAN.
+`shotseer-xxxx.zackdesign.biz`). An install not on the list gets 403, and Automatic mode quietly stays on the LAN.
 A released product would gate this on the Nexxara sign-in (`register`'s `proof` seam) instead of a list.
 
-**3. The name is one level under the zone: `siftshot-<install-id>.<zone>`.** The tunnel's hostname must be proxied,
+**3. The name is one level under the zone: `shotseer-<install-id>.<zone>`.** The tunnel's hostname must be proxied,
 so the phone's TLS ends at Cloudflare's edge with Cloudflare's certificate. On the free plan that's Universal SSL,
-which covers `<zone>` and `*.<zone>` only; `<id>.siftshot.<zone>` would have no edge certificate (Advanced
-Certificate Manager or Total TLS would cost money). The LAN name `<id>.siftshot.<zone>` stays as it is for LAN mode,
+which covers `<zone>` and `*.<zone>` only; `<id>.shotseer.<zone>` would have no edge certificate (Advanced
+Certificate Manager or Total TLS would cost money). The LAN name `<id>.shotseer.<zone>` stays as it is for LAN mode,
 where the certificate is our own from Let's Encrypt. Tunnel mode needs no ACME at all.
 
 **4. cloudflared as a component.** `cloudflared` (Apache-2.0) is downloaded like uv: the newest GitHub release, the
@@ -190,7 +190,7 @@ it (choosing the mode is the ask).
 **5. The connector is a supervised child.** `mobile::tunnel::Supervisor` runs `cloudflared tunnel --no-autoupdate
 run` while a tunnel mode is on, restarts it with backoff (2 s doubling to 2 min, reset after a minute of health),
 counts its edge connections from its log ("Registered tunnel connection"), and stops it when the mode changes, the
-phone library is switched off, or Siftshot quits (`RunEvent::Exit`). Its process id is kept in
+phone library is switched off, or Shotseer quits (`RunEvent::Exit`). Its process id is kept in
 `mobile/cloudflared.pid`; a copy left by a crash is stopped at the next start, only if that process is still a
 `cloudflared`. **The token** is kept in the OS keychain (`phone library tunnel token`), so the tunnel comes up even
 when the broker can't be reached; never in the settings. It's passed in the child's environment (`TUNNEL_TOKEN`),
@@ -210,7 +210,7 @@ to `http://127.0.0.1:<tunnel_port>` (Settings `mobile.tunnel_port`, 47823), serv
   `Cf-Connecting-IP`, believed only on that loopback listener (`Api::behind_tunnel`). Otherwise every phone would
   share 127.0.0.1's ten tries.
 
-**7. Three modes** (`MobileSettings.reach`; Settings › Phone; `siftshot mobile on --mode auto|tunnel|lan`):
+**7. Three modes** (`MobileSettings.reach`; Settings › Phone; `shotseer mobile on --mode auto|tunnel|lan`):
 - **On this network** (`lan`): as before.
 - **Anywhere** (`tunnel`): only the tunnel; no LAN listeners, no LAN DNS record, no certificate of ours.
 - **Automatic** (`auto`, the default and the recommendation): both. Phones are given the tunnel's address, which
@@ -231,7 +231,7 @@ Cloudflare streams them. Responses are `Cache-Control: private`, so the edge nev
 ### Threat model
 
 - **The name is public**, like the LAN name. Unlike it, it is *reachable* from the internet: anyone can open
-  `https://siftshot-<id>.<zone>`. What they get is the web app's shell and 401s. Every `/api/` call still needs a
+  `https://shotseer-<id>.<zone>`. What they get is the web app's shell and 401s. Every `/api/` call still needs a
   paired device's bearer token. Every picture needs a signed address bound to a device that is still paired.
   Pairing needs a one-time code that the owner shows on their own screen for 10 minutes, and it's rate-limited per
   client address (Cloudflare's view) and overall. Read-only, Host and Origin checks, no CORS, and the security
@@ -248,7 +248,7 @@ Cloudflare streams them. Responses are `Cache-Control: private`, so the edge nev
   install back and the broker makes a new tunnel and token).
 - **A stolen `CF_TUNNEL_TOKEN`** (a Worker secret) can make tunnels and DNS records in the owner's account and
   zone. It's scoped to that account's tunnels and that one zone, and it's rotated without any install changing.
-- **Cloudflare Access as a second factor** (documented, not built). An Access application on `siftshot-<id>.<zone>`,
+- **Cloudflare Access as a second factor** (documented, not built). An Access application on `shotseer-<id>.<zone>`,
   with an email one-time PIN or Google login, would keep even the shell and the pairing endpoint away from anyone
   but the owner's email address. Costs: the home-screen app has its own cookie jar, so it signs in to Access on its
   own. Sessions expire (set a long session duration). The `CF_Authorization` cookie is same-origin, so `<img>`,
@@ -258,14 +258,14 @@ Cloudflare streams them. Responses are `Cache-Control: private`, so the edge nev
 
 ### Consequences
 
-- WARP on, hotel Wi-Fi, mobile data: the phone opens `https://siftshot-<id>.<zone>` and it works, as long as the Mac
-  is awake, online and running Siftshot.
+- WARP on, hotel Wi-Fi, mobile data: the phone opens `https://shotseer-<id>.<zone>` and it works, as long as the Mac
+  is awake, online and running Shotseer.
 - Pictures travel through Cloudflare in tunnel modes. They're slower than on the LAN, and full-size originals
   more so.
 - **The broker must be redeployed** with `ACCOUNT_ID` and the `TUNNEL_INSTALLS` and `CF_TUNNEL_TOKEN` secrets before a
   tunnel mode can come up (`services/dns-broker/README.md`). Until then Automatic stays on the LAN and says why.
 - New installs default to Automatic. An existing settings file keeps its `reach` (the owner's says `lan`), so the
-  switch is made in Settings › Phone or with `siftshot mobile on --mode auto`.
+  switch is made in Settings › Phone or with `shotseer mobile on --mode auto`.
 
 ## Addendum: the library timeline, picks first, and the installed app (stream PWA2, 2026-11-30)
 
@@ -307,7 +307,7 @@ with Rampset's, which has had more work as a Home Screen app (docs/research/pwa-
 ### Context
 
 Switching the phone library off stopped the server and cloudflared, but at Cloudflare everything stayed: the tunnel
-`siftshot-<id>`, its proxied CNAME `siftshot-<id>.<zone>`, the LAN A/AAAA `<id>.siftshot.<zone>`, any
+`shotseer-<id>`, its proxied CNAME `shotseer-<id>.<zone>`, the LAN A/AAAA `<id>.shotseer.<zone>`, any
 `_acme-challenge` TXT and the broker's KV `install:<id>` entry. Only the broker's 90-day expiry and its daily cron
 removed them. There was no way to say "this computer is done" (sold, wiped, or starting again), and 90 days was long
 for a public name to outlive its computer. The owner asked for both: a forget, and **30 days**, counted only from
@@ -336,7 +336,7 @@ that fails half way leaves the install registered to ask again. It is **idempote
 the id, the old key is refused. The daily cron and this route share one function, `removeInstall` (the cron finds
 the ids of released installs among the LAN records, the tunnels and the tunnel CNAMEs, then removes each).
 
-**3. Forget this computer** (Settings › Phone, behind a confirm that lists what goes; `siftshot mobile forget
+**3. Forget this computer** (Settings › Phone, behind a confirm that lists what goes; `shotseer mobile forget
 [--yes] [--dry-run] [--json]`; `mobile::forget`). In order: switch off (the app's runner waits for a tick in
 progress and stops cloudflared, so no tick that read "on" can re-create anything after the delete; the CLI waits for
 the running app to report off, then stops a leftover cloudflared); ask the broker; revoke every phone (the devices

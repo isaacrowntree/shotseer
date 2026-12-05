@@ -25,7 +25,7 @@ macro_rules! people_commands {
     };
 }
 pub(crate) use people_commands;
-use siftshot::people::{self, Model, Store};
+use shotseer::people::{self, Model, Store};
 
 /// What the UI needs to show People's state.
 #[derive(Serialize, specta::Type)]
@@ -82,7 +82,7 @@ fn status_now() -> PeopleStatus {
     } else {
         match people::load(&s) {
             // Recognising needs faces found first: without a face engine nothing new is looked at.
-            Ok((r, note)) => match siftshot::faces::Engine::why_off() {
+            Ok((r, note)) => match shotseer::faces::Engine::why_off() {
                 Some(why) => (None, Some(format!("People needs face detection. {why}"))),
                 None => (Some(r.model), note),
             },
@@ -100,8 +100,8 @@ fn status_now() -> PeopleStatus {
         wanted: people::model::wanted(&s),
         running,
         note,
-        terms: siftshot::components::ARCFACE_TERMS.into(),
-        terms_version: siftshot::components::ARCFACE_TERMS_VERSION.into(),
+        terms: shotseer::components::ARCFACE_TERMS.into(),
+        terms_version: shotseer::components::ARCFACE_TERMS_VERSION.into(),
         persons,
         faces,
     }
@@ -113,7 +113,7 @@ pub(crate) async fn people_status() -> Res<PeopleStatus> {
     tauri::async_runtime::spawn_blocking(status_now).await.map_err(err)
 }
 
-/// Switch People on or off, with the answer to "Do you use siftshot for paid or commercial
+/// Switch People on or off, with the answer to "Do you use shotseer for paid or commercial
 /// work?" (No also records that the InsightFace terms summary was shown and accepted).
 #[tauri::command]
 #[specta::specta]
@@ -124,7 +124,7 @@ pub(crate) async fn people_setup(app: AppHandle, enabled: bool, commercial: bool
         if enabled {
             s.people.commercial = Some(commercial);
             s.people.arcface_terms = (!commercial)
-                .then(|| format!("{} @ {}", siftshot::components::ARCFACE_TERMS_VERSION, chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ")));
+                .then(|| format!("{} @ {}", shotseer::components::ARCFACE_TERMS_VERSION, chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ")));
         }
         s.save().map_err(err)?;
         if enabled {
@@ -202,7 +202,7 @@ fn changed(app: &AppHandle, photos: Vec<String>) {
     if Settings::load().people.xmp_names && !photos.is_empty() {
         std::thread::spawn(move || {
             for p in photos {
-                siftshot::xmp::after_change(Path::new(&p), siftshot::xmp::Force::default());
+                shotseer::xmp::after_change(Path::new(&p), shotseer::xmp::Force::default());
             }
         });
     }
@@ -357,7 +357,7 @@ pub(crate) fn spawn_people(app: AppHandle) {
                 d % 16 != 0 || Settings::load().people.enabled
             });
             if let Err(e) = &r {
-                tracing::warn!("siftshot: people: {e:#}");
+                tracing::warn!("shotseer: people: {e:#}");
             }
             let _ = PeopleProgressEvent(0usize, 0usize).emit(&app);
             let _ = PeopleChangedEvent(()).emit(&app);

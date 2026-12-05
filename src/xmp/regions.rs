@@ -1,8 +1,8 @@
 //! People's face regions as MWG regions (P-X1, the Metadata Working Group's `mwg-rs:Regions`),
 //! which Lightroom Classic, LightCraft, digiKam and Photo Mechanic read as named faces. Written only
 //! for named people and only while the user shares names (`people.xmp_names`); with names off,
-//! the regions siftshot wrote are taken out again. siftshot owns the property only while it is
-//! exactly what siftshot wrote (`siftshot:Regions`, a hash): regions drawn or named in another app
+//! the regions shotseer wrote are taken out again. shotseer owns the property only while it is
+//! exactly what shotseer wrote (`shotseer:Regions`, a hash): regions drawn or named in another app
 //! are never replaced. [`read`] gives any sidecar's named regions back (for People to take names
 //! from).
 //!
@@ -25,10 +25,10 @@ pub struct Face {
     pub rect: [f32; 4],
 }
 
-/// What siftshot wants for a photo's regions.
+/// What shotseer wants for a photo's regions.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub enum Faces {
-    /// Names not shared: take out the regions siftshot wrote.
+    /// Names not shared: take out the regions shotseer wrote.
     #[default]
     Off,
     /// Not known (People has no store here): leave whatever is there.
@@ -103,7 +103,7 @@ pub(super) fn merge(d: &mut Doc, want: &Faces, m: &mut Merged) -> Result<()> {
         _ => None,
     };
     let Some((faces, o)) = faces else {
-        // Nothing to write: take out only what siftshot wrote.
+        // Nothing to write: take out only what shotseer wrote.
         if let Some((p, i, _)) = cur
             && owned
             && marker.is_some()
@@ -212,7 +212,7 @@ pub fn match_names(regions: &[Face], faces: &[(i64, [f32; 4])]) -> Vec<(i64, Str
 }
 
 /// People read back from sidecars (P-X1): a named region in a photo's sidecar (written by
-/// Lightroom, digiKam, or siftshot elsewhere) names the person whose face it covers, if that
+/// Lightroom, digiKam, or shotseer elsewhere) names the person whose face it covers, if that
 /// person has no name yet. Never renames someone named. Returns how many people got a name.
 pub fn take_names(store: &crate::people::Store, photos: &[std::path::PathBuf]) -> Result<usize> {
     let mut named = 0;
@@ -278,15 +278,15 @@ mod tests {
         let (again, m2) = run(&out, &Faces::Set(vec![maria], 1));
         assert!(m2.changes.is_empty());
         assert_eq!(again, out);
-        // Names no longer shared: siftshot's regions go.
+        // Names no longer shared: shotseer's regions go.
         let (off, m3) = run(&out, &Faces::Off);
-        assert!(!off.contains("mwg-rs:Regions") && !off.contains("siftshot:Regions"), "{off}");
+        assert!(!off.contains("mwg-rs:Regions") && !off.contains("shotseer:Regions"), "{off}");
         assert_eq!(m3.changes, ["face regions removed"]);
     }
 
     #[test]
     fn regions_from_another_app_are_never_replaced_but_are_read() {
-        // digiKam/Lightroom style: element form, a name siftshot didn't write.
+        // digiKam/Lightroom style: element form, a name shotseer didn't write.
         let theirs = EMPTY.replace(
             "   xmp:Rating=\"3\">",
             "   xmp:Rating=\"3\" xmlns:mwg-rs=\"http://www.metadataworkinggroup.com/schemas/regions/\" xmlns:stArea=\"http://ns.adobe.com/xmp/sType/Area#\">\n   <mwg-rs:Regions rdf:parseType=\"Resource\"><mwg-rs:RegionList><rdf:Bag><rdf:li rdf:parseType=\"Resource\"><mwg-rs:Name>Juan</mwg-rs:Name><mwg-rs:Type>Face</mwg-rs:Type><mwg-rs:Area stArea:x=\"0.5\" stArea:y=\"0.5\" stArea:w=\"0.2\" stArea:h=\"0.2\" stArea:unit=\"normalized\"/></rdf:li></rdf:Bag></mwg-rs:RegionList></mwg-rs:Regions>",

@@ -11,7 +11,7 @@
 //!   soon as anything new happens; an error that ends a job (signed out, no access, storage full)
 //!   stops sending and says why. The site knows each photo by its content hash, so a frame sent
 //!   again is never added twice. Stopping finishes what's queued, or leaves the job resumable from
-//!   the Publish sheet (`siftshot publish nexxara upload --resume`).
+//!   the Publish sheet (`shotseer publish nexxara upload --resume`).
 //! - Only reads the library (flags, the cull, the photos); the job lives beside the settings.
 
 use super::{Cancel, Destination, Job, Publisher, SendAs, Share, State};

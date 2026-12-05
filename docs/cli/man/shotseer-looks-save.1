@@ -1,0 +1,28 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-looks-save 1  "save " 
+.SH NAME
+shotseer\-looks\-save \- Save a photo\*(Aqs edit as a look of yours (a look of that name is replaced)
+.SH SYNOPSIS
+\fBshotseer looks save\fR [\fB\-\-tools\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fB\-\-from\fR> <\fINAME\fR> 
+.SH DESCRIPTION
+Save a photo\*(Aqs edit as a look of yours (a look of that name is replaced)
+.SH OPTIONS
+.TP
+\fB\-\-from\fR \fI<FROM>\fR
+The photo whose edit it takes
+.TP
+\fB\-\-tools\fR \fI<TOOLS>\fR [default: light,colour]
+What it carries, comma\-separated: profile, light (with Presence: Pop, Sheen, Mist, Halation), colour, lens, mask (a subject mask following the people makes it per\-photo)
+.TP
+\fB\-n\fR, \fB\-\-dry\-run\fR
+Say what would be saved; save nothing
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fINAME\fR>
+What to call it

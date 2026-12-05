@@ -4,7 +4,7 @@
 //! (server, gallery, photo path) with the remote id and the idempotency key it went with.
 //! Written after every batch for every photo that's in the gallery (sent, already there or
 //! replaced), and by `publish nexxara match` for photos matched by file name. Never in the
-//! library's `.siftshot` (it describes a website, not the photo), so it isn't a per-photo store:
+//! library's `.shotseer` (it describes a website, not the photo), so it isn't a per-photo store:
 //! a photo moved since is found again by its file name.
 
 use anyhow::Result;
@@ -58,7 +58,7 @@ pub fn path_beside(jobs: &Path) -> PathBuf {
     jobs.with_file_name(FILE)
 }
 
-/// The records file for the jobs folder Siftshot uses.
+/// The records file for the jobs folder Shotseer uses.
 pub fn default_path() -> PathBuf {
     path_beside(&super::jobs_dir())
 }

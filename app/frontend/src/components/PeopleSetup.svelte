@@ -23,7 +23,7 @@
   function forget() {
     app.confirm = {
       title: "Forget all faces?",
-      body: "Every face Siftshot found, its identity data and every name you gave are deleted from this library, and People is switched off. Your photos aren't touched.",
+      body: "Every face Shotseer found, its identity data and every name you gave are deleted from this library, and People is switched off. Your photos aren't touched.",
       items: [],
       go: "Forget all faces",
       onGo: async () => {
@@ -46,7 +46,7 @@
     </div>
     {#if value.enabled}
       <div class="srow stack q" role="radiogroup" aria-labelledby="set-people-q">
-        <span class="legend" id="set-people-q">Do you use Siftshot for paid or commercial work?</span>
+        <span class="legend" id="set-people-q">Do you use Shotseer for paid or commercial work?</span>
         <span class="answers">
           <label class="check"><input type="radio" name="people-commercial" id="set-people-no" checked={!commercial} onchange={() => (commercial = false)} />No</label>
           <label class="check"><input type="radio" name="people-commercial" id="set-people-yes" checked={commercial} onchange={() => (commercial = true)} />Yes</label>

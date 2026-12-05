@@ -1,4 +1,4 @@
-//! ImageCaptureCore: an `ICDeviceBrowser` finds local cameras, siftshot opens a session on each and
+//! ImageCaptureCore: an `ICDeviceBrowser` finds local cameras, shotseer opens a session on each and
 //! downloads every file the camera adds once its content catalog is complete (items reported before
 //! that are what's already on the card). Some bodies (Nikon) can take up to a minute before the
 //! catalog completes and new shots are reported; nothing times out meanwhile.
@@ -64,7 +64,7 @@ define_class!(
     // SAFETY: NSObject has no subclassing requirements; Delegate has no Drop.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "SiftshotTetherDelegate"]
+    #[name = "ShotseerTetherDelegate"]
     #[ivars = Ivars]
     struct Delegate;
 

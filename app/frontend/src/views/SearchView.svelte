@@ -121,7 +121,7 @@
   </p>
   {#if nothing}
     <div class="empty" id="search-empty"><h2>Nothing found</h2>
-      <p>{res.ai === "off" ? "No day, file, keyword or caption has those words. With the AI download, Siftshot also finds what's in the photos." : res.analysed ? "Try other words: a place, an event, “red car”, “kids on the beach”." : "Siftshot is still analysing your library; search by look works on analysed photos."}</p>
+      <p>{res.ai === "off" ? "No day, file, keyword or caption has those words. With the AI download, Shotseer also finds what's in the photos." : res.analysed ? "Try other words: a place, an event, “red car”, “kids on the beach”." : "Shotseer is still analysing your library; search by look works on analysed photos."}</p>
     </div>
   {/if}
   <div class="days">

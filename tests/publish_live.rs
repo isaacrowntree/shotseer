@@ -7,12 +7,12 @@
 //! and waits on the session's own status reports, never on time.
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
 
-use siftshot::publish::fake::{EDITION, FakeNexxara};
-use siftshot::publish::live::{FrameState, Live, LiveStatus, Options, session_job};
-use siftshot::publish::nexxara::Nexxara;
-use siftshot::publish::secrets::FileStore;
-use siftshot::publish::{self, Backoff, Cancel, Destination, Job, Publisher, SendAs, Share, State};
-use siftshot::testkit::{Exif, photo_in, picture};
+use shotseer::publish::fake::{EDITION, FakeNexxara};
+use shotseer::publish::live::{FrameState, Live, LiveStatus, Options, session_job};
+use shotseer::publish::nexxara::Nexxara;
+use shotseer::publish::secrets::FileStore;
+use shotseer::publish::{self, Backoff, Cancel, Destination, Job, Publisher, SendAs, Share, State};
+use shotseer::testkit::{Exif, photo_in, picture};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -34,7 +34,7 @@ fn world() -> World {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("Photos");
     let day = root.join("2026").join("2026-11-29");
-    std::fs::create_dir_all(root.join(".siftshot")).unwrap();
+    std::fs::create_dir_all(root.join(".shotseer")).unwrap();
     std::fs::create_dir_all(&day).unwrap();
     World {
         secrets: dir.path().join("secrets.json"),
@@ -72,7 +72,7 @@ impl World {
     }
     fn sign_in(&self) -> Nexxara {
         let n = self.nexxara();
-        let code = n.begin_sign_in("Siftshot on test").unwrap();
+        let code = n.begin_sign_in("Shotseer on test").unwrap();
         assert!(self.fake.approve(&code.user_code, true));
         n.finish_sign_in(&code, &Cancel::new()).unwrap();
         n
@@ -103,15 +103,15 @@ impl World {
         }
     }
     fn flag(&self, file: &Path, f: Option<&str>) {
-        siftshot::library::set_flag(file, f).unwrap();
+        shotseer::library::set_flag(file, f).unwrap();
     }
 }
 
-fn frame<'a>(s: &'a LiveStatus, name: &str) -> Option<&'a siftshot::publish::live::Frame> {
+fn frame<'a>(s: &'a LiveStatus, name: &str) -> Option<&'a shotseer::publish::live::Frame> {
     s.frames.iter().find(|f| f.name == name)
 }
 
-/// The photos' bytes (sidecars and Siftshot's records aside): live publishing only reads them.
+/// The photos' bytes (sidecars and Shotseer's records aside): live publishing only reads them.
 fn photo_bytes(day: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut v: Vec<_> = std::fs::read_dir(day)
         .unwrap()
@@ -319,7 +319,7 @@ fn a_restart_mid_shoot_carries_on_the_same_job() {
     live.recheck();
     let s = seen.until("one sent, one waiting", |s| s.sent == 1 && s.waiting == 1);
     let id = s.job.clone().unwrap();
-    // Siftshot quits mid-shoot, the session never ended: the job file as it was saved then.
+    // Shotseer quits mid-shoot, the session never ended: the job file as it was saved then.
     let file = w.jobs.join(format!("{id}.json"));
     let as_saved = std::fs::read(&file).unwrap();
     assert_eq!(publish::load_job(&w.jobs, &id).unwrap().held, [batch[1].display().to_string()]);

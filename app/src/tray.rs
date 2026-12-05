@@ -16,7 +16,7 @@ pub(crate) fn show_main(app: &AppHandle) {
 /// The tray / menu bar icon's menu: open, inserted cards, sync, updates, settings, quit.
 pub(crate) fn tray_menu(app: &AppHandle, cards: &[PathBuf]) -> tauri::Result<Menu<tauri::Wry>> {
     use tauri::menu::{CheckMenuItemBuilder, MenuBuilder, MenuItemBuilder};
-    let mut m = MenuBuilder::new(app).item(&MenuItemBuilder::with_id("open", "Open Siftshot").build(app)?);
+    let mut m = MenuBuilder::new(app).item(&MenuItemBuilder::with_id("open", "Open Shotseer").build(app)?);
     // Stream PHONE: the phone library's switch (ADR 0024), with where it can be reached from now
     // (stream DESKUI: "Phone Library: Online (anywhere)").
     let reach = crate::mobile::reach_now();
@@ -36,7 +36,7 @@ pub(crate) fn tray_menu(app: &AppHandle, cards: &[PathBuf]) -> tauri::Result<Men
         if updates == "Updates Available…" {
             m = m.separator().item(&MenuItemBuilder::with_id("tray-updates", updates).build(app)?);
         }
-        return m.separator().item(&phone).separator().item(&MenuItemBuilder::with_id("quit", "Quit Siftshot").build(app)?).build();
+        return m.separator().item(&phone).separator().item(&MenuItemBuilder::with_id("quit", "Quit Shotseer").build(app)?).build();
     }
     let settings = "Settings";
     m.separator()
@@ -45,14 +45,14 @@ pub(crate) fn tray_menu(app: &AppHandle, cards: &[PathBuf]) -> tauri::Result<Men
         .item(&MenuItemBuilder::with_id("tray-settings", settings).build(app)?)
         .item(&phone)
         .separator()
-        .item(&MenuItemBuilder::with_id("quit", "Quit Siftshot").build(app)?)
+        .item(&MenuItemBuilder::with_id("quit", "Quit Shotseer").build(app)?)
         .build()
 }
 
 /// The tray's phone item: its switch's name and, while on, where phones can reach it from.
 pub(crate) fn phone_label(r: &crate::mobile::PhoneReach) -> String {
     use crate::mobile::Reachable::*;
-    use siftshot::mobile::Reach;
+    use shotseer::mobile::Reach;
     let mode = match r.reach {
         Reach::Auto => "Automatic",
         Reach::Tunnel => "Anywhere",
@@ -93,7 +93,7 @@ pub(crate) fn spawn_card_watcher(app: AppHandle, start_hidden: bool) {
     std::thread::spawn(move || {
         let mut stamp = ledger_stamp();
         let mut tick = 0u32;
-        // Cards already in when Siftshot starts hidden (at login) are offered, but don't pop the window up.
+        // Cards already in when Shotseer starts hidden (at login) are offered, but don't pop the window up.
         // stream MAC: macOS decides "hidden at login" as it finishes launching; DiskArbitration
         // wakes this loop when a card mounts (the 2 s wait stays as the poll).
         let mut quiet = start_hidden || crate::platform::hidden_start();
@@ -251,7 +251,7 @@ pub(crate) fn refresh_tray(app: &AppHandle) {
     let _ = tray.set_icon_as_template(cfg!(target_os = "macos"));
     let w = update::pending();
     let tip =
-        if w.app.is_some() || !w.components.is_empty() { "Siftshot: updates available" } else { "Siftshot: waiting for a camera card" };
+        if w.app.is_some() || !w.components.is_empty() { "Shotseer: updates available" } else { "Shotseer: waiting for a camera card" };
     // Stream DESKUI: while the phone library is on, the tooltip says where it can be reached from.
     let r = crate::mobile::reach_now();
     let tip = if r.on { format!("{tip}\n{}", phone_label(&r)) } else { tip.to_string() };

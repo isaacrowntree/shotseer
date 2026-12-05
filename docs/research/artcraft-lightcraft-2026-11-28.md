@@ -1,10 +1,10 @@
-# LightCraft (ArtCraft) vs siftshot: what to learn, reuse or skip
+# LightCraft (ArtCraft) vs shotseer: what to learn, reuse or skip
 
 Read-only study of 28 Nov 2026. Sources are shallow clones: `storytold/lightcraft` @ `6a165c7`, `storytold/photocraft`, `storytold/craft-libs` @ HEAD (LightCraft pins `b2d2a1e9`), and `storytold/craft-wiki`. They are in
 `/private/tmp/claude-501/-Users-isaacrowntree-src-personal/a94ca3c4-5a1e-411c-a1d7-a3caf51ce079/scratchpad/artcraft/`.
 
 - Unless marked otherwise, paths are relative to `lightcraft/`. `craft-libs/…` means the shared library repo.
-- siftshot paths are relative to `~/src/personal/siftshot`.
+- shotseer paths are relative to `~/src/personal/shotseer`.
 - Nothing was built or run. All numbers come from LightCraft's own docs and tests, not from measurements of mine.
 
 ---
@@ -26,13 +26,13 @@ Read-only study of 28 Nov 2026. Sources are shallow clones: `storytold/lightcraf
 - No macOS test leg in CI.
 - No GPU tests in CI.
 
-**Licence.** LightCraft, PhotoCraft and craft-libs are all **MIT OR Apache-2.0** (`LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE`, workspace `license`). That is the same as siftshot, so code can legally be copied or depended on with attribution. GitHub's API reports "Apache-2.0" only because it detected one of the two files. Exceptions are in §10.
+**Licence.** LightCraft, PhotoCraft and craft-libs are all **MIT OR Apache-2.0** (`LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE`, workspace `license`). That is the same as shotseer, so code can legally be copied or depended on with attribution. GitHub's API reports "Apache-2.0" only because it detected one of the two files. Exceptions are in §10.
 
-**Where siftshot is already ahead:**
-- **Lightroom round trip.** siftshot *writes* `crs:` develop settings and `xmpDM:pick`. LightCraft writes neither: it uses a private `lc:flag` and `lc:settings` JSON, so Lightroom can't see LightCraft's flags or edits.
-- **Culling.** siftshot has faces, eyes, aesthetics, taste learning and people. LightCraft has a 138-line classical focus/burst scorer (`crates/pipeline/src/cull.rs`).
+**Where shotseer is already ahead:**
+- **Lightroom round trip.** shotseer *writes* `crs:` develop settings and `xmpDM:pick`. LightCraft writes neither: it uses a private `lc:flag` and `lc:settings` JSON, so Lightroom can't see LightCraft's flags or edits.
+- **Culling.** shotseer has faces, eyes, aesthetics, taste learning and people. LightCraft has a 138-line classical focus/burst scorer (`crates/pipeline/src/cull.rs`).
 - **Camera-card import, tethering and travel sync.** LightCraft has no tethering (gap #17) and no sync.
-- **Edits follow renames.** siftshot keeps identity by content and carries all per-photo records on rename. LightCraft identity is path-only once a file moves outside the app.
+- **Edits follow renames.** shotseer keeps identity by content and carries all per-photo records on rename. LightCraft identity is path-only once a file moves outside the app.
 - **Multi-platform UI testing with real input.**
 
 **Where LightCraft is far ahead:**
@@ -46,7 +46,7 @@ Read-only study of 28 Nov 2026. Sources are shallow clones: `storytold/lightcraf
 
 **Top recommendations** (detail in §11):
 1. **Process versions for `Edit`** (adopt the idea).
-2. **Read Lightroom's `crs:` back into siftshot** (adapt `craft-crs` or its mapping table).
+2. **Read Lightroom's `crs:` back into shotseer** (adapt `craft-crs` or its mapping table).
 3. **A Rust-side command registry** driving keys, menus, a command palette and an automation/MCP surface (adapt).
 4. **Ranged embedded-preview reads plus a never-persisted derived index** for big libraries over NAS/USB (adopt).
 5. **Engineering gates:** crate-root `deny(unwrap_used, panic…)` and `forbid(unsafe)` with a named allowlist, a hostile-input sweep, `skip!` reporting, and corpus manifests pinned by hash (adopt).
@@ -122,7 +122,7 @@ Read-only study of 28 Nov 2026. Sources are shallow clones: `storytold/lightcraf
 
 **DNG:** lossless Convert to DNG and Render to DNG (`crates/raw/src/dngwrite.rs`).
 
-### siftshot today
+### shotseer today
 
 From ADR 0005, `src/xmp/mod.rs` (1,575 lines), `src/xmp/doc.rs` and `src/lightroom.rs`.
 
@@ -135,30 +135,30 @@ From ADR 0005, `src/xmp/mod.rs` (1,575 lines), `src/xmp/doc.rs` and `src/lightro
   - `crs:RetouchAreas` for dust
   - LensProfile defaults
   - keywords, IPTC, and opt-in AI or People keywords
-- The merge is byte-preserving with **ownership markers under `siftshot:`**. siftshot replaces a group only when Lightroom's value is neutral, is still what siftshot wrote, or the user just changed it in siftshot (`Force`). Otherwise Lightroom wins.
+- The merge is byte-preserving with **ownership markers under `shotseer:`**. shotseer replaces a group only when Lightroom's value is neutral, is still what shotseer wrote, or the user just changed it in shotseer (`Force`). Otherwise Lightroom wins.
 - **Catalog awareness.** The writer holds sidecars for photos already in a Lightroom catalog (`in_lightroom`, `held_for_lightroom`, `tests/xmp_catalog.rs`).
-- `lightroom::relink` rewrites `.lrcat` paths after siftshot moves files. It refuses to run while the lock is held, backs up first, and verifies afterwards.
+- `lightroom::relink` rewrites `.lrcat` paths after shotseer moves files. It refuses to run while the lock is held, backs up first, and verifies afterwards.
 
-**Reading:** only **marks** come back (`lightroom_marks`, `read_back`). Lightroom's `crs:` edits are not read into siftshot.
+**Reading:** only **marks** come back (`lightroom_marks`, `read_back`). Lightroom's `crs:` edits are not read into shotseer.
 
 **Not done:** presets, `.lrcat` import, and DNG writing.
 
 ### Verdict
 
-siftshot's write side and conflict model are **better than LightCraft's** for a "cull here, develop in Lightroom" workflow:
+shotseer's write side and conflict model are **better than LightCraft's** for a "cull here, develop in Lightroom" workflow:
 - per-group ownership markers versus LightCraft's whole-namespace ownership;
 - real `crs:` and `xmpDM:pick` versus private fields.
 
-The gap is **reading**. siftshot can't show or keep a photo's Lightroom edit.
+The gap is **reading**. shotseer can't show or keep a photo's Lightroom edit.
 
 | Rank | Recommendation | Verdict | Why |
 |---|---|---|---|
-| 1 | **Read `crs:` develop settings back.** Map Exposure/Contrast/Highlights/Shadows/Vibrance/Saturation/WB/crop/angle into `Edit` when siftshot has no edit of its own, and render a "Lightroom edit (approximate)" badge. Reuse `craft-libs/crates/crs` (645 lines; reads and writes `crs:` numbers, curves and crop; depends on `craft-metadata` and `craft-xml`), or copy its field table and `docs/xmp-interop.md` §"Reading crs:" as the spec. | **Adapt** | Fills siftshot's main interop hole. siftshot already has the XML tree (`xmp::doc`), so copying the *mapping* is lighter than taking three git crates. |
-| 2 | **Back up an unparseable sidecar** to `.xmp.bak-<ts>` before any rewrite, instead of only skipping it. | Adopt | Cheap. Today siftshot leaves such sidecars alone, which is safe; the backup only matters if a "repair" option is ever added. |
+| 1 | **Read `crs:` develop settings back.** Map Exposure/Contrast/Highlights/Shadows/Vibrance/Saturation/WB/crop/angle into `Edit` when shotseer has no edit of its own, and render a "Lightroom edit (approximate)" badge. Reuse `craft-libs/crates/crs` (645 lines; reads and writes `crs:` numbers, curves and crop; depends on `craft-metadata` and `craft-xml`), or copy its field table and `docs/xmp-interop.md` §"Reading crs:" as the spec. | **Adapt** | Fills shotseer's main interop hole. shotseer already has the XML tree (`xmp::doc`), so copying the *mapping* is lighter than taking three git crates. |
+| 2 | **Back up an unparseable sidecar** to `.xmp.bak-<ts>` before any rewrite, instead of only skipping it. | Adopt | Cheap. Today shotseer leaves such sidecars alone, which is safe; the backup only matters if a "repair" option is ever added. |
 | 3 | **Skip packets with `crs:AlreadyApplied="True"`** (baked-in exports) when reading. | Adopt | One line, and avoids double-applying an edit. |
-| 4 | **Rank shared-stem files** (raw first, then `<file>.xmp` for the others) so a JPEG-only sibling of a RAW+JPEG pair can carry its own sidecar if ever needed. | Skip for now | siftshot deliberately keys a pair to the RAW, and Lightroom reads only stem sidecars for raws. |
-| 5 | **`.lrcat` import** through a page reader. | Skip (or a small read-only subset) | siftshot already opens `.lrcat` with rusqlite (bundled C SQLite, fine under its licence policy). A *read-only "pull Lightroom picks/stars/labels/keywords"* using rusqlite is the only part worth doing, and it fits ROADMAP's "warn about catalog-only metadata". |
-| 6 | **Preset import** (`.xmp`/`.lrtemplate`). | Skip | siftshot's `Edit` has 10 sliders; presets would mostly be "unmapped". |
+| 4 | **Rank shared-stem files** (raw first, then `<file>.xmp` for the others) so a JPEG-only sibling of a RAW+JPEG pair can carry its own sidecar if ever needed. | Skip for now | shotseer deliberately keys a pair to the RAW, and Lightroom reads only stem sidecars for raws. |
+| 5 | **`.lrcat` import** through a page reader. | Skip (or a small read-only subset) | shotseer already opens `.lrcat` with rusqlite (bundled C SQLite, fine under its licence policy). A *read-only "pull Lightroom picks/stars/labels/keywords"* using rusqlite is the only part worth doing, and it fits ROADMAP's "warn about catalog-only metadata". |
+| 6 | **Preset import** (`.xmp`/`.lrtemplate`). | Skip | shotseer's `Edit` has 10 sliders; presets would mostly be "unmapped". |
 
 ---
 
@@ -186,9 +186,9 @@ The gap is **reading**. siftshot can't show or keep a photo's Lightroom edit.
 
 **Process versions** (`docs/process-versions.md`). The rule: "A change that alters how existing settings render ships as a new process. V1 is frozen." There are V1–V14. Cache keys include the process.
 
-### siftshot today
+### shotseer today
 
-- `<library>/.siftshot/edits.json`, keyed by library-relative path of the shot's key file (the RAW of a pair).
+- `<library>/.shotseer/edits.json`, keyed by library-relative path of the shot's key file (the RAW of a pair).
 - Writes are atomic (temp file, rename), and the `records::touch` bookkeeping feeds sync.
 - `Edit::sanitize` clamps hostile values.
 - Renames, tidy, segments and sync carry `PER_PHOTO` records.
@@ -199,10 +199,10 @@ The gap is **reading**. siftshot can't show or keep a photo's Lightroom edit.
 
 | Rank | Recommendation | Verdict | Why |
 |---|---|---|---|
-| 1 | **Process versions.** Add `process: u16` to `Edit`. Freeze the maths behind each number in `develop.rs` *and* `gldevelop.ts`, and give new edits the latest. A retune ships as a new process instead of silently changing every saved photo. | **Adopt** | ADR 0001 forbids discarding library data, but today any change to `tone()` or `gldevelop.ts` silently changes every past edit and export, and the XMP `crs:` equivalence drifts. This is the most important idea in LightCraft for siftshot. It costs a match arm per changed operator. |
-| 2 | **Fsync before rename everywhere.** These do `std::fs::write` then `rename` with no `sync_all`:<br>• `src/develop.rs:317-320` (`edits.json`)<br>• `src/library.rs:452-454` (the shared writer behind `flags`, `ratings`, `labels`, `keywords`, `iptc`)<br>• `src/library.rs:277` (`hashes.tsv`)<br>siftshot already has fsyncing helpers that do it right: `records::write_atomic` and `xmp::write_atomic`. LightCraft's `safe_file.rs` and craft-libs' `craft-atomic` do the same. | **Adopt** | `edits.json` and `flags.json` each hold a whole library's data in one file. A power cut, or yanking a USB library drive, after a rename without fsync can leave them truncated or empty on some filesystems. The fix is to switch these calls to `records::write_atomic`. |
-| 3 | **Per-photo history plus named snapshots** stored next to edits (e.g. `.siftshot/history.json`, capped), surviving restarts. | Adapt, later | Useful once develop grows. Session undo is enough for culling. |
-| 4 | **Virtual copies.** | Skip | Doesn't fit siftshot's "a shot is a file pair" model and complicates XMP and sync. |
+| 1 | **Process versions.** Add `process: u16` to `Edit`. Freeze the maths behind each number in `develop.rs` *and* `gldevelop.ts`, and give new edits the latest. A retune ships as a new process instead of silently changing every saved photo. | **Adopt** | ADR 0001 forbids discarding library data, but today any change to `tone()` or `gldevelop.ts` silently changes every past edit and export, and the XMP `crs:` equivalence drifts. This is the most important idea in LightCraft for shotseer. It costs a match arm per changed operator. |
+| 2 | **Fsync before rename everywhere.** These do `std::fs::write` then `rename` with no `sync_all`:<br>• `src/develop.rs:317-320` (`edits.json`)<br>• `src/library.rs:452-454` (the shared writer behind `flags`, `ratings`, `labels`, `keywords`, `iptc`)<br>• `src/library.rs:277` (`hashes.tsv`)<br>shotseer already has fsyncing helpers that do it right: `records::write_atomic` and `xmp::write_atomic`. LightCraft's `safe_file.rs` and craft-libs' `craft-atomic` do the same. | **Adopt** | `edits.json` and `flags.json` each hold a whole library's data in one file. A power cut, or yanking a USB library drive, after a rename without fsync can leave them truncated or empty on some filesystems. The fix is to switch these calls to `records::write_atomic`. |
+| 3 | **Per-photo history plus named snapshots** stored next to edits (e.g. `.shotseer/history.json`, capped), surviving restarts. | Adapt, later | Useful once develop grows. Session undo is enough for culling. |
+| 4 | **Virtual copies.** | Skip | Doesn't fit shotseer's "a shot is a file pair" model and complicates XMP and sync. |
 | 5 | **Background availability worker** for offline volumes. | Already have | `catalog` plus the offline `thumb://?s=&m=` covers this. |
 
 ---
@@ -252,7 +252,7 @@ The gap is **reading**. siftshot can't show or keep a photo's Lightroom edit.
 - The 100k grid test is still pending.
 - Import hashes every raw whole: ~1 s for a 25 MB file over a NAS. They list this as a gap.
 
-### siftshot today
+### shotseer today
 
 - **Library data:** per-photo JSON maps (`flags`, `ratings`, `labels`, `keywords`, `iptc`, `edits`) plus the `imported.tsv` ledger, the BLAKE3 content index, and the catalog JSON per library for offline browsing.
 - **Collections:** smart collections are a flat `Query` over flags, stars, labels, dates, camera, lens, folder, text and people (`src/collections.rs`).
@@ -263,14 +263,14 @@ The gap is **reading**. siftshot can't show or keep a photo's Lightroom edit.
 | Rank | Recommendation | Verdict | Why |
 |---|---|---|---|
 | 1 | **Never-persisted derived indexes** (`OnceLock` maps rebuilt on load, updated on each write) for folder→photos, label→photos and keyword→photos behind smart collections and filters. | **Adopt** | Removes repeated whole-map scans as libraries reach 50–100k. It is pure Rust, small, and needs no format change (fits ADR 0001). |
-| 2 | **Cheap-key first, full hash later.** LightCraft's gap #26 shows the cost of hashing whole raws at import and browse time. siftshot already keys thumbnails cheaply; make sure no browse path waits on BLAKE3 of a whole file from a NAS or card (import verify needs the full hash; browse doesn't). | Adopt (check) | LightCraft measured ~1 s per 25 MB file over SMB. |
-| 3 | **Two-phase move** for tether "move mode" and any future "move from card": hard link or verified copy, commit records, then delete the source. | Adopt | siftshot's tether import already moves. Make sure the source is deleted only after `imported.tsv` and the records are fsynced. |
+| 2 | **Cheap-key first, full hash later.** LightCraft's gap #26 shows the cost of hashing whole raws at import and browse time. shotseer already keys thumbnails cheaply; make sure no browse path waits on BLAKE3 of a whole file from a NAS or card (import verify needs the full hash; browse doesn't). | Adopt (check) | LightCraft measured ~1 s per 25 MB file over SMB. |
+| 3 | **Two-phase move** for tether "move mode" and any future "move from card": hard link or verified copy, commit records, then delete the source. | Adopt | shotseer's tether import already moves. Make sure the source is deleted only after `imported.tsv` and the records are fsynced. |
 | 4 | **Fielded search tokens** (`rating:>=3`, `camera:a7`, `lens:35`, `person:"…"`) in the search box, falling through to SigLIP text for the rest. | Adapt | Collections already have the predicates. A parser gives power users a keyboard path. |
 | 5 | **Nested rule groups** (All/Any/None) for smart collections. | Adapt, later | Flat queries cover most culling needs. |
-| 6 | **Rename templates** shared by import, export and rename. | Adapt | siftshot's export writes `<stem>.jpg` only. Wedding and event users expect `{date}_{seq}`. |
-| 7 | **Journal plus snapshot catalog.** | Skip (for now) | siftshot's per-photo JSON files are simple, diffable and synced per record. Move to a journal only if write amplification of large `flags.json` files shows up in profiles; LightCraft's design (CRC per record, torn-tail truncate, background compaction, keep old formats) is the model if so. |
-| 8 | **Thumbnail files under a non-picture extension.** | Adopt (trivial) | Keeps OS photo apps and Spotlight previews from indexing siftshot's cache, if they currently do. |
-| 9 | **Smart previews** for offline editing. | Adapt, later | siftshot already browses offline from cached rungs. A 2560 rung plus `Edit` lets you edit offline if `gldevelop` runs on the cached rung. |
+| 6 | **Rename templates** shared by import, export and rename. | Adapt | shotseer's export writes `<stem>.jpg` only. Wedding and event users expect `{date}_{seq}`. |
+| 7 | **Journal plus snapshot catalog.** | Skip (for now) | shotseer's per-photo JSON files are simple, diffable and synced per record. Move to a journal only if write amplification of large `flags.json` files shows up in profiles; LightCraft's design (CRC per record, torn-tail truncate, background compaction, keep old formats) is the model if so. |
+| 8 | **Thumbnail files under a non-picture extension.** | Adopt (trivial) | Keeps OS photo apps and Spotlight previews from indexing shotseer's cache, if they currently do. |
+| 9 | **Smart previews** for offline editing. | Adapt, later | shotseer already browses offline from cached rungs. A 2560 rung plus `Edit` lets you edit offline if `gldevelop` runs on the cached rung. |
 
 ---
 
@@ -328,7 +328,7 @@ The gap is **reading**. siftshot can't show or keep a photo's Lightroom edit.
 - Measured on a 24 MP ARW: exposure drag 3.9 ms (GPU) vs 22–42 ms (CPU); export 0.3 s vs 1.0–1.4 s.
 - The equivalence tests do **not** run in CI.
 
-### siftshot today
+### shotseer today
 
 - Develop runs on the **camera's embedded full-size JPEG**: 8-bit `RgbImage`, with rayon (`src/develop.rs`).
 - WebGL preview mirror in `gldevelop.ts`, `glens.ts` and `gldust.ts`, checked by the UI e2e.
@@ -338,12 +338,12 @@ The gap is **reading**. siftshot can't show or keep a photo's Lightroom edit.
 
 | Rank | Recommendation | Verdict | Why |
 |---|---|---|---|
-| 1 | **CPU is the oracle, GPU is the mirror, and the shared tables are generated.** Generate `gldevelop.ts` constants (tone LUTs, curve knots, lens table layout, matrices) from Rust at build time, the way specta already generates bindings, and keep a numeric parity test with explicit LSB bounds. | **Adopt** | siftshot already maintains the maths twice (CLAUDE.md rule). Generation removes a class of drift bugs. |
-| 2 | **Ranged embedded-preview reads**: read a 4 KiB prefix, plan the byte ranges, fetch only those (`docs/raw-preview-reads.md`: 5.9 MB instead of 59 MB, 0.96 s instead of ~10 s over SMB). | **Adopt** | siftshot's `preview.rs` already seeks to the ARW IFD0 JPEG. Check that no path reads whole files on NAS or USB 2 cards, and add a test that fills skipped bytes with 0x00/0xFF and expects the same preview, as their corpus test does. |
+| 1 | **CPU is the oracle, GPU is the mirror, and the shared tables are generated.** Generate `gldevelop.ts` constants (tone LUTs, curve knots, lens table layout, matrices) from Rust at build time, the way specta already generates bindings, and keep a numeric parity test with explicit LSB bounds. | **Adopt** | shotseer already maintains the maths twice (CLAUDE.md rule). Generation removes a class of drift bugs. |
+| 2 | **Ranged embedded-preview reads**: read a 4 KiB prefix, plan the byte ranges, fetch only those (`docs/raw-preview-reads.md`: 5.9 MB instead of 59 MB, 0.96 s instead of ~10 s over SMB). | **Adopt** | shotseer's `preview.rs` already seeks to the ARW IFD0 JPEG. Check that no path reads whole files on NAS or USB 2 cards, and add a test that fills skipped bytes with 0x00/0xFF and expects the same preview, as their corpus test does. |
 | 3 | **Render into the display's primaries** on wide-gamut Macs (P3) instead of sRGB. | Adapt | WebGL in WKWebView can output `display-p3` (canvas `colorSpace: "display-p3"` / `drawingBufferColorSpace`). Cheap if edits stay in linear light. |
-| 4 | **Real raw develop via `craft-raw` plus the `craft-develop` sensor stage** (decode, white-balanced AHD, highlight reconstruction, DNG colour model), behind a feature, for the 100% view and export of an edited photo. | Adapt, later | Pure Rust and permissively licensed, and the ARW coverage is excellent. But it is **git-only** (not on crates.io; the crates.io `craft-cms` belongs to an unrelated owner, `aphrody-labs`), moves fast, is alpha, and non-DNG colour is still estimated (gap #1). siftshot's "develop on the camera's own rendering" is a deliberate strength for culling: it matches what the photographer saw. Revisit when the camera-colour gap closes. |
+| 4 | **Real raw develop via `craft-raw` plus the `craft-develop` sensor stage** (decode, white-balanced AHD, highlight reconstruction, DNG colour model), behind a feature, for the 100% view and export of an edited photo. | Adapt, later | Pure Rust and permissively licensed, and the ARW coverage is excellent. But it is **git-only** (not on crates.io; the crates.io `craft-cms` belongs to an unrelated owner, `aphrody-labs`), moves fast, is alpha, and non-DNG colour is still estimated (gap #1). shotseer's "develop on the camera's own rendering" is a deliberate strength for culling: it matches what the photographer saw. Revisit when the camera-colour gap closes. |
 | 5 | **Per-file colour fit to the embedded JPEG** (`crates/engine/src/camera_preview.rs`). | Inspiration | Only useful if 4 happens. It is how they make raw renders look like the camera's. |
-| 6 | **Lens: lensfun polynomials converted to DNG `WarpRectilinear`.** | Already equivalent | siftshot's ADR 0016 makes the same choices (file data first, lensfun downloaded, never doubled). LightCraft's vendor tables (`craft-libs/crates/raw/src/arw_lens*.rs`) could fill in Sony bodies siftshot doesn't decode yet. |
+| 6 | **Lens: lensfun polynomials converted to DNG `WarpRectilinear`.** | Already equivalent | shotseer's ADR 0016 makes the same choices (file data first, lensfun downloaded, never doubled). LightCraft's vendor tables (`craft-libs/crates/raw/src/arw_lens*.rs`) could fill in Sony bodies shotseer doesn't decode yet. |
 | 7 | **GPU-crash marker → CPU next launch**, and an all-black or alpha-sentinel check on WebGL output. | Adopt | Small; protects against bad WebGL drivers on Windows. |
 
 ---
@@ -374,7 +374,7 @@ The gap is **reading**. siftshot can't show or keep a photo's Lightroom edit.
 - AI denoise ships no weights; the default is classical BM3D.
 - Upright is tuned on synthetic scenes only.
 
-### siftshot today
+### shotseer today
 
 - `Edit` has: angle, crop, exposure, contrast, highlights, shadows, temp, tint, vibrance, saturation, lens auto/off, and dust spots.
 - Ranges are hard-coded in `sanitize()` and again in the Svelte panel and `gldevelop.ts`.
@@ -384,8 +384,8 @@ The gap is **reading**. siftshot can't show or keep a photo's Lightroom edit.
 |---|---|---|---|
 | 1 | **A control-spec table in Rust** (`id, label, section, min, max, default, step`) generated into TS through specta. `sanitize()`, the DevelopPanel sliders, reset-to-default and the XMP mapping all read it. | **Adopt** | One source of truth for ranges that live in three places today. It is also what a preset, copy/paste or MCP feature would need. |
 | 2 | **Copy/paste/sync settings across a selection** (⌘⇧C / ⌘⇧V, Lightroom keys) with a "which groups" choice. | Adopt | Basic culling-to-delivery need, and small with `Edit` as it is. |
-| 3 | **Auto tone recipe** (fitted exposure slope plus fixed H/S/C), as a starting point button. | Inspiration | The recipe in `auto.rs` is a few constants fitted to Lightroom. Siftshot could fit its own on the owner's library. |
-| 4 | **Masks, heal, curves, HSL, grading, NR.** | Skip | That is LightCraft's whole product. siftshot's position is cull first, light edit, then Lightroom (ADR 0005). Each tool would need a WebGL twin and an XMP mapping. |
+| 3 | **Auto tone recipe** (fitted exposure slope plus fixed H/S/C), as a starting point button. | Inspiration | The recipe in `auto.rs` is a few constants fitted to Lightroom. Shotseer could fit its own on the owner's library. |
+| 4 | **Masks, heal, curves, HSL, grading, NR.** | Skip | That is LightCraft's whole product. shotseer's position is cull first, light edit, then Lightroom (ADR 0005). Each tool would need a WebGL twin and an XMP mapping. |
 | 5 | **Parametric tone curve** if one more tool is added. | Adapt, maybe | It maps to `crs:ParametricShadows/Darks/Lights/Highlights` and splits, so it would survive into Lightroom. |
 
 ---
@@ -404,15 +404,15 @@ The gap is **reading**. siftshot can't show or keep a photo's Lightroom edit.
 - AI masks via SAM 3 on candle (Metal, or WGSL elsewhere): ~0.6 s per photo on an RTX 5070 versus ~33 s on CPU.
 - AI integrations (`storytold/craft-ai-integrations`) are a "first draft" BYO-key layer; keys go in the OS keychain.
 
-### siftshot today
+### shotseer today
 
-siftshot is far ahead: SigLIP search and tags, taste model, blur, misfires, closed eyes, soft faces, head pitch, Vision aesthetics, people clustering, library-wide near-duplicates.
+shotseer is far ahead: SigLIP search and tags, taste model, blur, misfires, closed eyes, soft faces, head pitch, Vision aesthetics, people clustering, library-wide near-duplicates.
 
 | Rank | Recommendation | Verdict | Why |
 |---|---|---|---|
 | 1 | **Hand-corrected bursts survive a re-run** ("Regroup bursts I arranged by hand" opt-in). | Adopt (if not already) | A user fixing a stack shouldn't lose it when `cull-v4.json` is rebuilt or the cache key version moves. |
-| 2 | **Face-embedding store tagged with model id plus weights SHA-256** in the file header (`"LCFE"` v3). | Already equivalent | siftshot re-embeds stored crops on model switch (ADR 0018). |
-| 3 | Everything else in LightCraft's culling. | Skip | Weaker than siftshot's. |
+| 2 | **Face-embedding store tagged with model id plus weights SHA-256** in the file header (`"LCFE"` v3). | Already equivalent | shotseer re-embeds stored crops on model switch (ADR 0018). |
+| 3 | Everything else in LightCraft's culling. | Skip | Weaker than shotseer's. |
 
 ---
 
@@ -465,7 +465,7 @@ siftshot is far ahead: SigLIP search and tags, taste model, blur, misfires, clos
 - A `no_conflicting_bindings` test.
 - A user keymap editor, storing only the differences in `ui.json`.
 - Lightroom-desktop based, with documented deliberate departures.
-- Tab is not bound, for accessibility (the same choice as siftshot's ADR 0011).
+- Tab is not bound, for accessibility (the same choice as shotseer's ADR 0011).
 
 **Settings:** search across tabs. Export dialog: presets, many formats, sizing, file-size cap, output sharpening, metadata policy, strip GPS, text or image watermark, naming tokens.
 
@@ -474,7 +474,7 @@ siftshot is far ahead: SigLIP search and tags, taste model, blur, misfires, clos
 - Brush feel.
 - Context menus not audited against Lightroom.
 
-### siftshot today
+### shotseer today
 
 - **Views:** Svelte 5 views (Import, Library, Day, Month, Collections, People, Search, Sync, Tidy), Grid, Loupe, DevelopPanel, Inspector, CropOverlay.
 - **Keyboard:** one key table (`app/frontend/src/lib/keys.ts`, ~80 bindings) that generates menus (`keymap.json`), hints, the overlay and `site/shortcuts.html`, plus ADR 0011's documented departures. WCAG single-key switch; layout-aware matching tested.
@@ -487,14 +487,14 @@ siftshot is far ahead: SigLIP search and tags, taste model, blur, misfires, clos
 
 | Rank | Recommendation | Verdict | Why |
 |---|---|---|---|
-| 1 | **Compare (2-up) and Survey (N-up) views** with marks acting on the active photo, and a **before/after** toggle (`\` and `Y`). | **Adopt** | These are the culling views Lightroom users reach for when choosing within a burst. siftshot has stacks and suggestions but no side-by-side. Before/after is nearly free with `gldevelop` (render with the identity `Edit`). |
+| 1 | **Compare (2-up) and Survey (N-up) views** with marks acting on the active photo, and a **before/after** toggle (`\` and `Y`). | **Adopt** | These are the culling views Lightroom users reach for when choosing within a burst. shotseer has stacks and suggestions but no side-by-side. Before/after is nearly free with `gldevelop` (render with the identity `Edit`). |
 | 2 | **Slider pattern**: armed wheel, double-click label to reset with a tooltip saying so, click to type, drag to scrub, one undo step per drag, Alt for fine control. | **Adopt** | Small in Svelte, and fixes a real usability trap (accidental wheel nudges while scrolling the panel). |
 | 3 | **Histogram** in the loupe and develop panel (computed in the WebGL pass), later draggable zones. | Adopt | Expected by every photographer; cheap from the existing render. |
-| 4 | **Activity stack**: one place for import, index, cull, people, export and component downloads, with RAII guards in Rust, a `kind`, units and cancel, mirrored as one specta event. Ban ad-hoc progress toasts. | Adapt | siftshot has several feature-specific progress surfaces (tether bar, toasts, components sheet). One stack makes concurrent jobs legible and testable. |
-| 5 | **Typed error kinds** across the Tauri boundary (`ModelMissing`, `LibraryOffline`, `LightroomOpen`, `NotSaved`…) generated by specta. The UI branches on the kind (e.g. "Install components"), never on message text. | Adopt | siftshot already degrades per ADR 0001. Typed kinds make those degradations consistent in the UI and testable. |
+| 4 | **Activity stack**: one place for import, index, cull, people, export and component downloads, with RAII guards in Rust, a `kind`, units and cancel, mirrored as one specta event. Ban ad-hoc progress toasts. | Adapt | shotseer has several feature-specific progress surfaces (tether bar, toasts, components sheet). One stack makes concurrent jobs legible and testable. |
+| 5 | **Typed error kinds** across the Tauri boundary (`ModelMissing`, `LibraryOffline`, `LightroomOpen`, `NotSaved`…) generated by specta. The UI branches on the kind (e.g. "Install components"), never on message text. | Adopt | shotseer already degrades per ADR 0001. Typed kinds make those degradations consistent in the UI and testable. |
 | 6 | **i18n with English-as-key** and per-language JSON, typed message functions generated for TS (placeholders checked by `svelte-check`), and a gaps report rather than a failing build. | Adapt, when wanted | Not urgent. If it happens, LightCraft's approach (and storytold/craft-i18n's TSV-plus-CI idea) is the right shape. |
 | 7 | **User-editable keymap** saved as a diff, where reassignment *moves* a key, with a reserved list and a conflict test. | Adapt | `keys.ts` already has the table. Add overrides in settings plus a `no_conflicting_bindings` test in `keys-test.mjs`. |
-| 8 | **Keyboard stand-ins for canvas handles** (crop corners, dust spots). | Adopt | siftshot's a11y bar is WCAG (ADR 0011). The crop overlay is probably pointer-only today. |
+| 8 | **Keyboard stand-ins for canvas handles** (crop corners, dust spots). | Adopt | shotseer's a11y bar is WCAG (ADR 0011). The crop overlay is probably pointer-only today. |
 | 9 | **Contrast assertions on theme tokens** in a unit test (3:1 controls, 4.5:1 text), plus the two-tone selection ring. | Adopt | Cheap guard for `global.css` tokens. |
 | 10 | **Empty-library state with real buttons**, plus generated demo photos for tests and screenshots. | Adapt | `testkit` already synthesises cards; reuse it for an in-app demo. |
 | 11 | **Docking panels, the Print module, the Book module, the slideshow.** | Skip | Out of scope for a culling and library app. |
@@ -517,7 +517,7 @@ Headless UI snapshots render the whole UI on the CPU (`lightcraft-cli snapshot -
 
 UI tests use their own Headless harness (~130 files) plus egui_kittest. `xtask parity` checks that every command id cited in the parity checklist exists.
 
-### siftshot today
+### shotseer today
 
 - Commands and events are generated by tauri-specta (ADR 0009).
 - The e2e suite drives the real app with real input on all three OSes (ADR 0012), through a test-only bridge on macOS.
@@ -527,7 +527,7 @@ UI tests use their own Headless harness (~130 files) plus egui_kittest. `xtask p
 | Rank | Recommendation | Verdict | Why |
 |---|---|---|---|
 | 1 | **A Rust command registry for user actions** (`id, label, menu path, default key, params schema, enabled(state)`) exported through specta. `keys.ts` binds ids to handlers; native menus, a ⌘K command palette and the e2e "perform" step all dispatch by id. | **Adapt** | It unifies the key table (TS) with Tauri commands (Rust), and it is the prerequisite for item 2. Keep `keys.ts` as the binding layer so ADR 0011's matching logic stays. |
-| 2 | **`siftshot mcp`** (stdio) exposing library queries and safe actions (search, flag, rate, label, keyword, collections, export, xmp dry-run), **with mandatory read and write roots**, and following CLAUDE.md's "never touch real media unless asked" rule as a server-side guard (dry-run by default for move, import and trash). | Adapt | The owner already works agent-first. LightCraft's root-gating and "unsupported → say so" rules are the right safety model. |
+| 2 | **`shotseer mcp`** (stdio) exposing library queries and safe actions (search, flag, rate, label, keyword, collections, export, xmp dry-run), **with mandatory read and write roots**, and following CLAUDE.md's "never touch real media unless asked" rule as a server-side guard (dry-run by default for move, import and trash). | Adapt | The owner already works agent-first. LightCraft's root-gating and "unsupported → say so" rules are the right safety model. |
 | 3 | **A `parity`-style doc check**: a test that every command or key id named in `docs/` or ADRs exists. | Adopt | Cheap, and keeps ADR 0011 and the shortcuts docs honest. |
 
 ---
@@ -550,17 +550,17 @@ UI tests use their own Headless harness (~130 files) plus egui_kittest. `xtask p
 
 **Wedding cull numbers:** first photos of a 2,933-raw folder appear in 0.9 s. A 45 MP camera JPEG still takes ~150 ms to decode, so a held arrow key can outrun it (gap #26).
 
-### siftshot today
+### shotseer today
 
 - Three-lane thumbnail queue with 503 back-pressure, disk ladder, 128 MB loupe LRU.
 - Benches exist (`examples/thumbbench.rs`, `searchbench.rs`, `cullbench.rs`, `perfcard.rs`), with T14 targets in the docs.
 
 | Rank | Recommendation | Verdict | Why |
 |---|---|---|---|
-| 1 | **Bench history with a regression gate**: append each bench run to a JSONL file and fail on a >20% regression, run by `cargo xtask bench`. | Adopt | siftshot has the benches but no trend or regression tracking. |
+| 1 | **Bench history with a regression gate**: append each bench run to a JSONL file and fail on a >20% regression, run by `cargo xtask bench`. | Adopt | shotseer has the benches but no trend or regression tracking. |
 | 2 | **One memory budget split by fractions** (thumbnail LRU, loupe LRU, decode concurrency, ML batch) derived from RAM. | Adapt | Today the budgets are fixed (128 MB loupe, 2 GB disk). A derived budget suits 8 GB travel laptops as well as 64 GB desktops. |
-| 3 | **Write marks off the UI path**: a dedicated writer thread for `flags.json` / `ratings.json` with held-and-retried failures counted as "unsaved". | Adapt (measure first) | LightCraft measured 305 ms → 0.2 ms per flag on a slow sync. siftshot rewrites whole JSON maps per mark. Check P/X latency on a USB HDD library. |
-| 4 | **`malloc_zone_pressure_relief` after big batches on macOS.** | Inspiration | Measure siftshot's RSS after a cull or index first. |
+| 3 | **Write marks off the UI path**: a dedicated writer thread for `flags.json` / `ratings.json` with held-and-retried failures counted as "unsaved". | Adapt (measure first) | LightCraft measured 305 ms → 0.2 ms per flag on a slow sync. shotseer rewrites whole JSON maps per mark. Check P/X latency on a USB HDD library. |
+| 4 | **`malloc_zone_pressure_relief` after big batches on macOS.** | Inspiration | Measure shotseer's RSS after a cull or index first. |
 
 ---
 
@@ -622,7 +622,7 @@ UI tests use their own Headless harness (~130 files) plus egui_kittest. `xtask p
 - An observer only writes behaviour specs of proprietary apps.
 - No Adobe assets.
 
-### siftshot today
+### shotseer today
 
 **Engineering:**
 - `cargo xtask check` runs fmt, clippy `-D warnings`, svelte-check and tests.
@@ -639,36 +639,36 @@ UI tests use their own Headless harness (~130 files) plus egui_kittest. `xtask p
 
 | Rank | Recommendation | Verdict | Why |
 |---|---|---|---|
-| 1 | **Hostile-input sweep plus fuzz targets** for siftshot's parsers of untrusted bytes: `xmp::doc` (sidecars from anywhere), `preview.rs` / `media::open_tiff` (cards), `dng.rs`, the MP4 `mvhd` reader, Sony XML, and the sync protocol. Add each crash input to a `tests/fixtures/hostile/` sweep. | **Adopt** | Cards and sidecars are untrusted input, and sync is a network surface. siftshot has `sanitize()` for edits but no systematic parser hardening. |
+| 1 | **Hostile-input sweep plus fuzz targets** for shotseer's parsers of untrusted bytes: `xmp::doc` (sidecars from anywhere), `preview.rs` / `media::open_tiff` (cards), `dng.rs`, the MP4 `mvhd` reader, Sony XML, and the sync protocol. Add each crash input to a `tests/fixtures/hostile/` sweep. | **Adopt** | Cards and sidecars are untrusted input, and sync is a network surface. shotseer has `sanitize()` for edits but no systematic parser hardening. |
 | 2 | **Crate-root lint gate** for the library: `#![forbid(unsafe_code)]` except in named modules (`apple/`, `tether::usb`, `faces::vision`), plus `deny(clippy::unwrap_used, expect_used, panic)` outside tests, with `clippy.toml` `allow-unwrap-in-tests`. Check it with an xtask `roots` step. | **Adopt** (gradually) | Most of the ~809 unwraps are in tests; the rest are latent panics in a desktop app. LightCraft's `roots.rs` is ~100 lines to copy (MIT/Apache). |
 | 3 | **proptest** for the geometry and XMP maths: `clamp_crop`, `fill_scale`, `lr_crop` / `lr_white_balance` round trips, `merge` idempotence (merge twice gives the same bytes), `Edit::sanitize` totality. | Adopt | Relation properties ("inside the frame", "idempotent") catch exactly the bugs an XMP or crop mapping produces. |
 | 4 | **`skip!` with a reason, reported by `xtask check`** for tests that need models, Vision, a GPU or a camera (e.g. `tests/text_parity.rs`). | Adopt | Skipped work becomes visible instead of silently green. |
-| 5 | **Corpus manifest**: a pinned URL plus SHA-256 list of CC0 sample raws (raw.pixls.us, per body siftshot claims: Sony ARW variants, DNG 1.7/JXL), downloaded by `cargo xtask corpus` into a gitignored folder. | Adopt | siftshot's previews, DNG and lens code are verified mostly on the owner's own files (`CLAUDE.local.md`). A public corpus makes CI and contributors able to check them. |
+| 5 | **Corpus manifest**: a pinned URL plus SHA-256 list of CC0 sample raws (raw.pixls.us, per body shotseer claims: Sony ARW variants, DNG 1.7/JXL), downloaded by `cargo xtask corpus` into a gitignored folder. | Adopt | shotseer's previews, DNG and lens code are verified mostly on the owner's own files (`CLAUDE.local.md`). A public corpus makes CI and contributors able to check them. |
 | 6 | **Signed update catalog (Ed25519)** on top of Velopack's SHA-256 feed. | Adapt, later | Velopack plus OS code signing already covers it once notarised (ADR 0013). A signed feed protects against a compromised GitHub account; worth it before going public. |
 | 7 | **Panic hook into the log file**, a rotated log on Windows too (not only macOS), and a GPU/WebGL crash marker. | Adopt | Cheap diagnostics, and keeps the no-telemetry stance. |
-| 8 | **Layer table check.** | Skip | siftshot is one library crate plus app, CLI and xtask; a layer table would be overhead. Revisit if `src/` is split into crates. |
+| 8 | **Layer table check.** | Skip | shotseer is one library crate plus app, CLI and xtask; a layer table would be overhead. Revisit if `src/` is split into crates. |
 | 9 | **thiserror instead of anyhow** in the library. | Skip (partial) | Only worth it at the Tauri boundary (see §7 #5, typed error kinds). anyhow is fine inside. |
 
 ---
 
-## 11. Licence: what siftshot may reuse
+## 11. Licence: what shotseer may reuse
 
-| Repo or part | Licence | siftshot (MIT OR Apache-2.0) may… |
+| Repo or part | Licence | shotseer (MIT OR Apache-2.0) may… |
 |---|---|---|
 | lightcraft (workspace, most crates) | **MIT OR Apache-2.0** (`LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE`; Copyright 2026 ArtCraft Team and the LightCraft contributors) | Copy or depend on it. Keep the copyright notice (MIT) or the NOTICE text plus "changed files" marks (Apache), and list it in `THIRD_PARTY_NOTICES.md` (`cargo xtask notices` won't see copied code, so add it by hand). |
-| `lightcraft/crates/segment` | **Apache-2.0 only** (a port of HF Transformers SAM 3) | Usable only under Apache terms. siftshot's combined licence stays fine, because Apache-2.0 is one of its two options, but that file can't be offered under MIT. |
+| `lightcraft/crates/segment` | **Apache-2.0 only** (a port of HF Transformers SAM 3) | Usable only under Apache terms. shotseer's combined licence stays fine, because Apache-2.0 is one of its two options, but that file can't be offered under MIT. |
 | `lightcraft/crates/fetch`, `craft-libs/crates/http-url` | **Apache-2.0 only** (reason not documented) | As above. |
 | photocraft | MIT OR Apache-2.0 | Same as lightcraft. Bundled fonts and icons keep their own licences (OFL, ISC). |
-| craft-libs (≈250 crates, incl. `craft-raw`, `craft-metadata`, `craft-crs`, `craft-xml`, `craft-cms`, `craft-develop`, `craft-update`, `craft-atomic`) | MIT OR Apache-2.0 (a few "Apache-2.0 OR MIT", same thing) | Same. Note: `vendor/` holds MIT/Apache forks of hayro, krilla and vello; `craft-dwg` uses MPL-2.0 `acadrust` unmodified (irrelevant to siftshot); `craft-text`'s optional `slovak-gpl` feature ships GPL data (don't enable it). |
+| craft-libs (≈250 crates, incl. `craft-raw`, `craft-metadata`, `craft-crs`, `craft-xml`, `craft-cms`, `craft-develop`, `craft-update`, `craft-atomic`) | MIT OR Apache-2.0 (a few "Apache-2.0 OR MIT", same thing) | Same. Note: `vendor/` holds MIT/Apache forks of hayro, krilla and vello; `craft-dwg` uses MPL-2.0 `acadrust` unmodified (irrelevant to shotseer); `craft-text`'s optional `slovak-gpl` feature ships GPL data (don't enable it). |
 | `crates/raw/src/spectral_table.rs` | MIT OR Apache-2.0, derived from rawtoaces-data (Apache-2.0) and CIE CMFs (CC-BY-4.0) | Reusable with that attribution. |
 | ArtCraft name, logos (`docs/brand/`) | Trademarks, `LICENSE-brand.txt`, **not open source** | Never. |
-| Model weights: SAM 3 (Meta SAM Licence, non-OSI), RawNIND (GPL-3.0), AuraFace/SFace | Not part of the repos | Same position as siftshot's ADR 0017: opt-in, user downloads from the publisher, never bundled. |
-| lensfun DB (CC BY-SA 3.0), GeoNames (CC-BY-4.0) | Downloaded at runtime, never bundled | siftshot already does the same for lensfun. |
+| Model weights: SAM 3 (Meta SAM Licence, non-OSI), RawNIND (GPL-3.0), AuraFace/SFace | Not part of the repos | Same position as shotseer's ADR 0017: opt-in, user downloads from the publisher, never bundled. |
+| lensfun DB (CC BY-SA 3.0), GeoNames (CC-BY-4.0) | Downloaded at runtime, never bundled | shotseer already does the same for lensfun. |
 | craft-wiki | No licence file found | Treat as all rights reserved: read it for ideas, don't copy text. |
 
 **Practical caveats:**
 - **Git-only.** None of the craft crates are on crates.io. The crates.io `craft-cms` is an *unrelated* crate from `aphrody-labs`, so don't confuse them. Depending on them means a pinned `git = …, rev = …` and the churn of an alpha project that changes daily.
-- **Their clean-room rule.** Storytold contributors must not read GPL source; siftshot has no such rule. If siftshot ever *contributes back* upstream, code derived from GPL sources (e.g. ideas taken from darktable, which siftshot's research notes cite) can't go in.
+- **Their clean-room rule.** Storytold contributors must not read GPL source; shotseer has no such rule. If shotseer ever *contributes back* upstream, code derived from GPL sources (e.g. ideas taken from darktable, which shotseer's research notes cite) can't go in.
 - **Provenance flags.** LightCraft withdrew its compressed-ORF decoder "pending provenance review" (#3775). Check a file's history before copying decoder code.
 
 **Recommended reuse mode:**
@@ -682,13 +682,13 @@ UI tests use their own Headless harness (~130 files) plus egui_kittest. `xtask p
 
 ---
 
-## 12. Ranked action list for siftshot
+## 12. Ranked action list for shotseer
 
 | # | Action | Area | Verdict | Effort |
 |---|---|---|---|---|
 | 1 | `Edit.process` + frozen maths per process in `develop.rs` and `gldevelop.ts` | Edits | Adopt | S |
 | 2 | Use `records::write_atomic` (fsync) in `develop::save_edit`, `library.rs` per-photo map writer and `hashes.tsv` | Edits | Adopt | XS |
-| 3 | Read Lightroom `crs:` (basic tone, WB, crop) into `Edit` when siftshot has none, badge "from Lightroom" | Interop | Adapt (`craft-crs` map) | M |
+| 3 | Read Lightroom `crs:` (basic tone, WB, crop) into `Edit` when shotseer has none, badge "from Lightroom" | Interop | Adapt (`craft-crs` map) | M |
 | 4 | Control-spec table in Rust → specta → sliders, `sanitize`, XMP map | Develop | Adopt | S |
 | 5 | Compare / Survey views + before/after | UI | Adopt | M |
 | 6 | Slider pattern (armed wheel, reset tooltip, type/scrub, one undo per drag) + histogram | UI | Adopt | S |
@@ -696,7 +696,7 @@ UI tests use their own Headless harness (~130 files) plus egui_kittest. `xtask p
 | 8 | Generate `gldevelop.ts` tables from Rust; numeric GPU↔CPU parity with LSB bounds | Develop/perf | Adopt | M |
 | 9 | Ranged preview reads + "skipped bytes don't matter" test | Perf | Adopt | S |
 | 10 | Derived never-persisted indexes behind collections/filters | Library | Adopt | S |
-| 11 | Rust command registry → keys, menus, palette, then `siftshot mcp` with read/write roots | UI/automation | Adapt | M–L |
+| 11 | Rust command registry → keys, menus, palette, then `shotseer mcp` with read/write roots | UI/automation | Adapt | M–L |
 | 12 | Crate-root lint gate + `allow-unwrap-in-tests` + xtask `roots` | Eng | Adopt (gradual) | M |
 | 13 | Activity stack + typed error kinds across Tauri | UI | Adapt | M |
 | 14 | Copy/paste/sync settings across a selection | Develop | Adopt | S |

@@ -10,7 +10,7 @@ lot of work go into being a good Home Screen app on an iPhone. This note goes th
 The two apps differ in ways that matter. Rampset's data lives on the phone (IndexedDB) and the server is a sync
 peer. The phone library is a **read-only window onto a computer**: nothing is worth showing without the computer,
 every answer belongs to one paired phone (bearer token, signed and dated picture addresses), a revoke must take
-effect, and it is served from two origins (`<id>.siftshot.<zone>:47822` on the LAN, `siftshot-<id>.<zone>` through
+effect, and it is served from two origins (`<id>.shotseer.<zone>:47822` on the LAN, `shotseer-<id>.<zone>` through
 the tunnel), each its own service worker and storage. Sharing must keep working: iOS opens the share sheet only
 straight after a tap, so the file is fetched before the tap (`share.ts`) and the service worker must never get in
 its way.
@@ -19,9 +19,9 @@ its way.
 
 | Rampset technique | Phone library before | Decision |
 |---|---|---|
-| **SW lifecycle**: `skipWaiting` + `clients.claim`, versioned cache name, old caches deleted on activate | had all three, but the version (`siftshot-shell-v1`) never changed, so old hashed assets piled up in one cache | **Adapt.** The build stamps `sw.js` with a version made from every file's content and the list of files (`scripts/phone-build.mjs`, run by `vite.phone.config.ts`): a new build is a new worker and a new cache, the old one is deleted. |
+| **SW lifecycle**: `skipWaiting` + `clients.claim`, versioned cache name, old caches deleted on activate | had all three, but the version (`shotseer-shell-v1`) never changed, so old hashed assets piled up in one cache | **Adapt.** The build stamps `sw.js` with a version made from every file's content and the list of files (`scripts/phone-build.mjs`, run by `vite.phone.config.ts`): a new build is a new worker and a new cache, the old one is deleted. |
 | **Atomic shell install** (`addAll` of the core, fail install if it can't) and **precaching every page's assets** (`cacheAssetsOf`), so a cold offline launch works | `addAll` of the page and icons only; scripts and styles were kept only after an online load fetched them | **Port.** The whole build (page, `/assets/*`, icons, manifest, launch screens) is precached atomically; a shell that can't be kept whole leaves the working worker in charge. |
-| **"New version, reload"** | none (a new build took over silently) | **Adapt.** Rampset reloads silently; here the page shows "Siftshot on this phone was updated. Reload" when a new worker takes over a page that already had one, so a share in progress is never cut off. |
+| **"New version, reload"** | none (a new build took over silently) | **Adapt.** Rampset reloads silently; here the page shows "Shotseer on this phone was updated. Reload" when a new worker takes over a page that already had one, so a share in progress is never cut off. |
 | **Navigation preload** | none | **Port** (Safari 15.4+, Chrome): enabled on activate, used for navigations. |
 | **Network-first navigations with a timeout** (3 s: dead zones hang, they don't fail), slow answer still refreshes the cache | network-first with no timeout: a LAN address for a sleeping computer hung until the OS gave up | **Port** (4 s). Also: a 5xx (Cloudflare's 502/530 when the tunnel or the computer is down) is answered with the kept page, and never kept. |
 | **API never cached** (`/api/` passes through; `Cache-Control: private, no-store` on the API) | `/api/` and `/m/` passed through; API answers `no-store` | **Keep.** Checked now by tests (below). The screen pictures, shares and clips (`/m/v|s|c/`) also pass through untouched, which is what keeps sharing and ranges for clips exactly as they were. |

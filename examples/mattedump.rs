@@ -4,8 +4,8 @@
 //! `cargo run --release --example mattedump -- <out dir> <photo>…`
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a check run by hand: a panic is its error report")]
 
-use siftshot::develop::grade::SubjectShape;
-use siftshot::develop::{matte, people};
+use shotseer::develop::grade::SubjectShape;
+use shotseer::develop::{matte, people};
 use std::path::{Path, PathBuf};
 
 fn main() {
@@ -13,15 +13,15 @@ fn main() {
     let out = PathBuf::from(&args[1]);
     std::fs::create_dir_all(&out).unwrap();
     for f in &args[2..] {
-        let f = siftshot::develop::edit_key(Path::new(f));
+        let f = shotseer::develop::edit_key(Path::new(f));
         let name = f.file_stem().unwrap().to_string_lossy().to_string();
         let Some(m) = matte::for_photo(&f) else { continue };
-        let edit = siftshot::develop::history_of(&f)
+        let edit = shotseer::develop::history_of(&f)
             .into_iter()
             .rev()
             .find(|s| s.edit.mask.as_ref().is_some_and(|m| m.subject == SubjectShape::People))
             .map(|s| s.edit)
-            .unwrap_or_else(|| siftshot::develop::effective_edit(&f));
+            .unwrap_or_else(|| shotseer::develop::effective_edit(&f));
         let roles = edit.mask.as_ref().map(|m| m.people.clone()).unwrap_or_default();
         let sel = matte::for_edit(&f, &roles).unwrap();
         let pic = |data: &[u8], dark: &[u8]| {
@@ -56,7 +56,7 @@ fn main() {
                 let p95 = if code > 0.0 { (code * 8.0 - 8.0).exp2() } else { 0.0 };
                 let ev = edit.mask.as_ref().map_or(0.0, |m| m.ev);
                 let fall = ev * matte::ease(sel.dark(p.at[0], p.at[1]));
-                let dim = matte::tame(code, ev, edit.exposure, siftshot::develop::process(edit.process).knee);
+                let dim = matte::tame(code, ev, edit.exposure, shotseer::develop::process(edit.process).knee);
                 println!(
                     "{name}: label {} at ({:.2},{:.2}) head {:.3} area {:.3} lifted {} p95 {:.3} lift {:.2} EV over the falloff ({:.2} EV there), darkened {:.2} EV for brightness limbs {:?} hands {:?}",
                     p.label,

@@ -8,7 +8,7 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 /** Commands */
 export const commands = {
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo_Serialize>("app_info", undefined, options),
-	/**  The answer to the first close: hide the window (Siftshot keeps running) or quit. Not asked again. */
+	/**  The answer to the first close: hide the window (Shotseer keeps running) or quit. Not asked again. */
 	firstCloseAnswer: (quit: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("first_close_answer", { quit }, options),
 	/**  What's in a folder someone picked as their library (photos, clips, years, layout, camera folders). */
 	inspectLibrary: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryFound_Serialize>("inspect_library", { path }, options),
@@ -137,10 +137,10 @@ export const commands = {
 	sidecarsWrite: (dir: string, options?: InvokeOptions) => __TAURI_INVOKE<[number, number, ([string, string])[]]>("sidecars_write", { dir }, options),
 	/**
 	 *  What takes space: the photo and video libraries and the exports folder (by kind, with each
-	 *  drive's free space), then Siftshot's caches and downloads. Walks the folders (reads only).
+	 *  drive's free space), then Shotseer's caches and downloads. Walks the folders (reads only).
 	 */
 	storageReport: (options?: InvokeOptions) => __TAURI_INVOKE<[LibraryUse_Serialize[], CacheUse[]]>("storage_report", undefined, options),
-	/**  Clear one of Siftshot's caches (rebuilt as needed). Returns the bytes freed. */
+	/**  Clear one of Shotseer's caches (rebuilt as needed). Returns the bytes freed. */
 	clearCache: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("clear_cache", { id }, options),
 	findOldImports: (options?: InvokeOptions) => __TAURI_INVOKE<OldImports_Serialize>("find_old_imports", undefined, options),
 	planOldImports: (dumps: string[], named: string[], exportFolders: string[], library: string, exports: string, lightroom: string | null, options?: InvokeOptions) => __TAURI_INVOKE<MergeSummary_Serialize>("plan_old_imports", { dumps, named, exportFolders, library, exports, lightroom }, options),
@@ -152,7 +152,7 @@ export const commands = {
 	/**  Show the log file in Finder / File Explorer (Help › Show Logs). */
 	showLogs: (options?: InvokeOptions) => __TAURI_INVOKE<null>("show_logs", undefined, options),
 	/**
-	 *  Settings › Show data folder (J12-18): Siftshot's own data on this computer (downloaded
+	 *  Settings › Show data folder (J12-18): Shotseer's own data on this computer (downloaded
 	 *  components, caches, logs), never the photos. The README lists what each folder holds.
 	 */
 	showDataFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("show_data_folder", undefined, options),
@@ -367,7 +367,7 @@ export const commands = {
 	 *  width / height when the loupe knows it. Returns them as kept. Writer thread.
 	 */
 	setSubjects: (path: string, subjects: Subject[], aspect: number | null, options?: InvokeOptions) => __TAURI_INVOKE<Subject[]>("set_subjects", { path, subjects, aspect }, options),
-	/**  The photo's lens and what siftshot does about it: the info panel's lens line. */
+	/**  The photo's lens and what shotseer does about it: the info panel's lens line. */
 	lensReport: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<LensReport_Serialize | null>("lens_report", { path }, options),
 	/**
 	 *  The correction table for the WebGL preview (`lib/glens.ts`), laid out on the picture the
@@ -382,13 +382,13 @@ export const commands = {
 	 *  `Mask::people`, stream AUTOFIX; empty: everyone); null where Vision doesn't run or finds no one.
 	 */
 	personMatte: (path: string, people: PersonRole[], options?: InvokeOptions) => __TAURI_INVOKE<Wire | null>("person_matte", { path, people }, options),
-	/**  Frontend marks, batched (`lib/perf.ts`). Ignored unless `SIFTSHOT_PERF` is set. */
+	/**  Frontend marks, batched (`lib/perf.ts`). Ignored unless `SHOTSEER_PERF` is set. */
 	perfMarks: (marks: PerfMark_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<void>("perf_marks", { marks }, options),
 	/**  The view left `dir` (a day): its grid tiles and loupe prefetches still waiting are cancelled. */
 	thumbsLeave: (dir: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("thumbs_leave", { dir }, options),
 	peopleStatus: (options?: InvokeOptions) => __TAURI_INVOKE<PeopleStatus_Serialize>("people_status", undefined, options),
 	/**
-	 *  Switch People on or off, with the answer to "Do you use siftshot for paid or commercial
+	 *  Switch People on or off, with the answer to "Do you use shotseer for paid or commercial
 	 *  work?" (No also records that the InsightFace terms summary was shown and accepted).
 	 */
 	peopleSetup: (enabled: boolean, commercial: boolean, options?: InvokeOptions) => __TAURI_INVOKE<PeopleStatus_Serialize>("people_setup", { enabled, commercial }, options),
@@ -497,7 +497,7 @@ export const commands = {
 	shareFiles: (files: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("share_files", { files }, options),
 	/**
 	 *  Stream G2: drag photos and clips out of the window: their files as they are, or (Alt/⌥) the
-	 *  pictures as they look (`siftshot::share::DragAs`). Called from the page's `dragstart` while the
+	 *  pictures as they look (`shotseer::share::DragAs`). Called from the page's `dragstart` while the
 	 *  mouse is held; the native drag starts on the main thread. Returns how many files it carries.
 	 *  Where the platform can't start one, the error says what to use instead.
 	 */
@@ -588,10 +588,10 @@ export const PROCESSES = [{"floor":0.019999999552965164,"grade":false,"halation_
 export const SLIDERS = [{"decimals":1,"group":"Straighten","id":"angle","label":"Angle","max":45.0,"min":-45.0,"step":0.1,"unit":"°"},{"decimals":2,"group":"Light","id":"exposure","label":"Exposure","max":4.0,"min":-4.0,"step":0.05,"unit":" EV"},{"decimals":0,"group":"Light","id":"contrast","label":"Contrast","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"highlights","label":"Highlights","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"shadows","label":"Shadows","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"blacks","label":"Blacks","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"rolloff","label":"Highlight roll-off","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"hdr","label":"HDR","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"pop","label":"Pop","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"sheen","label":"Sheen","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"mist","label":"Mist","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"halation","label":"Halation","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"temp","label":"Temperature","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"tint","label":"Tint","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"vibrance","label":"Vibrance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"saturation","label":"Saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"purple_sat","label":"Purple saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"purple_lum","label":"Purple luminance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"skin_lum","label":"Skin luminance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Vignette","id":"vignette","label":"Amount","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Vignette","id":"vignette_mid","label":"Midpoint","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Vignette","id":"vignette_round","label":"Roundness","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Vignette","id":"vignette_feather","label":"Feather","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Vignette","id":"vignette_highlights","label":"Highlights","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Merge","id":"merge_highlights","label":"Amount","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Merge","id":"merge_shadows","label":"Shadows","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Merge","id":"merge_smooth","label":"Smoothness","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Merge","id":"merge_ghost","label":"Ghosting","max":100.0,"min":-100.0,"step":1.0,"unit":""}] as const;
 
 /* Types */
-/**  Who Siftshot is signed in as at a destination. */
+/**  Who Shotseer is signed in as at a destination. */
 export type Account = Account_Serialize | Account_Deserialize;
 
-/**  Who Siftshot is signed in as at a destination. */
+/**  Who Shotseer is signed in as at a destination. */
 export type Account_Deserialize = {
 	publisher: string,
 	server: string,
@@ -602,7 +602,7 @@ export type Account_Deserialize = {
 	stored: SecretStored,
 };
 
-/**  Who Siftshot is signed in as at a destination. */
+/**  Who Shotseer is signed in as at a destination. */
 export type Account_Serialize = {
 	publisher: string,
 	server: string,
@@ -721,7 +721,7 @@ export type AppInfo_Deserialize = {
 	needs_components: boolean,
 	/**  stream ONBOARD: offer the optional downloads at startup (missing, and not put off with "Later"). */
 	offer_components: boolean,
-	/**  Siftshot can open at login from where it runs (installed; not a test instance). */
+	/**  Shotseer can open at login from where it runs (installed; not a test instance). */
 	autostart_possible: boolean,
 	/**  Where the tray / menu bar icon is, in words for this OS. */
 	tray_hint: string,
@@ -749,7 +749,7 @@ export type AppInfo_Serialize = {
 	needs_components: boolean,
 	/**  stream ONBOARD: offer the optional downloads at startup (missing, and not put off with "Later"). */
 	offer_components: boolean,
-	/**  Siftshot can open at login from where it runs (installed; not a test instance). */
+	/**  Shotseer can open at login from where it runs (installed; not a test instance). */
 	autostart_possible: boolean,
 	/**  Where the tray / menu bar icon is, in words for this OS. */
 	tray_hint: string,
@@ -773,7 +773,7 @@ export type AppUpdate_Deserialize = {
 	current: string,
 	/**  Newer version on the feed, if any. */
 	available?: string | null,
-	/**  Installed by the Siftshot installer (so it can update itself). */
+	/**  Installed by the Shotseer installer (so it can update itself). */
 	installed: boolean,
 	/**  Downloaded and waiting for a restart. */
 	pending?: string | null,
@@ -793,7 +793,7 @@ export type AppUpdate_Serialize = {
 	current: string,
 	/**  Newer version on the feed, if any. */
 	available: string | null,
-	/**  Installed by the Siftshot installer (so it can update itself). */
+	/**  Installed by the Shotseer installer (so it can update itself). */
 	installed: boolean,
 	/**  Downloaded and waiting for a restart. */
 	pending: string | null,
@@ -966,19 +966,19 @@ export type CardInfo = {
 export type CardInsertedEvent = CardInfo;
 
 /**
- *  macOS refuses to let Siftshot read this volume (Privacy › Files & Folders › Removable
+ *  macOS refuses to let Shotseer read this volume (Privacy › Files & Folders › Removable
  *  Volumes), or None once it may again.
  */
 export type CardsBlockedEvent = CardsBlockedEvent_Serialize | CardsBlockedEvent_Deserialize;
 
 /**
- *  macOS refuses to let Siftshot read this volume (Privacy › Files & Folders › Removable
+ *  macOS refuses to let Shotseer read this volume (Privacy › Files & Folders › Removable
  *  Volumes), or None once it may again.
  */
 export type CardsBlockedEvent_Deserialize = string | null;
 
 /**
- *  macOS refuses to let Siftshot read this volume (Privacy › Files & Folders › Removable
+ *  macOS refuses to let Shotseer read this volume (Privacy › Files & Folders › Removable
  *  Volumes), or None once it may again.
  */
 export type CardsBlockedEvent_Serialize = string | null;
@@ -1114,7 +1114,7 @@ export type ComponentStatus_Deserialize = {
 	without: string,
 	/**  Another component this one can't work without (face models need the AI runtime). */
 	needs?: string | null,
-	/**  Part of macOS or of Siftshot itself: nothing to download, reinstall or remove. */
+	/**  Part of macOS or of Shotseer itself: nothing to download, reinstall or remove. */
 	built_in: boolean,
 	installed?: string | null,
 	latest?: string | null,
@@ -1138,7 +1138,7 @@ export type ComponentStatus_Serialize = {
 	without: string,
 	/**  Another component this one can't work without (face models need the AI runtime). */
 	needs: string | null,
-	/**  Part of macOS or of Siftshot itself: nothing to download, reinstall or remove. */
+	/**  Part of macOS or of Shotseer itself: nothing to download, reinstall or remove. */
 	built_in: boolean,
 	installed: string | null,
 	latest: string | null,
@@ -1373,10 +1373,10 @@ export type Destination_Serialize = {
 	protected: boolean,
 };
 
-/**  What the user enters on the destination's page to let Siftshot in. */
+/**  What the user enters on the destination's page to let Shotseer in. */
 export type DeviceCode = {
 	user_code: string,
-	/**  The page to approve on, and the same with the code filled in (what Siftshot opens). */
+	/**  The page to approve on, and the same with the code filled in (what Shotseer opens). */
 	verification_uri: string,
 	verification_uri_complete: string,
 	expires_in: number,
@@ -1384,12 +1384,12 @@ export type DeviceCode = {
 	interval: number,
 };
 
-/**  What a drag out of Siftshot carries (to Finder, File Explorer, the desktop or another app). */
+/**  What a drag out of Shotseer carries (to Finder, File Explorer, the desktop or another app). */
 export type DragAs = 
 /**
  *  The files as they are: every file of each shot (a RAW and its JPEG twin), its XMP sidecar
- *  (which carries the marks and the whole edit, `siftshot:Edit`, so Lightroom or another
- *  Siftshot sees them) and a clip's camera XML. The default: instant for any number of shots,
+ *  (which carries the marks and the whole edit, `shotseer:Edit`, so Lightroom or another
+ *  Shotseer sees them) and a clip's camera XML. The default: instant for any number of shots,
  *  lossless, nothing made.
  */
 "Originals" | 
@@ -1423,7 +1423,7 @@ export type Duplicates = Duplicates_Serialize | Duplicates_Deserialize;
 
 /**  The same photo in several places (G-X3). */
 export type Duplicates_Deserialize = {
-	/**  Where Siftshot looked: the library, other libraries plugged in, the cards in. */
+	/**  Where Shotseer looked: the library, other libraries plugged in, the cards in. */
 	places: string[],
 	exact: ExactGroup[],
 	near: NearGroup_Deserialize[],
@@ -1433,7 +1433,7 @@ export type Duplicates_Deserialize = {
 
 /**  The same photo in several places (G-X3). */
 export type Duplicates_Serialize = {
-	/**  Where Siftshot looked: the library, other libraries plugged in, the cards in. */
+	/**  Where Shotseer looked: the library, other libraries plugged in, the cards in. */
 	places: string[],
 	exact: ExactGroup[],
 	near: NearGroup_Serialize[],
@@ -1473,8 +1473,8 @@ export type EditSavedEvent_Serialize = [string, string | null];
 
 /**  Where the develop panel's starting settings come from. */
 export type EditSource = 
-/**  Siftshot's own saved edit. */
-"siftshot" | 
+/**  Shotseer's own saved edit. */
+"shotseer" | 
 /**  Lightroom's develop settings read back from the sidecar (ADR 0019): not saved until the user edits. */
 "lightroom" | "none";
 
@@ -1562,7 +1562,7 @@ export type Edit_Deserialize = {
 	vignette_feather?: number,
 	vignette_highlights?: number,
 	/**
-	 *  A merged set's sliders (`rawdev::merge::Params`, −100…100, 0 Siftshot's default): an HDR set's
+	 *  A merged set's sliders (`rawdev::merge::Params`, −100…100, 0 Shotseer's default): an HDR set's
 	 *  Highlights (how much of its range is rolled in) and Shadows, an NR set's Smoothness, and how
 	 *  strictly either leaves out what moved (Ghosting). They act on the merge, before the develop.
 	 */
@@ -1661,7 +1661,7 @@ export type Edit_Serialize = {
 	vignette_feather?: number,
 	vignette_highlights?: number,
 	/**
-	 *  A merged set's sliders (`rawdev::merge::Params`, −100…100, 0 Siftshot's default): an HDR set's
+	 *  A merged set's sliders (`rawdev::merge::Params`, −100…100, 0 Shotseer's default): an HDR set's
 	 *  Highlights (how much of its range is rolled in) and Shadows, an NR set's Smoothness, and how
 	 *  strictly either leaves out what moved (Ghosting). They act on the merge, before the develop.
 	 */
@@ -1841,7 +1841,7 @@ export type Filing = {
 };
 
 /**
- *  stream ONBOARD (J1-07): the window's first close: say that Siftshot keeps running (the text
+ *  stream ONBOARD (J1-07): the window's first close: say that Shotseer keeps running (the text
  *  says where its icon is) and ask whether to hide or quit.
  */
 export type FirstCloseEvent = string;
@@ -2093,7 +2093,7 @@ export type ImportedDay = {
 
 /**  What to do the first time a sidecar would be created for a photo Lightroom already has. */
 export type InCatalog = 
-/**  Hold the write and ask (the default): the marks stay in Siftshot until the user chooses. */
+/**  Hold the write and ask (the default): the marks stay in Shotseer until the user chooses. */
 "ask" | 
 /**  Write anyway (the user has saved Lightroom's metadata to files, or doesn't mind). */
 "write" | 
@@ -2107,10 +2107,10 @@ export type Include = Include_Serialize | Include_Deserialize;
 export type Include_Deserialize = {
 	/**  Camera, lens and exposure settings. */
 	camera?: boolean,
-	/**  Title, caption, creator and copyright (the photo's IPTC in Siftshot). */
+	/**  Title, caption, creator and copyright (the photo's IPTC in Shotseer). */
 	caption?: boolean,
 	keywords?: boolean,
-	/**  The IPTC place (sublocation, city, state, country). Siftshot never writes GPS into exports. */
+	/**  The IPTC place (sublocation, city, state, country). Shotseer never writes GPS into exports. */
 	location?: boolean,
 };
 
@@ -2118,10 +2118,10 @@ export type Include_Deserialize = {
 export type Include_Serialize = {
 	/**  Camera, lens and exposure settings. */
 	camera: boolean,
-	/**  Title, caption, creator and copyright (the photo's IPTC in Siftshot). */
+	/**  Title, caption, creator and copyright (the photo's IPTC in Shotseer). */
 	caption: boolean,
 	keywords: boolean,
-	/**  The IPTC place (sublocation, city, state, country). Siftshot never writes GPS into exports. */
+	/**  The IPTC place (sublocation, city, state, country). Shotseer never writes GPS into exports. */
 	location: boolean,
 };
 
@@ -2225,14 +2225,14 @@ export type LensCorrection = {
 export type LensMode = "auto" | "off";
 
 /**
- *  What siftshot knows about a photo's lens and what it does about it: the info panel's lens line,
- *  `siftshot info`.
+ *  What shotseer knows about a photo's lens and what it does about it: the info panel's lens line,
+ *  `shotseer info`.
  */
 export type LensReport = LensReport_Serialize | LensReport_Deserialize;
 
 /**
- *  What siftshot knows about a photo's lens and what it does about it: the info panel's lens line,
- *  `siftshot info`.
+ *  What shotseer knows about a photo's lens and what it does about it: the info panel's lens line,
+ *  `shotseer info`.
  */
 export type LensReport_Deserialize = {
 	camera?: string | null,
@@ -2256,8 +2256,8 @@ export type LensReport_Deserialize = {
 };
 
 /**
- *  What siftshot knows about a photo's lens and what it does about it: the info panel's lens line,
- *  `siftshot info`.
+ *  What shotseer knows about a photo's lens and what it does about it: the info panel's lens line,
+ *  `shotseer info`.
  */
 export type LensReport_Serialize = {
 	camera: string | null,
@@ -2286,7 +2286,7 @@ export type LensSource =
 "file" | 
 /**  The lensfun database. */
 "lensfun" | 
-/**  A lens profile the owner added (`siftshot lens add-profile`). */
+/**  A lens profile the owner added (`shotseer lens add-profile`). */
 "profile" | "none";
 
 /**  One lens a library was shot with (for filters: "shot with the 85 mm f/1.4"). */
@@ -2386,8 +2386,8 @@ export type LibraryFound_Deserialize = {
 	layout_words?: string | null,
 	/**  Camera folders (`100MSDCF`, `DCIM`) Tidy up › Old imports can file by day later. */
 	camera_folders: number,
-	/**  Already a Siftshot library (it has `.siftshot`): flags, edits and the AI index come with it. */
-	siftshot: boolean,
+	/**  Already a Shotseer library (it has `.shotseer`): flags, edits and the AI index come with it. */
+	shotseer: boolean,
 };
 
 /**  What's in a folder someone wants to use as their library. */
@@ -2406,8 +2406,8 @@ export type LibraryFound_Serialize = {
 	layout_words: string | null,
 	/**  Camera folders (`100MSDCF`, `DCIM`) Tidy up › Old imports can file by day later. */
 	camera_folders: number,
-	/**  Already a Siftshot library (it has `.siftshot`): flags, edits and the AI index come with it. */
-	siftshot: boolean,
+	/**  Already a Shotseer library (it has `.shotseer`): flags, edits and the AI index come with it. */
+	shotseer: boolean,
 };
 
 export type LibraryUse = LibraryUse_Serialize | LibraryUse_Deserialize;
@@ -2418,7 +2418,7 @@ export type LibraryUse_Deserialize = {
 	clips: number,
 	/**  Everything else in the folder (exports kept inside it, documents…). */
 	other: number,
-	/**  Siftshot's records inside it (`.siftshot`: flags, edits, the AI index); never cleared here. */
+	/**  Shotseer's records inside it (`.shotseer`: flags, edits, the AI index); never cleared here. */
 	records: number,
 	/**  Free space on the library's drive. */
 	free?: number | null,
@@ -2432,7 +2432,7 @@ export type LibraryUse_Serialize = {
 	clips: number,
 	/**  Everything else in the folder (exports kept inside it, documents…). */
 	other: number,
-	/**  Siftshot's records inside it (`.siftshot`: flags, edits, the AI index); never cleared here. */
+	/**  Shotseer's records inside it (`.shotseer`: flags, edits, the AI index); never cleared here. */
 	records: number,
 	/**  Free space on the library's drive. */
 	free: number | null,
@@ -3126,10 +3126,10 @@ export type MergeDone_Serialize = {
 	failed: string | null,
 };
 
-/**  A past tidy-up, from its log in `<library>/.siftshot/merge-*.tsv`. */
+/**  A past tidy-up, from its log in `<library>/.shotseer/merge-*.tsv`. */
 export type MergeLog = MergeLog_Serialize | MergeLog_Deserialize;
 
-/**  A past tidy-up, from its log in `<library>/.siftshot/merge-*.tsv`. */
+/**  A past tidy-up, from its log in `<library>/.shotseer/merge-*.tsv`. */
 export type MergeLog_Deserialize = {
 	log: string,
 	/**  "2026-11-27 14:03:22" */
@@ -3144,7 +3144,7 @@ export type MergeLog_Deserialize = {
 	undone?: string | null,
 };
 
-/**  A past tidy-up, from its log in `<library>/.siftshot/merge-*.tsv`. */
+/**  A past tidy-up, from its log in `<library>/.shotseer/merge-*.tsv`. */
 export type MergeLog_Serialize = {
 	log: string,
 	/**  "2026-11-27 14:03:22" */
@@ -3384,10 +3384,10 @@ export type MobileForgetPending = {
 	last_error: string,
 };
 
-/**  What a forget did (`siftshot mobile forget --json`, Settings › Phone). */
+/**  What a forget did (`shotseer mobile forget --json`, Settings › Phone). */
 export type MobileForgotten = MobileForgotten_Serialize | MobileForgotten_Deserialize;
 
-/**  What a forget did (`siftshot mobile forget --json`, Settings › Phone). */
+/**  What a forget did (`shotseer mobile forget --json`, Settings › Phone). */
 export type MobileForgotten_Deserialize = {
 	/**  The install id forgotten (None: there was none). */
 	old_id?: string | null,
@@ -3406,7 +3406,7 @@ export type MobileForgotten_Deserialize = {
 	files_removed: string[],
 };
 
-/**  What a forget did (`siftshot mobile forget --json`, Settings › Phone). */
+/**  What a forget did (`shotseer mobile forget --json`, Settings › Phone). */
 export type MobileForgotten_Serialize = {
 	/**  The install id forgotten (None: there was none). */
 	old_id: string | null,
@@ -3482,7 +3482,7 @@ export type MobileSettings_Deserialize = {
 	/**  Serve the library to paired phones. Off by default. */
 	on?: boolean,
 	/**
-	 *  This library's id in its name `<install_id>.siftshot.<zone>`: made once, kept with the
+	 *  This library's id in its name `<install_id>.shotseer.<zone>`: made once, kept with the
 	 *  settings. The DNS broker binds it to this computer's install key the first time.
 	 */
 	install_id?: string,
@@ -3501,7 +3501,7 @@ export type MobileSettings_Serialize = {
 	/**  Serve the library to paired phones. Off by default. */
 	on: boolean,
 	/**
-	 *  This library's id in its name `<install_id>.siftshot.<zone>`: made once, kept with the
+	 *  This library's id in its name `<install_id>.shotseer.<zone>`: made once, kept with the
 	 *  settings. The DNS broker binds it to this computer's install key the first time.
 	 */
 	install_id: string,
@@ -3515,7 +3515,7 @@ export type MobileSettings_Serialize = {
 	tunnel_port: number,
 };
 
-/**  Settings › Phone and `siftshot mobile status`. */
+/**  Settings › Phone and `shotseer mobile status`. */
 export type MobileStatus = MobileStatus_Serialize | MobileStatus_Deserialize;
 
 /**  The phone library's state changed (serving, a problem, the certificate…). */
@@ -3527,7 +3527,7 @@ export type MobileStatusEvent_Deserialize = MobileStatus_Deserialize;
 /**  The phone library's state changed (serving, a problem, the certificate…). */
 export type MobileStatusEvent_Serialize = MobileStatus_Serialize;
 
-/**  Settings › Phone and `siftshot mobile status`. */
+/**  Settings › Phone and `shotseer mobile status`. */
 export type MobileStatus_Deserialize = {
 	on: boolean,
 	/**  On this network, anywhere, or both. */
@@ -3539,9 +3539,9 @@ export type MobileStatus_Deserialize = {
 	 *  unless only this network's is serving.
 	 */
 	url?: string | null,
-	/**  This network's address `https://<install-id>.siftshot.<zone>:<port>`. */
+	/**  This network's address `https://<install-id>.shotseer.<zone>:<port>`. */
 	lan_url?: string | null,
-	/**  The tunnel's address `https://siftshot-<install-id>.<zone>`. */
+	/**  The tunnel's address `https://shotseer-<install-id>.<zone>`. */
 	tunnel_url?: string | null,
 	port: number,
 	/**  The certificate on disk. */
@@ -3558,7 +3558,7 @@ export type MobileStatus_Deserialize = {
 	forget_pending: MobileForgetPending[],
 };
 
-/**  Settings › Phone and `siftshot mobile status`. */
+/**  Settings › Phone and `shotseer mobile status`. */
 export type MobileStatus_Serialize = {
 	on: boolean,
 	/**  On this network, anywhere, or both. */
@@ -3570,9 +3570,9 @@ export type MobileStatus_Serialize = {
 	 *  unless only this network's is serving.
 	 */
 	url: string | null,
-	/**  This network's address `https://<install-id>.siftshot.<zone>:<port>`. */
+	/**  This network's address `https://<install-id>.shotseer.<zone>:<port>`. */
 	lan_url: string | null,
-	/**  The tunnel's address `https://siftshot-<install-id>.<zone>`. */
+	/**  The tunnel's address `https://shotseer-<install-id>.<zone>`. */
 	tunnel_url: string | null,
 	port: number,
 	/**  The certificate on disk. */
@@ -3606,7 +3606,7 @@ export type MobileStep =
 
 /**  The tunnel as the running app sees it. */
 export type MobileTunnel = {
-	/**  `https://siftshot-<install-id>.<zone>`. */
+	/**  `https://shotseer-<install-id>.<zone>`. */
 	url: string,
 	/**  Connected to Cloudflare: a phone anywhere can open `url`. */
 	up: boolean,
@@ -3765,19 +3765,19 @@ export type OldImports_Serialize = {
 };
 
 /**
- *  A file or folder to open (Explorer menu, siftshot:// link, Finder), and the view a link asked
+ *  A file or folder to open (Explorer menu, shotseer:// link, Finder), and the view a link asked
  *  for: answer with `ack_open`.
  */
 export type OpenPathEvent = OpenPathEvent_Serialize | OpenPathEvent_Deserialize;
 
 /**
- *  A file or folder to open (Explorer menu, siftshot:// link, Finder), and the view a link asked
+ *  A file or folder to open (Explorer menu, shotseer:// link, Finder), and the view a link asked
  *  for: answer with `ack_open`.
  */
 export type OpenPathEvent_Deserialize = OpenRequest_Deserialize;
 
 /**
- *  A file or folder to open (Explorer menu, siftshot:// link, Finder), and the view a link asked
+ *  A file or folder to open (Explorer menu, shotseer:// link, Finder), and the view a link asked
  *  for: answer with `ack_open`.
  */
 export type OpenPathEvent_Serialize = OpenRequest_Serialize;
@@ -3799,7 +3799,7 @@ export type OpenRequest_Serialize = {
 
 /**
  *  Where a link lands: the photo's day (the grid), the photo in the loupe (a file's default), or the
- *  photo in Edit. `siftshot://open?path=…&view=edit`: an agent or a test goes straight to the screen.
+ *  photo in Edit. `shotseer://open?path=…&view=edit`: an agent or a test goes straight to the screen.
  */
 export type OpenView = "grid" | "loupe" | "edit";
 
@@ -3939,7 +3939,7 @@ export type PeopleSettings_Deserialize = {
 	/**  Recognise faces and group them into people. Off by default. */
 	enabled?: boolean,
 	/**
-	 *  The answer to "Do you use siftshot for paid or commercial work?" (None: not asked yet).
+	 *  The answer to "Do you use shotseer for paid or commercial work?" (None: not asked yet).
 	 *  No → ArcFace (whose weights are licensed for non-commercial research use); Yes → SFace.
 	 */
 	commercial?: boolean | null,
@@ -3962,7 +3962,7 @@ export type PeopleSettings_Serialize = {
 	/**  Recognise faces and group them into people. Off by default. */
 	enabled: boolean,
 	/**
-	 *  The answer to "Do you use siftshot for paid or commercial work?" (None: not asked yet).
+	 *  The answer to "Do you use shotseer for paid or commercial work?" (None: not asked yet).
 	 *  No → ArcFace (whose weights are licensed for non-commercial research use); Yes → SFace.
 	 */
 	commercial: boolean | null,
@@ -4116,7 +4116,7 @@ export type PhoneInfo = PhoneInfo_Serialize | PhoneInfo_Deserialize;
 export type PhoneInfo_Deserialize = {
 	/**  The port phones send to (found over Bonjour: nothing to type). */
 	port: number,
-	/**  What the phone lists this computer as ("Siftshot on Studio Mac"). */
+	/**  What the phone lists this computer as ("Shotseer on Studio Mac"). */
 	name: string,
 	/**  Advertised over Bonjour now (off under test, or when the local network may not be used). */
 	advertised: boolean,
@@ -4131,7 +4131,7 @@ export type PhoneInfo_Deserialize = {
 export type PhoneInfo_Serialize = {
 	/**  The port phones send to (found over Bonjour: nothing to type). */
 	port: number,
-	/**  What the phone lists this computer as ("Siftshot on Studio Mac"). */
+	/**  What the phone lists this computer as ("Shotseer on Studio Mac"). */
 	name: string,
 	/**  Advertised over Bonjour now (off under test, or when the local network may not be used). */
 	advertised: boolean,
@@ -4531,7 +4531,7 @@ export type PublishLiveEvent_Serialize = LivePublishStatus_Serialize;
 /**
  *  The Publish sheet's summary before sending (stream UICLUB, `upload --dry-run`'s plan): how many
  *  photos go as new, how many replace the gallery's photo they were sent as (changed since), how
- *  many are there as they are (not sent), and whether the gallery already has photos from Siftshot
+ *  many are there as they are (not sent), and whether the gallery already has photos from Shotseer
  *  (then "Replace changed photos" starts on).
  */
 export type PublishPlanView = {
@@ -4541,7 +4541,7 @@ export type PublishPlanView = {
 	/**  Matched but changed photos that go as new ones because replacing is off. */
 	changed: number,
 	gallery_photos: number,
-	from_siftshot: boolean,
+	from_shotseer: boolean,
 };
 
 /**  What a job is doing, for a progress bar. */
@@ -4825,7 +4825,7 @@ export type Query_Serialize = {
 	near: Near | null,
 };
 
-/**  How phones reach the library (Settings › Phone, `siftshot mobile on --mode`). */
+/**  How phones reach the library (Settings › Phone, `shotseer mobile on --mode`). */
 export type Reach = 
 /**  On the same network: the name points at this computer's LAN address. */
 "lan" | 
@@ -4856,7 +4856,7 @@ export type Reachable =
  */
 "problem";
 
-/**  Photos moved or renamed outside Siftshot got their edits back (the quiet note to show). */
+/**  Photos moved or renamed outside Shotseer got their edits back (the quiet note to show). */
 export type ReattachedEvent = string;
 
 /**  One place the check measured. */
@@ -4958,23 +4958,23 @@ export type SavedLook_Serialize = {
 };
 
 /**
- *  One of your watermarks (Settings › Watermarks, `siftshot watermark`): set once, laid by Export
+ *  One of your watermarks (Settings › Watermarks, `shotseer watermark`): set once, laid by Export
  *  and Publish while it's on. Several can go on one photo (a studio logo bottom left, an event's
- *  bottom right). A picture is Siftshot's own copy (`<data>/siftshot/watermarks/<blake3>.png|svg`,
+ *  bottom right). A picture is Shotseer's own copy (`<data>/shotseer/watermarks/<blake3>.png|svg`,
  *  [`store_picture`]), so it survives the original being deleted from Downloads.
  */
 export type SavedWatermark = SavedWatermark_Serialize | SavedWatermark_Deserialize;
 
 /**
- *  One of your watermarks (Settings › Watermarks, `siftshot watermark`): set once, laid by Export
+ *  One of your watermarks (Settings › Watermarks, `shotseer watermark`): set once, laid by Export
  *  and Publish while it's on. Several can go on one photo (a studio logo bottom left, an event's
- *  bottom right). A picture is Siftshot's own copy (`<data>/siftshot/watermarks/<blake3>.png|svg`,
+ *  bottom right). A picture is Shotseer's own copy (`<data>/shotseer/watermarks/<blake3>.png|svg`,
  *  [`store_picture`]), so it survives the original being deleted from Downloads.
  */
 export type SavedWatermark_Deserialize = {
 	/**  What it's called ("logo", "Festival"): the picture's file name or the text, unless named. */
 	name?: string,
-	/**  Siftshot's copy of the picture (empty for a text watermark). */
+	/**  Shotseer's copy of the picture (empty for a text watermark). */
 	image?: string,
 	/**  A text watermark's text (set: text, not the picture). */
 	text?: string | null,
@@ -4989,15 +4989,15 @@ export type SavedWatermark_Deserialize = {
 };
 
 /**
- *  One of your watermarks (Settings › Watermarks, `siftshot watermark`): set once, laid by Export
+ *  One of your watermarks (Settings › Watermarks, `shotseer watermark`): set once, laid by Export
  *  and Publish while it's on. Several can go on one photo (a studio logo bottom left, an event's
- *  bottom right). A picture is Siftshot's own copy (`<data>/siftshot/watermarks/<blake3>.png|svg`,
+ *  bottom right). A picture is Shotseer's own copy (`<data>/shotseer/watermarks/<blake3>.png|svg`,
  *  [`store_picture`]), so it survives the original being deleted from Downloads.
  */
 export type SavedWatermark_Serialize = {
 	/**  What it's called ("logo", "Festival"): the picture's file name or the text, unless named. */
 	name: string,
-	/**  Siftshot's copy of the picture (empty for a text watermark). */
+	/**  Shotseer's copy of the picture (empty for a text watermark). */
 	image: string,
 	/**  A text watermark's text (set: text, not the picture). */
 	text: string | null,
@@ -5141,7 +5141,7 @@ export type Settings_Deserialize = {
 	eject?: boolean,
 	/**  Where exports live (beside the library). Default: <library>/../Exports. */
 	exports?: string | null,
-	/**  Lightroom Classic catalog to keep in sync when siftshot moves files (Settings › Lightroom). */
+	/**  Lightroom Classic catalog to keep in sync when shotseer moves files (Settings › Lightroom). */
 	lightroom?: string | null,
 	/**  The user chose "None": never touch a Lightroom catalog, even one found on this computer. */
 	lightroom_none?: boolean,
@@ -5170,7 +5170,7 @@ export type Settings_Deserialize = {
 	/**  The map (ADR 0022): OpenStreetMap tiles under the photos, or the offline outline only. */
 	map?: MapSettings_Deserialize,
 	/**
-	 *  Your watermarks (Settings › Watermarks, `siftshot watermark`): set once; those that are on go on
+	 *  Your watermarks (Settings › Watermarks, `shotseer watermark`): set once; those that are on go on
 	 *  every export and publish (several to a photo: a logo bottom left, an event's bottom right).
 	 */
 	watermarks?: SavedWatermark_Deserialize[],
@@ -5199,7 +5199,7 @@ export type Settings_Serialize = {
 	eject: boolean,
 	/**  Where exports live (beside the library). Default: <library>/../Exports. */
 	exports: string | null,
-	/**  Lightroom Classic catalog to keep in sync when siftshot moves files (Settings › Lightroom). */
+	/**  Lightroom Classic catalog to keep in sync when shotseer moves files (Settings › Lightroom). */
 	lightroom: string | null,
 	/**  The user chose "None": never touch a Lightroom catalog, even one found on this computer. */
 	lightroom_none: boolean,
@@ -5228,7 +5228,7 @@ export type Settings_Serialize = {
 	/**  The map (ADR 0022): OpenStreetMap tiles under the photos, or the offline outline only. */
 	map: MapSettings_Serialize,
 	/**
-	 *  Your watermarks (Settings › Watermarks, `siftshot watermark`): set once; those that are on go on
+	 *  Your watermarks (Settings › Watermarks, `shotseer watermark`): set once; those that are on go on
 	 *  every export and publish (several to a photo: a logo bottom left, an event's bottom right).
 	 */
 	watermarks: SavedWatermark_Serialize[],
@@ -5254,7 +5254,7 @@ export type Share_Deserialize = {
 	faces?: boolean,
 	/**  Titles and captions from the photo's IPTC. */
 	captions?: boolean,
-	/**  Let the destination's AI fill in whatever Siftshot didn't send. */
+	/**  Let the destination's AI fill in whatever Shotseer didn't send. */
 	ai?: boolean,
 };
 
@@ -5268,7 +5268,7 @@ export type Share_Serialize = {
 	faces: boolean,
 	/**  Titles and captions from the photo's IPTC. */
 	captions: boolean,
-	/**  Let the destination's AI fill in whatever Siftshot didn't send. */
+	/**  Let the destination's AI fill in whatever Shotseer didn't send. */
 	ai: boolean,
 };
 
@@ -5320,7 +5320,7 @@ export type Shot_Deserialize = {
 	edited: boolean,
 	/**
 	 *  Library view: the fingerprint of the edit its pictures are drawn with (`develop::effective_stamp`:
-	 *  Siftshot's edit, else Lightroom's read back from the sidecar), passed as the thumbnail's `e=` so
+	 *  Shotseer's edit, else Lightroom's read back from the sidecar), passed as the thumbnail's `e=` so
 	 *  tiles show the edit; `None`: drawn as the camera made it.
 	 */
 	edit_stamp?: string | null,
@@ -5384,7 +5384,7 @@ export type Shot_Serialize = {
 	edited: boolean,
 	/**
 	 *  Library view: the fingerprint of the edit its pictures are drawn with (`develop::effective_stamp`:
-	 *  Siftshot's edit, else Lightroom's read back from the sidecar), passed as the thumbnail's `e=` so
+	 *  Shotseer's edit, else Lightroom's read back from the sidecar), passed as the thumbnail's `e=` so
 	 *  tiles show the edit; `None`: drawn as the camera made it.
 	 */
 	edit_stamp: string | null,
@@ -5411,11 +5411,11 @@ export type SidecarSummary = {
 	update: number,
 	/**  New sidecars for photos the Lightroom catalog already has (J6-02: save Lightroom's metadata first). */
 	create_in_catalog: number,
-	/**  Values Lightroom set in a sidecar that Siftshot leaves as Lightroom's. */
+	/**  Values Lightroom set in a sidecar that Shotseer leaves as Lightroom's. */
 	kept_lightroom: number,
-	/**  Photos Lightroom can't take a sidecar for (JPEG, HEIC): their marks stay in Siftshot. */
+	/**  Photos Lightroom can't take a sidecar for (JPEG, HEIC): their marks stay in Shotseer. */
 	skipped: number,
-	/**  Photos whose pick, stars or label Lightroom set and Siftshot has none of: brought in first. */
+	/**  Photos whose pick, stars or label Lightroom set and Shotseer has none of: brought in first. */
 	from_lightroom: number,
 	errors: ([string, string])[],
 };
@@ -5907,7 +5907,7 @@ export type Tagging_Deserialize = {
 	/**  The place found from its GPS. */
 	place?: Place_Deserialize | null,
 	/**
-	 *  The place it already had ("Sydney, Australia") and who set it ("Siftshot", "its sidecar",
+	 *  The place it already had ("Sydney, Australia") and who set it ("Shotseer", "its sidecar",
 	 *  "the photo itself").
 	 */
 	existing?: string | null,
@@ -5920,7 +5920,7 @@ export type Tagging_Serialize = {
 	/**  The place found from its GPS. */
 	place: Place_Serialize | null,
 	/**
-	 *  The place it already had ("Sydney, Australia") and who set it ("Siftshot", "its sidecar",
+	 *  The place it already had ("Sydney, Australia") and who set it ("Shotseer", "its sidecar",
 	 *  "the photo itself").
 	 */
 	existing: string | null,
@@ -6013,7 +6013,7 @@ export type TetherSettings = TetherSettings_Serialize | TetherSettings_Deseriali
  *  macOS) or a phone running Shutterdrop: [`TetherSource`].
  */
 export type TetherSettings_Deserialize = {
-	/**  Run the receiver whenever siftshot is running. */
+	/**  Run the receiver whenever shotseer is running. */
 	enabled?: boolean,
 	/**  Where shots come from. */
 	source?: TetherSource,
@@ -6038,7 +6038,7 @@ export type TetherSettings_Deserialize = {
  *  macOS) or a phone running Shutterdrop: [`TetherSource`].
  */
 export type TetherSettings_Serialize = {
-	/**  Run the receiver whenever siftshot is running. */
+	/**  Run the receiver whenever shotseer is running. */
 	enabled: boolean,
 	/**  Where shots come from. */
 	source: TetherSource,
@@ -6067,7 +6067,7 @@ export type TetherSource =
 "ftp" | 
 /**
  *  A camera plugged in over USB (Windows Portable Devices, ImageCaptureCore: `tether::usb`).
- *  While chosen, siftshot holds every camera plugged in open (M17), which keeps Lightroom's or
+ *  While chosen, shotseer holds every camera plugged in open (M17), which keeps Lightroom's or
  *  Capture One's tethering, Photos and Image Capture from it.
  */
 "usb" | 
@@ -6462,7 +6462,7 @@ export type ToolProgress_Serialize = {
 
 /**  Where a tool came from. */
 export type ToolSource = 
-/**  Installed by Siftshot into its components folder. */
+/**  Installed by Shotseer into its components folder. */
 "installed" | 
 /**  Found on PATH. */
 "path" | 
@@ -6687,14 +6687,14 @@ export type Wire = {
 	data: string,
 };
 
-/**  What siftshot writes into the XMP sidecars Lightroom Classic reads (ADR 0005). */
+/**  What shotseer writes into the XMP sidecars Lightroom Classic reads (ADR 0005). */
 export type XmpSettings = XmpSettings_Serialize | XmpSettings_Deserialize;
 
-/**  What siftshot writes into the XMP sidecars Lightroom Classic reads (ADR 0005). */
+/**  What shotseer writes into the XMP sidecars Lightroom Classic reads (ADR 0005). */
 export type XmpSettings_Deserialize = {
 	/**  Write your flags (pick/reject) and edits into each raw photo's `.xmp` sidecar as you make them. */
 	sidecars?: boolean,
-	/**  Also write the AI tags, as keywords under `siftshot` (off by default: they're suggestions). */
+	/**  Also write the AI tags, as keywords under `shotseer` (off by default: they're suggestions). */
 	ai_tags?: boolean,
 	/**
 	 *  A new sidecar for a photo the Lightroom catalog already has (J6-02): Lightroom's Read
@@ -6703,11 +6703,11 @@ export type XmpSettings_Deserialize = {
 	in_catalog?: InCatalog,
 };
 
-/**  What siftshot writes into the XMP sidecars Lightroom Classic reads (ADR 0005). */
+/**  What shotseer writes into the XMP sidecars Lightroom Classic reads (ADR 0005). */
 export type XmpSettings_Serialize = {
 	/**  Write your flags (pick/reject) and edits into each raw photo's `.xmp` sidecar as you make them. */
 	sidecars: boolean,
-	/**  Also write the AI tags, as keywords under `siftshot` (off by default: they're suggestions). */
+	/**  Also write the AI tags, as keywords under `shotseer` (off by default: they're suggestions). */
 	ai_tags: boolean,
 	/**
 	 *  A new sidecar for a photo the Lightroom catalog already has (J6-02): Lightroom's Read

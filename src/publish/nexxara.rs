@@ -1,5 +1,5 @@
 //! Nexxara (the owner's event media platform): device sign-in, the editions the user may upload
-//! to, and uploads through its presigned-URL and confirm endpoints with Siftshot's metadata.
+//! to, and uploads through its presigned-URL and confirm endpoints with Shotseer's metadata.
 //! The API is described in docs/publish/nexxara.md (both sides build to it).
 
 use super::{

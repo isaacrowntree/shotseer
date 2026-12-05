@@ -1,7 +1,7 @@
 //! The colour profile written into each export, so colour-managed apps (browsers, Photos, Lightroom,
-//! print drivers) show it as Siftshot did. No colour conversion happens anywhere: the develop maths
+//! print drivers) show it as Shotseer did. No colour conversion happens anywhere: the develop maths
 //! works on the pixels as decoded, so the profile names the space those pixels are already in. That is
-//! sRGB for everything Siftshot decodes (a RAW's built-in preview, an ordinary JPEG, HEIC through
+//! sRGB for everything Shotseer decodes (a RAW's built-in preview, an ordinary JPEG, HEIC through
 //! ImageIO, which converts to sRGB), and Display P3 for a JPEG that carries a Display P3 profile (an
 //! iPhone's), whose pixels pass through in P3.
 //!

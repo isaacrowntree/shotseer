@@ -183,7 +183,7 @@ fn index_a_library_then_switch_models() {
 }
 
 /// Sync carries photos and the per-photo marks, never the People database (faces, vectors,
-/// crops, names): it isn't a media file, it's in `.siftshot`, and it isn't a per-photo file.
+/// crops, names): it isn't a media file, it's in `.shotseer`, and it isn't a per-photo file.
 #[test]
 fn sync_never_sends_faces() {
     let d = tempfile::tempdir().unwrap();

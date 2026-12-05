@@ -7,11 +7,11 @@ use crate::cli::out::{self, Code, fail, fail_hint, say};
 use anyhow::Result;
 use schemars::JsonSchema;
 use serde::Serialize;
-use siftshot::develop::autoface::{self, Check};
-use siftshot::develop::grade::Ellipse;
-use siftshot::develop::subjects::{self, Subject};
-use siftshot::develop::suggest::{self, FaceBox, Look, Stats, SuggestionStatus};
-use siftshot::develop::{Edit, Geometry};
+use shotseer::develop::autoface::{self, Check};
+use shotseer::develop::grade::Ellipse;
+use shotseer::develop::subjects::{self, Subject};
+use shotseer::develop::suggest::{self, FaceBox, Look, Stats, SuggestionStatus};
+use shotseer::develop::{Edit, Geometry};
 use std::path::{Path, PathBuf};
 
 /// `look --json`: each frame as it looks now.
@@ -35,7 +35,7 @@ pub struct LookFrame {
     pub height: u32,
     /// The owner's crop and straighten (never changed by a suggestion).
     pub geometry: Geometry,
-    /// The effective edit (Siftshot's, else Lightroom's read back).
+    /// The effective edit (Shotseer's, else Lightroom's read back).
     #[schemars(with = "serde_json::Value")]
     pub edit: Edit,
     /// The subjects, in the preview's coordinates (x, y fractions; r a share of the long edge): the
@@ -85,7 +85,7 @@ pub struct SuggestOut {
 pub struct PersonOut {
     /// A point on them, fractions of the cropped output.
     pub at: [f32; 2],
-    pub role: siftshot::develop::people::LiftRole,
+    pub role: shotseer::develop::people::LiftRole,
     /// Why ("the best score: salient, near, large", "joined to a subject…", "set by --params").
     pub why: String,
 }
@@ -166,8 +166,8 @@ fn there(f: &Path) -> Result<()> {
     if !f.is_file() {
         return Err(fail(Code::NotFound, format!("{} isn't there", f.display())));
     }
-    if siftshot::library::root_of(f).is_none() {
-        return Err(fail(Code::NotALibrary, format!("{} isn't in a Siftshot library", f.display())));
+    if shotseer::library::root_of(f).is_none() {
+        return Err(fail(Code::NotALibrary, format!("{} isn't in a Shotseer library", f.display())));
     }
     Ok(())
 }
@@ -178,21 +178,21 @@ fn photos(targets: &[PathBuf], picks: bool) -> Result<Vec<PathBuf>> {
     let mut out = vec![];
     for t in targets {
         if t.is_dir() {
-            let mut shots = siftshot::browse::shots_in(t);
-            siftshot::browse::fill_marks(&mut shots);
+            let mut shots = shotseer::browse::shots_in(t);
+            shotseer::browse::fill_marks(&mut shots);
             for s in shots {
                 if s.kind == "video" || (picks && s.flag.as_deref() != Some("pick")) {
                     continue;
                 }
-                out.push(siftshot::develop::edit_key(Path::new(&s.thumb)));
+                out.push(shotseer::develop::edit_key(Path::new(&s.thumb)));
             }
         } else {
             there(t)?;
-            let k = siftshot::develop::edit_key(t);
+            let k = shotseer::develop::edit_key(t);
             if picks
-                && siftshot::library::root_of(&k).is_some_and(|r| {
+                && shotseer::library::root_of(&k).is_some_and(|r| {
                     let rel = k.strip_prefix(&r).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
-                    siftshot::library::load_flags(&r).get(&rel).map(String::as_str) != Some("pick")
+                    shotseer::library::load_flags(&r).get(&rel).map(String::as_str) != Some("pick")
                 })
             {
                 continue;
@@ -209,11 +209,11 @@ use suggest::faces_of as faces;
 /// An edit's keep-outs in its cropped output.
 fn keepouts_out(file: &Path, e: &Edit) -> Vec<Ellipse> {
     let a = subjects::aspect_of(file).unwrap_or(1.5);
-    siftshot::develop::keepout::in_output(e, a)
+    shotseer::develop::keepout::in_output(e, a)
 }
 
 /// The keep-out check of `edit` on `file` (heads found in it, the cull's faces among them).
-fn check_of(file: &Path, edit: &Edit, all: &[siftshot::faces::Face], engine: Option<&siftshot::faces::Engine>) -> Option<Check> {
+fn check_of(file: &Path, edit: &Edit, all: &[shotseer::faces::Face], engine: Option<&shotseer::faces::Engine>) -> Option<Check> {
     let found = autoface::detect(file, edit, all, engine)?;
     autoface::check(file, edit, &found).map(|c| c.with_lift(file, edit))
 }
@@ -231,13 +231,13 @@ fn said(c: &Check) -> String {
 #[serde(deny_unknown_fields)]
 struct SentPerson {
     at: [f32; 2],
-    role: siftshot::develop::people::LiftRole,
+    role: shotseer::develop::people::LiftRole,
 }
 
 /// A point of the upright photo in an edit's cropped output.
 fn to_output(e: &Edit, aspect: f32, at: [f32; 2]) -> [f32; 2] {
     let p = Ellipse { cx: at[0], cy: at[1], rx: 0.01, ry: 0.01, feather: 0.0, angle: 0.0 };
-    let o = siftshot::develop::keepout::to_output(&p, e.quarter, &e.geometry_of(), aspect);
+    let o = shotseer::develop::keepout::to_output(&p, e.quarter, &e.geometry_of(), aspect);
     [o.cx, o.cy]
 }
 
@@ -254,10 +254,10 @@ pub fn look(targets: Vec<PathBuf>, picks: bool, size: u32, out_dir: Option<PathB
             if picks { "No picks there: flag some, or drop --picks." } else { "Name a day folder or photos." },
         ));
     }
-    let dir = out_dir.unwrap_or_else(|| std::env::temp_dir().join(format!("siftshot-look-{}", chrono::Utc::now().format("%Y%m%d-%H%M%S"))));
+    let dir = out_dir.unwrap_or_else(|| std::env::temp_dir().join(format!("shotseer-look-{}", chrono::Utc::now().format("%Y%m%d-%H%M%S"))));
     std::fs::create_dir_all(&dir)?;
     let size = size.clamp(128, 4096);
-    let engine = siftshot::faces::Engine::load();
+    let engine = shotseer::faces::Engine::load();
     let found = faces(&files, engine.as_ref());
     let mut frames = vec![];
     for (i, (f, (fc, all))) in files.iter().zip(&found).enumerate() {
@@ -275,7 +275,7 @@ pub fn look(targets: Vec<PathBuf>, picks: bool, size: u32, out_dir: Option<PathB
             check_of(f, &shown, all, engine.as_ref())
         });
         let preview = dir.join(format!("{}.jpg", stem(f)));
-        std::fs::write(&preview, siftshot::preview::encode_jpeg(&s.image, 85).ok_or_else(|| anyhow::anyhow!("couldn't encode"))?)?;
+        std::fs::write(&preview, shotseer::preview::encode_jpeg(&s.image, 85).ok_or_else(|| anyhow::anyhow!("couldn't encode"))?)?;
         let keepouts = keepouts_out(f, &s.edit);
         frames.push(LookFrame {
             file: f.clone(),
@@ -333,7 +333,7 @@ pub fn suggest_edit(
     yes: bool,
 ) -> Result<()> {
     there(&file)?;
-    let file = siftshot::develop::edit_key(&file);
+    let file = shotseer::develop::edit_key(&file);
     if params.is_none() && !auto {
         return Err(fail_hint(
             Code::Usage,
@@ -341,9 +341,9 @@ pub fn suggest_edit(
             "Pass --params '<json>' (the look's fields), --auto, or both (--auto, then your changes).",
         ));
     }
-    let now = siftshot::develop::effective_edit(&file);
+    let now = shotseer::develop::effective_edit(&file);
     let (mut look, mut why) = (Look::of(&now), String::new());
-    let engine = siftshot::faces::Engine::load();
+    let engine = shotseer::faces::Engine::load();
     let (fc, all) =
         if auto || check { faces(std::slice::from_ref(&file), engine.as_ref()).pop().unwrap_or_default() } else { (vec![], vec![]) };
     if auto {
@@ -386,17 +386,17 @@ pub fn suggest_edit(
     let g = now.geometry_of();
     let to_upright = |x: f32, y: f32| {
         let e = Ellipse { cx: x, cy: y, rx: 0.01, ry: 0.01, feather: 0.0, angle: 0.0 };
-        let k = siftshot::develop::keepout::to_source(&e, now.quarter, &g, aspect);
+        let k = shotseer::develop::keepout::to_source(&e, now.quarter, &g, aspect);
         [k.cx, k.cy]
     };
     if let (Some(k), Some(m)) = (&sent_keepouts, look.mask.as_mut()) {
-        m.keepouts = k.iter().map(|e| siftshot::develop::keepout::to_source(e, now.quarter, &g, aspect)).collect();
+        m.keepouts = k.iter().map(|e| shotseer::develop::keepout::to_source(e, now.quarter, &g, aspect)).collect();
         m.faces.clear();
     }
     // Who a people mask lifts (as sent, else decided), the check, its fix and the lift check: the
     // library's one path (`suggest::finish`), shared with the app's looks.
     let sent_roles = sent_people.as_ref().map(|sent| {
-        sent.iter().map(|p| siftshot::develop::people::PersonRole { at: to_upright(p.at[0], p.at[1]), role: p.role }).collect()
+        sent.iter().map(|p| shotseer::develop::people::PersonRole { at: to_upright(p.at[0], p.at[1]), role: p.role }).collect()
     });
     let done = suggest::finish(&file, &now, &look, sent_roles, &all, check, fix, engine.as_ref());
     let people_out: Vec<PersonOut> = match &sent_people {
@@ -414,7 +414,7 @@ pub fn suggest_edit(
     for f in &fixed {
         say!("fixed: {} at ({:.2}, {:.2}), radius {:.3}", f.why, f.at[0], f.at[1], f.size[0].max(f.size[1]));
     }
-    for p in people_out.iter().filter(|p| p.role != siftshot::develop::people::LiftRole::Crowd) {
+    for p in people_out.iter().filter(|p| p.role != shotseer::develop::people::LiftRole::Crowd) {
         say!("lifts the {} at ({:.2}, {:.2}): {}", format!("{:?}", p.role).to_lowercase(), p.at[0], p.at[1], p.why);
     }
     if let Some(c) = &checked {
@@ -434,15 +434,15 @@ pub fn render(file: PathBuf, suggested: bool, out_file: PathBuf, size: u32, came
     there(&file)?;
     if camera_picture {
         // SAFETY: set once, before any other thread of this one-command process reads the environment.
-        unsafe { std::env::set_var("SIFTSHOT_RAW_DEVELOP", "0") };
+        unsafe { std::env::set_var("SHOTSEER_RAW_DEVELOP", "0") };
     }
-    let file = siftshot::develop::edit_key(&file);
+    let file = shotseer::develop::edit_key(&file);
     let edit = if suggested {
         suggest::preview(&file).ok_or_else(|| {
             fail_hint(Code::NotFound, format!("{} has no suggestion", file.display()), "Store one with suggest-edit first.")
         })?
     } else {
-        siftshot::develop::effective_edit(&file)
+        shotseer::develop::effective_edit(&file)
     };
     let s = suggest::see_with(&file, &edit, &[], size.clamp(128, 8192))
         .ok_or_else(|| fail(Code::Failed, format!("couldn't render {}", file.display())))?;
@@ -451,7 +451,7 @@ pub fn render(file: PathBuf, suggested: bool, out_file: PathBuf, size: u32, came
     }
     // HDR: the export path (the same SDR picture, with its gain map); otherwise the picture as rendered.
     let bytes = if hdr {
-        use siftshot::develop::export::{Include, Options, Size, encode};
+        use shotseer::develop::export::{Include, Options, Size, encode};
         let opts = Options {
             size: Size::LongEdge { px: size.clamp(128, 8192) },
             quality: 88,
@@ -461,13 +461,13 @@ pub fn render(file: PathBuf, suggested: bool, out_file: PathBuf, size: u32, came
         };
         encode(&file, &edit, &opts).map_err(|e| fail(Code::Failed, format!("couldn't render {}: {e:#}", file.display())))?
     } else {
-        siftshot::preview::encode_jpeg(&s.image, 88).ok_or_else(|| anyhow::anyhow!("couldn't encode"))?
+        shotseer::preview::encode_jpeg(&s.image, 88).ok_or_else(|| anyhow::anyhow!("couldn't encode"))?
     };
-    let gain_map = hdr && siftshot::develop::export::gainmap::has_gain_map(&bytes);
+    let gain_map = hdr && shotseer::develop::export::gainmap::has_gain_map(&bytes);
     std::fs::write(&out_file, bytes)?;
     say!("{}{}", out_file.display(), if hdr && !gain_map { " (no light above white to show: a plain JPEG)" } else { "" });
     let checked = if suggested || check {
-        let engine = siftshot::faces::Engine::load();
+        let engine = shotseer::faces::Engine::load();
         let (_, all) = faces(std::slice::from_ref(&file), engine.as_ref()).pop().unwrap_or_default();
         check_of(&file, &edit, &all, engine.as_ref())
     } else {
@@ -500,8 +500,8 @@ pub fn suggestions(day: PathBuf) -> Result<()> {
     if !day.is_dir() {
         return Err(fail(Code::NotFound, format!("{} isn't a folder", day.display())));
     }
-    if siftshot::library::root_of(&day.join("x")).is_none() {
-        return Err(fail(Code::NotALibrary, format!("{} isn't in a Siftshot library", day.display())));
+    if shotseer::library::root_of(&day.join("x")).is_none() {
+        return Err(fail(Code::NotALibrary, format!("{} isn't in a Shotseer library", day.display())));
     }
     let rows: Vec<SuggestionRow> = suggest::in_folder(&day).into_iter().map(|(file, status)| SuggestionRow { file, status }).collect();
     if out::json() {
@@ -528,7 +528,7 @@ fn targets(files: Vec<PathBuf>, day: Option<PathBuf>) -> Result<Vec<PathBuf>> {
         Some(d) if d.is_dir() => Ok(suggest::in_folder(&d).into_iter().map(|(f, _)| f).collect()),
         Some(d) => Err(fail(Code::NotFound, format!("{} isn't a folder", d.display()))),
         None if files.is_empty() => Err(fail_hint(Code::Usage, "no photos named", "Name photos, or --day DAY.")),
-        None => files.iter().map(|f| there(f).map(|_| siftshot::develop::edit_key(f))).collect(),
+        None => files.iter().map(|f| there(f).map(|_| shotseer::develop::edit_key(f))).collect(),
     }
 }
 
@@ -554,9 +554,9 @@ pub fn apply_suggestion(files: Vec<PathBuf>, day: Option<PathBuf>, dry_run: bool
     }
     for f in ready {
         if dry_run {
-            let now = siftshot::develop::effective_edit(f);
+            let now = shotseer::develop::effective_edit(f);
             if let Some(st) = suggest::get(f) {
-                done.push(DoneRow { file: f.clone(), what: siftshot::develop::history::describe(&now, &st.suggestion.look.onto(&now)) });
+                done.push(DoneRow { file: f.clone(), what: shotseer::develop::history::describe(&now, &st.suggestion.look.onto(&now)) });
             }
             continue;
         }
@@ -602,7 +602,7 @@ pub fn dismiss_suggestion(files: Vec<PathBuf>, day: Option<PathBuf>, dry_run: bo
 
 pub fn subjects(file: PathBuf, set: Option<String>, dry_run: bool, yes: bool) -> Result<()> {
     there(&file)?;
-    let file = siftshot::develop::edit_key(&file);
+    let file = shotseer::develop::edit_key(&file);
     let mut list = subjects::get(&file);
     let changing = set.is_some();
     if let Some(j) = set {
@@ -641,9 +641,9 @@ pub fn migrate_keepouts(targets: Vec<PathBuf>, dry_run: bool, yes: bool) -> Resu
     let todo: Vec<(PathBuf, Edit)> = files
         .into_iter()
         .filter_map(|f| {
-            let root = siftshot::library::root_of(&f)?;
-            let saved = siftshot::develop::edit_in(&siftshot::develop::load_edits(&root), &root, &f)?;
-            siftshot::develop::keepout::needs_migration(&saved).then_some((f, saved))
+            let root = shotseer::library::root_of(&f)?;
+            let saved = shotseer::develop::edit_in(&shotseer::develop::load_edits(&root), &root, &f)?;
+            shotseer::develop::keepout::needs_migration(&saved).then_some((f, saved))
         })
         .collect();
     if !dry_run && !todo.is_empty() {
@@ -654,8 +654,8 @@ pub fn migrate_keepouts(targets: Vec<PathBuf>, dry_run: bool, yes: bool) -> Resu
         let n = saved.mask.as_ref().map_or(0, |m| m.faces.len());
         let what = format!("{n} keep-out(s) moved into the upright photo");
         if !dry_run {
-            let moved = siftshot::develop::keepout::migrate_for(&f, saved);
-            siftshot::develop::save_edit(&f, &moved)?;
+            let moved = shotseer::develop::keepout::migrate_for(&f, saved);
+            shotseer::develop::save_edit(&f, &moved)?;
         }
         say!("{}{}: {what}", f.display(), if dry_run { " (dry run)" } else { "" });
         done.push(DoneRow { file: f, what });

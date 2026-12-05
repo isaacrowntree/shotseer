@@ -3,10 +3,10 @@
 #![allow(unused_imports)]
 
 pub(crate) use serde::Serialize;
-pub(crate) use siftshot::card;
-pub(crate) use siftshot::config::Settings;
-pub(crate) use siftshot::media::{Item, Kind};
-pub(crate) use siftshot::plan::{self, Mode, Plan, PlanOptions, Progress, Skip, Stream};
+pub(crate) use shotseer::card;
+pub(crate) use shotseer::config::Settings;
+pub(crate) use shotseer::media::{Item, Kind};
+pub(crate) use shotseer::plan::{self, Mode, Plan, PlanOptions, Progress, Skip, Stream};
 pub(crate) use std::collections::{BTreeMap, HashMap};
 pub(crate) use std::path::{Path, PathBuf};
 pub(crate) use std::sync::atomic::Ordering;
@@ -25,5 +25,5 @@ pub(crate) use crate::{
     ai::*, cull::*, develop::*, events::*, import::*, lens::*, library::*, open::*, platform::*, settings::*, sync::*, tidy::*, tray::*,
     updates::*,
 };
-pub(crate) use siftshot::api::*;
-pub(crate) use siftshot::browse::*;
+pub(crate) use shotseer::api::*;
+pub(crate) use shotseer::browse::*;

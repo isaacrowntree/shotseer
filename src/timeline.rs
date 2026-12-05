@@ -1,6 +1,6 @@
 //! One timeline across camera bodies (E-A7): a second body or a second shooter whose clock
 //! disagrees is lined up from one moment seen by both. Each body's offset (milliseconds to add to
-//! its shot times) is kept in `<library>/.siftshot/clocks.json`, by the body's name
+//! its shot times) is kept in `<library>/.shotseer/clocks.json`, by the body's name
 //! ([`crate::media::Meta::body`]: make, model, serial). The library's day lists, bursts and culling
 //! then use the corrected times; files and their EXIF are never changed.
 //!

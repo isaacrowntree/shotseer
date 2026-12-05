@@ -6,14 +6,14 @@
 //!    the library's at `<scratch>/mnt`, detached + reattached before every measured run so its cache is cold; the
 //!    card's attached at the moment of "insertion", a real mount; elsewhere plain scratch folders);
 //! 3. runs the library benches (`bench`, `cullbench`, `searchbench`, `ingest`, `vframe`);
-//! 4. launches the release app with `SIFTSHOT_PERF` + `SIFTSHOT_PERF_SCRIPT` (it drives itself: `card`, then `day`),
+//! 4. launches the release app with `SHOTSEER_PERF` + `SHOTSEER_PERF_SCRIPT` (it drives itself: `card`, then `day`),
 //!    a fresh home folder per run (empty thumbnail cache), and samples the memory of the whole process tree
-//!    (macOS: the app and every WebKit process it is responsible for, physical footprint; Windows: Siftshot.exe and
+//!    (macOS: the app and every WebKit process it is responsible for, physical footprint; Windows: Shotseer.exe and
 //!    its WebView2 children, private bytes) every 250 ms;
 //! 5. writes `docs/research/perf/results/<date>-<host>-<size>.json`, appends a row to `docs/research/perf/README.md`,
 //!    and with `--check` fails when a budget in `docs/research/perf/budgets.toml` is exceeded by more than 15 %.
 //!
-//! Never touches real media: everything lives in a scratch folder (`SIFTSHOT_PERF_DIR`, default `<temp>/siftshot-perf`)
+//! Never touches real media: everything lives in a scratch folder (`SHOTSEER_PERF_DIR`, default `<temp>/shotseer-perf`)
 //! and the image mounted there. Not part of
 //! `check` or CI (minutes long, and noisy on shared runners). `--clean` detaches and deletes the image and scratch.
 use super::{app, cargo, output, root, run, which};
@@ -71,7 +71,7 @@ pub(crate) fn perf(args: &[String]) -> Result<()> {
 
     // 1. Release builds.
     let mut c = cargo();
-    c.args(["build", "-q", "--release", "-p", "siftshot"]);
+    c.args(["build", "-q", "--release", "-p", "shotseer"]);
     for e in EXAMPLES {
         c.args(["--example", e]);
     }
@@ -92,7 +92,7 @@ pub(crate) fn perf(args: &[String]) -> Result<()> {
         std::fs::copy(target_dir().join("release/examples").join(exe(e)), bin.join(exe(e)))?;
     }
     if app_ok && o.wants("app") {
-        std::fs::copy(target_dir().join("release").join(exe("Siftshot")), bin.join(exe("Siftshot")))?;
+        std::fs::copy(target_dir().join("release").join(exe("Shotseer")), bin.join(exe("Shotseer")))?;
     }
     let vol = Volume::new(&scratch, "lib")?;
     vol.attach()?;
@@ -273,10 +273,10 @@ fn target_dir() -> PathBuf {
     std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| root().join("target"))
 }
 
-/// Scratch for the fixture, runs and binaries: `SIFTSHOT_PERF_DIR`, else `<temp>/siftshot-perf` (never inside a
+/// Scratch for the fixture, runs and binaries: `SHOTSEER_PERF_DIR`, else `<temp>/shotseer-perf` (never inside a
 /// cargo target dir, which other worktrees share and sweep).
 fn scratch() -> PathBuf {
-    let p = std::env::var_os("SIFTSHOT_PERF_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("siftshot-perf"));
+    let p = std::env::var_os("SHOTSEER_PERF_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("shotseer-perf"));
     let _ = std::fs::create_dir_all(&p);
     // The real path (macOS's /var is /private/var): `mount` lists mount points by it.
     std::fs::canonicalize(&p).unwrap_or(p)
@@ -391,10 +391,10 @@ fn biggest_day(lib: &Path) -> Option<PathBuf> {
 }
 
 /// The card. macOS: a disk image of its own, attached to "insert" it (a real mount: DiskArbitration sees it,
-/// and its cache starts cold). Elsewhere a folder renamed into the place `SIFTSHOT_CARD_ROOTS` watches.
+/// and its cache starts cold). Elsewhere a folder renamed into the place `SHOTSEER_CARD_ROOTS` watches.
 struct CardSlot {
     vol: Volume,
-    /// Where the app looks for it (`SIFTSHOT_CARD_ROOTS`).
+    /// Where the app looks for it (`SHOTSEER_CARD_ROOTS`).
     root: PathBuf,
     /// Where it waits while "out" (folder mode).
     out: PathBuf,
@@ -518,7 +518,7 @@ impl Volume {
         if !image.exists() {
             run(Command::new("hdiutil")
                 .args(["create", "-quiet", "-size", "500g", "-type", "SPARSE", "-fs", "APFS", "-volname"])
-                .arg(format!("SiftshotPerf-{name}"))
+                .arg(format!("ShotseerPerf-{name}"))
                 .arg(&image))?;
         }
         Ok(Volume { image: Some(image), mount })
@@ -613,24 +613,24 @@ fn app_run(scratch: &Path, card: &CardSlot, settings: &Path, script: &str, brows
     std::fs::copy(settings, &cfg)?;
     let trace = dir.join("trace.jsonl");
     std::fs::write(&trace, "")?;
-    let exe = scratch.join("bin").join(if cfg!(windows) { "Siftshot.exe" } else { "Siftshot" });
+    let exe = scratch.join("bin").join(if cfg!(windows) { "Shotseer.exe" } else { "Shotseer" });
     let mut c = Command::new(&exe);
     let args = json!({ "idle_s": 10, "steps": 100, "zooms": 5, "marks": 50, "scroll_s": 10, "browse_days": browse_days, "page_s": 120 });
-    c.env("SIFTSHOT_PERF", &trace)
-        .env("SIFTSHOT_PERF_SCRIPT", script)
-        .env("SIFTSHOT_PERF_ARGS", args.to_string())
-        .env("SIFTSHOT_CONFIG", &cfg)
-        .env("SIFTSHOT_TEST_INSTANCE", "1")
-        .env("SIFTSHOT_CARD_ROOTS", if script == "card" { card.root.clone() } else { dir.join("no-card") });
+    c.env("SHOTSEER_PERF", &trace)
+        .env("SHOTSEER_PERF_SCRIPT", script)
+        .env("SHOTSEER_PERF_ARGS", args.to_string())
+        .env("SHOTSEER_CONFIG", &cfg)
+        .env("SHOTSEER_TEST_INSTANCE", "1")
+        .env("SHOTSEER_CARD_ROOTS", if script == "card" { card.root.clone() } else { dir.join("no-card") });
     if cfg!(target_os = "macos") {
         // A home of its own: empty thumbnail and cull caches, no settings or WebKit data from earlier runs. The
         // installed components are linked in read-only (the AI model only with --ai: indexing would otherwise run
         // through the whole run and dominate memory).
         let real = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
-        let support = home.join("Library/Application Support/siftshot");
+        let support = home.join("Library/Application Support/shotseer");
         std::fs::create_dir_all(support.join("components"))?;
         std::fs::create_dir_all(home.join("Library/Caches"))?;
-        let real_support = real.join("Library/Application Support/siftshot");
+        let real_support = real.join("Library/Application Support/shotseer");
         let mut link = vec!["components/ffmpeg"];
         if ai {
             link.extend(["components/ai-model", "models"]);
@@ -716,8 +716,8 @@ fn app_run(scratch: &Path, card: &CardSlot, settings: &Path, script: &str, brows
     if let Some(mut c) = caffeinate {
         let _ = c.kill();
     }
-    let thumbs_mb = dir_size(&home.join("Library/Caches/siftshot/thumbs")) as f64 / 1e6;
-    let cull_mb = std::fs::metadata(home.join("Library/Caches/siftshot/cull-v5.json")).map(|m| m.len() as f64 / 1e6).unwrap_or(0.0);
+    let thumbs_mb = dir_size(&home.join("Library/Caches/shotseer/thumbs")) as f64 / 1e6;
+    let cull_mb = std::fs::metadata(home.join("Library/Caches/shotseer/cull-v5.json")).map(|m| m.len() as f64 / 1e6).unwrap_or(0.0);
     let metrics = run_metrics(script, launched, &marks, &samples, thumbs_mb, cull_mb);
     let errors: Vec<&str> =
         marks.iter().map(|m| m.name.as_str()).filter(|n| n.starts_with("timeout:") || n.starts_with("script_error")).collect();
@@ -845,7 +845,7 @@ fn pid_path(pid: i32) -> String {
 
 #[cfg(windows)]
 fn tree_memory(pid: i32, _before: &std::collections::HashSet<i32>) -> Option<(f64, f64)> {
-    // Private bytes of Siftshot.exe and every descendant (msedgewebview2.exe processes).
+    // Private bytes of Shotseer.exe and every descendant (msedgewebview2.exe processes).
     let out = output(Command::new("powershell").args([
         "-NoProfile",
         "-Command",

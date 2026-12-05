@@ -53,7 +53,7 @@ pub fn rel<'a>(p: &'a Path, base: &Path) -> &'a Path {
 /// An OS file lock that is released the moment it's dropped. Closing the file isn't enough: a
 /// process being spawned on another thread holds a copy of every open descriptor until it execs,
 /// and the lock belongs to the shared open file, so a plain close can leave it held for a moment
-/// and the next attempt is told another siftshot is busy. Released by the OS if the process dies.
+/// and the next attempt is told another shotseer is busy. Released by the OS if the process dies.
 pub struct FileLock(std::fs::File);
 
 impl Drop for FileLock {
@@ -92,7 +92,7 @@ mod tests {
 
     /// Free as soon as it's dropped, even while another copy of the descriptor is open (as in a
     /// process being spawned on another thread). A plain close left it held and the next run said
-    /// "another siftshot is already finding people" (seen in `index_a_library_then_switch_models`).
+    /// "another shotseer is already finding people" (seen in `index_a_library_then_switch_models`).
     #[test]
     fn a_file_lock_is_released_while_a_copy_of_it_is_open() {
         let d = tempfile::tempdir().unwrap();

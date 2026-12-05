@@ -5,9 +5,9 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     let read = |p: &str| std::fs::read(p).unwrap().as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect::<Vec<f32>>();
     let (x, r, n) = (read(&a[1]), read(&a[2]), a[3].parse::<usize>().unwrap());
-    let p = siftshot::components::dir(siftshot::components::MODEL).join(siftshot::components::MAC_MODEL_FILE);
+    let p = shotseer::components::dir(shotseer::components::MODEL).join(shotseer::components::MAC_MODEL_FILE);
     let t = std::time::Instant::now();
-    let m = siftshot::mlx_siglip::Siglip::load(&p).unwrap();
+    let m = shotseer::mlx_siglip::Siglip::load(&p).unwrap();
     println!("load {:?}", t.elapsed());
     let e = m.embed(&x, n).unwrap();
     let mut worst = 1f32;

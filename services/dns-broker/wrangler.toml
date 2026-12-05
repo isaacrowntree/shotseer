@@ -1,12 +1,12 @@
-# Siftshot's DNS broker (ADR 0025). Deploy from this folder under the `zackdesign` Wrangler profile
+# Shotseer's DNS broker (ADR 0025). Deploy from this folder under the `zackdesign` Wrangler profile
 # (see README.md); the tokens are secrets: `wrangler secret put CF_API_TOKEN` (LAN names) and
 # `wrangler secret put CF_TUNNEL_TOKEN` (tunnel mode; without it tunnel mode answers 503) and
 # `wrangler secret put TUNNEL_INSTALLS` (the installs given a tunnel).
-name = "siftshot-dns-broker"
+name = "shotseer-dns-broker"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
 workers_dev = false
-routes = [{ pattern = "siftshot-dns.zackdesign.biz", custom_domain = true }]
+routes = [{ pattern = "shotseer-dns.zackdesign.biz", custom_domain = true }]
 
 [vars]
 ZONE = "zackdesign.biz"

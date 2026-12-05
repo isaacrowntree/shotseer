@@ -213,10 +213,10 @@
 
       <!-- Lightroom Classic (stream SAFE-DATA, named hunk: J6-06, J6-07, J10-02) -->
       <section {...pane("lightroom")} bind:this={panels.lightroom}>
-        <header class="head"><h2 id="set-lr">Lightroom Classic</h2><p class="lede">Siftshot keeps Lightroom in step: its catalog when folders move, and your marks in sidecars it reads.</p></header>
+        <header class="head"><h2 id="set-lr">Lightroom Classic</h2><p class="lede">Shotseer keeps Lightroom in step: its catalog when folders move, and your marks in sidecars it reads.</p></header>
         <div class="sgroup">
           <div class="srow stack">
-            <div class="stext"><label for="set-lr-cat">Catalog</label><span class="hint" id="set-lr-help">When Siftshot renames a day or segment or tidies folders, this catalog is updated so Lightroom keeps finding every photo (quit Lightroom first; the catalog is backed up each time).</span></div>
+            <div class="stext"><label for="set-lr-cat">Catalog</label><span class="hint" id="set-lr-help">When Shotseer renames a day or segment or tidies folders, this catalog is updated so Lightroom keeps finding every photo (quit Lightroom first; the catalog is backed up each time).</span></div>
             <div class="ctl-line">
               <select id="set-lr-cat" aria-describedby="set-lr-help" value={work.lightroom_none ? "none" : (work.lightroom ?? "")} onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; work.lightroom_none = v === "none"; work.lightroom = v && v !== "none" ? v : null; }}>
                 <option value="">{lrCatalogs.length === 1 ? `Found: ${lrCatalogs[0]}` : "The one on this computer, if there's only one"}</option>
@@ -232,7 +232,7 @@
         <div class="sgroup">
           <div class="srow">
             <div class="stext"><label for="set-xmp">Save marks and edits beside each RAW (.xmp)</label>
-              <span class="hint">Picks, stars, labels, keywords, captions and edits. Lightroom reads them when it imports. For photos it already has, first use Metadata › Save Metadata to Files in Lightroom, then Read Metadata from Files (Lightroom Classic 13.2+ for flags). JPEG and HEIC photos have no sidecar: their marks stay in Siftshot.</span></div>
+              <span class="hint">Picks, stars, labels, keywords, captions and edits. Lightroom reads them when it imports. For photos it already has, first use Metadata › Save Metadata to Files in Lightroom, then Read Metadata from Files (Lightroom Classic 13.2+ for flags). JPEG and HEIC photos have no sidecar: their marks stay in Shotseer.</span></div>
             <span class="switch"><input type="checkbox" id="set-xmp" bind:checked={work.xmp.sidecars} /></span>
           </div>
           <div class="srow">
@@ -244,7 +244,7 @@
             </select>
           </div>
           <div class="srow">
-            <div class="stext"><label for="set-xmp-tags">Include AI tags as keywords</label><span class="hint">Suggestions from the local AI, kept under the keyword "siftshot" so you can filter or delete them in Lightroom in one go.</span></div>
+            <div class="stext"><label for="set-xmp-tags">Include AI tags as keywords</label><span class="hint">Suggestions from the local AI, kept under the keyword "shotseer" so you can filter or delete them in Lightroom in one go.</span></div>
             <span class="switch"><input type="checkbox" id="set-xmp-tags" bind:checked={work.xmp.ai_tags} disabled={!work.xmp.sidecars} /></span>
           </div>
         </div>
@@ -352,14 +352,14 @@
         <h3 class="gtitle">What takes space</h3>
         {#if storage}
           <ul class="sgroup storage" id="storage-list">
-            {#each storage[0] as l (l.path)}<li class="srow"><div class="stext"><span class="mono">{l.path}</span><span class="hint">{l.missing ? "Not plugged in" : `Photos ${fmtBytes(l.photos)} · clips ${fmtBytes(l.clips)} · other ${fmtBytes(l.other)} · Siftshot's records ${fmtBytes(l.records)}${l.free != null ? ` · ${fmtBytes(l.free)} free on the drive` : ""}`}</span></div></li>{/each}
+            {#each storage[0] as l (l.path)}<li class="srow"><div class="stext"><span class="mono">{l.path}</span><span class="hint">{l.missing ? "Not plugged in" : `Photos ${fmtBytes(l.photos)} · clips ${fmtBytes(l.clips)} · other ${fmtBytes(l.other)} · Shotseer's records ${fmtBytes(l.records)}${l.free != null ? ` · ${fmtBytes(l.free)} free on the drive` : ""}`}</span></div></li>{/each}
             {#each storage[1] as c (c.id)}<li class="srow"><div class="stext"><span>{c.name}</span><span class="hint">{c.clearable ? "Rebuilt as it's needed." : "Remove or reinstall them in Updates & components."}</span></div>
               <span class="ctl-line"><b class="num">{fmtBytes(c.bytes)}</b>{#if c.clearable}<button class="btn small" type="button" disabled={!c.bytes} onclick={() => clearCache(c.id)} aria-label={`Clear ${c.name}`}>Clear</button>{/if}</span></li>{/each}
           </ul>
         {:else}
           <div class="sgroup">
             <div class="srow">
-              <div class="stext"><span class="label">Libraries and caches</span><span class="hint">Your libraries by photos and clips, with each drive's free space, and Siftshot's own caches.</span></div>
+              <div class="stext"><span class="label">Libraries and caches</span><span class="hint">Your libraries by photos and clips, with each drive's free space, and Shotseer's own caches.</span></div>
               <button class="btn" type="button" id="storage-check" disabled={storageBusy} onclick={checkStorage}>{storageBusy ? "Adding up…" : "Show what takes space"}</button>
             </div>
           </div>
@@ -371,12 +371,12 @@
         <header class="head"><h2>Updates & components</h2></header>
         <div class="sgroup">
           <div class="srow">
-            <div class="stext"><span class="label">Siftshot <span class="num">{app.info?.version}</span></span><span class="hint">Siftshot, ffmpeg and the AI runtime, kept at their latest versions.</span></div>
+            <div class="stext"><span class="label">Shotseer <span class="num">{app.info?.version}</span></span><span class="hint">Shotseer, ffmpeg and the AI runtime, kept at their latest versions.</span></div>
             <button class="btn" type="button" id="open-components" onclick={() => app.comp.show()}>Updates & components…</button>
           </div>
         </div>
         <!-- Acknowledgements (stream OSS): the licences the binaries owe; the full texts ship beside the app. -->
-        <p class="hint foot" id="set-licences">Siftshot is open source (MIT) and built on open-source software. Licences: THIRD_PARTY_NOTICES.md beside the app, or isaacrowntree.com/siftshot/licenses.html.</p>
+        <p class="hint foot" id="set-licences">Shotseer is open source (MIT) and built on open-source software. Licences: THIRD_PARTY_NOTICES.md beside the app, or isaacrowntree.com/shotseer/licenses.html.</p>
       </section>
 
       <!-- Advanced (stream ONBOARD, J12-15, J12-04): moving to a new computer; logs and problem reports. -->
@@ -385,20 +385,20 @@
         <div class="sgroup">
           <div class="srow">
             <div class="stext"><span class="label">Moving to a new computer?</span>
-              <span class="hint">Save your settings here, then choose "Use the settings you saved there" when Siftshot first opens on the new one. Your library comes with its folder.</span>
+              <span class="hint">Save your settings here, then choose "Use the settings you saved there" when Shotseer first opens on the new one. Your library comes with its folder.</span>
               <span class="hint mono path-text">{app.info?.settings_path}</span></div>
             <button class="btn" type="button" id="export-settings" onclick={() => commands.exportSettings().then((p) => p && say.note(`Saved to ${p}`)).catch((e) => say.fail("save the settings to a file", e))}>Save settings to a file…</button>
           </div>
           <div class="srow">
-            <div class="stext"><span class="label">Logs</span><span class="hint">What Siftshot did, for a problem report.</span></div>
+            <div class="stext"><span class="label">Logs</span><span class="hint">What Shotseer did, for a problem report.</span></div>
             <button class="btn" type="button" onclick={() => commands.showLogs().catch((e) => say.fail("show the logs", e))}>Show logs</button>
           </div>
           <div class="srow">
-            <div class="stext"><span class="label">Data folder</span><span class="hint">Siftshot's own data: downloads, caches, logs. Never your photos.</span></div>
+            <div class="stext"><span class="label">Data folder</span><span class="hint">Shotseer's own data: downloads, caches, logs. Never your photos.</span></div>
             <button class="btn" type="button" onclick={() => commands.showDataFolder().catch((e) => say.fail("show the data folder", e))}>Show data folder</button>
           </div>
           <div class="srow">
-            <div class="stext"><span class="label">Something wrong?</span><span class="hint">A prefilled report you read before it opens in the browser; Siftshot sends nothing itself.</span></div>
+            <div class="stext"><span class="label">Something wrong?</span><span class="hint">A prefilled report you read before it opens in the browser; Shotseer sends nothing itself.</span></div>
             <button class="btn" type="button" onclick={() => (app.reportOpen = true)}>Report a problem…</button>
           </div>
         </div>

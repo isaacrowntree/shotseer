@@ -86,7 +86,7 @@ impl Decoder {
                 if f.isColorNoiseReductionSupported() {
                     f.setColorNoiseReductionAmount(nr.colour.clamp(0.0, 1.0));
                 }
-                // Lenses are corrected by siftshot (`crate::lens`, from Sony's own data), never twice.
+                // Lenses are corrected by shotseer (`crate::lens`, from Sony's own data), never twice.
                 if f.isLensCorrectionSupported() {
                     f.setLensCorrectionEnabled(false);
                 }
@@ -138,7 +138,7 @@ impl Decoder {
     }
 }
 
-/// The camera models Core Image says it develops (for `siftshot info` and the ADR's check).
+/// The camera models Core Image says it develops (for `shotseer info` and the ADR's check).
 pub fn models() -> Vec<String> {
     autoreleasepool(|_| {
         // SAFETY: a class property returning an array of strings.

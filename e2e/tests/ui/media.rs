@@ -9,14 +9,14 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, video_digits_rate_the_clip);
 }
 
-/// Opening a library file (Explorer/Finder menu, siftshot:// link) lands on its day, in the loupe; G to
+/// Opening a library file (Explorer/Finder menu, shotseer:// link) lands on its day, in the loupe; G to
 /// the grid. A link's `view` lands in Edit, or on the day with the loupe closed, and Edit off again
 /// when a later link asks for the loupe (Edit is otherwise remembered).
 async fn deep_link(c: &mut Ctx) {
     let s = &c.s;
     let target = s.js("return document.querySelector('#libraries li:first-child .sub').textContent").await;
     let photos_root = target.as_str().unwrap().to_string();
-    let year_dir = s.route.local(&siftshot_e2e::route::join_app(s.route.platform, &photos_root, &[&c.year]));
+    let year_dir = s.route.local(&shotseer_e2e::route::join_app(s.route.platform, &photos_root, &[&c.year]));
     let want = std::fs::read_dir(&year_dir).unwrap().flatten().find(|e| e.file_name().to_string_lossy().contains("Fiesta")).unwrap().path();
     let file = std::fs::read_dir(&want)
         .unwrap()
@@ -26,7 +26,7 @@ async fn deep_link(c: &mut Ctx) {
         .max()
         .unwrap();
     let app_file =
-        siftshot_e2e::route::join_app(s.route.platform, &photos_root, &[&c.year, &want.file_name().unwrap().to_string_lossy(), &file]);
+        shotseer_e2e::route::join_app(s.route.platform, &photos_root, &[&c.year, &want.file_name().unwrap().to_string_lossy(), &file]);
     s.open(&app_file, "loupe").await;
     s.press("g").await;
     s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
@@ -115,7 +115,7 @@ async fn video_digits_rate_the_clip(c: &mut Ctx) {
     let s = &c.s;
     s.open(&lib_file(s, "C2039.MP4"), "loupe").await;
     s.wait_js("!!document.querySelector('#viewer .player video') && document.querySelector('.player video').duration > 0", 20, TRUE).await;
-    let state = s.run().join("Videos").join(".siftshot");
+    let state = s.run().join("Videos").join(".shotseer");
     s.press_on(".player", "3").await;
     s.wait_js("document.querySelector('#viewer-marks .stars')?.textContent", 5, |v| v == &json!("★★★")).await;
     wait_for(5, || std::fs::read_to_string(state.join("ratings.json")).unwrap_or_default().contains(": 3")).await;

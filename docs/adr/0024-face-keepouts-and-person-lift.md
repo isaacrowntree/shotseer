@@ -30,14 +30,14 @@ dark room, tightly and with an eased falloff where the background is lit (no aur
   crop): centre as fractions of its width and height, radii as shares of its long edge, and a new `angle` (degrees
   clockwise; `Ellipse::angle`, default 0, honoured by every ellipse on the CPU and the GPU).
 - Every render maps them into its own output: `render_decoded` (`keepout::resolve`, so exports, thumbnails, Publish,
-  `siftshot render` and the check all agree) and `gldevelop.ts` (`keepoutsInOutput`, the same maths). A quarter turn
+  `shotseer render` and the check all agree) and `gldevelop.ts` (`keepoutsInOutput`, the same maths). A quarter turn
   moves the centre and swaps the radii; straighten and crop go through `Geometry`, the radii scale by
   `k / share` (`Geometry::scale`) and the angle adds the straighten. Both maps are exact inverses (tested).
 - `Mask::faces` stays, as keep-outs in the cropped output: edits made before this render exactly as they did. Reading
   an edit (`initial_edit`/`edit_for`, so the app, `look` and every render) moves them into `keepouts` through the
   edit's own geometry; saving moves them through the geometry they were placed in (the saved edit's when carried
   over, else the new one's). The owner's 69 picks therefore keep the same placement, pixel for pixel within one
-  level (`a_migrated_keepout_lands_where_it_was`), and from then on follow turns and crops. `siftshot
+  level (`a_migrated_keepout_lands_where_it_was`), and from then on follow turns and crops. `shotseer
   migrate-keepouts DAY|PHOTOS [--dry-run]` writes the move to `edits.json` on request (the owner runs it; ADR 0001's
   "no migrations" yields to "never discard library data": the old field is still read). No process bump: the render
   of an existing edit doesn't change.
@@ -58,7 +58,7 @@ dark room, tightly and with an eased falloff where the background is lit (no aur
   (≥ 10% of its inner ellipse above the room, so fingertips against black are out); and is a sure face (≥ 0.6) seen
   twice (another turn, the cull, or a pose), or once at ≥ 0.7 and well lit, or a less sure face backed by a pose,
   a body or the person mask, or a pose head with sure face joints inside a person.
-- Cached per photo, file time and the edit as rendered in `<cache>/siftshot/heads`.
+- Cached per photo, file time and the edit as rendered in `<cache>/shotseer/heads`.
 
 ### The check (`autoface::check`; `suggest-edit`, `render --suggested`, `look --check`)
 
@@ -90,8 +90,8 @@ docs/research/autoface.md.
   **tight** one (0.3% softness, then a guided filter on the luminance so the edge follows outlines where there's
   contrast). `D` also **eases the falloff** to 25% of `Mask::ev` where lit (a lit backdrop isn't a vignette or a
   cut-out) and **holds Pop back** on the outline's band where lit (no halo along a bright boundary).
-- Cached by content in `<cache>/siftshot/matte` (RGB PNG: red the matte, green `D`); the Edit view gets it as an RG8
-  texture (`person_matte` command, `gldevelop.ts` `matteAt`, `easeAt`, `popHold`); `SIFTSHOT_TEST_MATTE=<png>` gives
+- Cached by content in `<cache>/shotseer/matte` (RGB PNG: red the matte, green `D`); the Edit view gets it as an RG8
+  texture (`person_matte` command, `gldevelop.ts` `matteAt`, `easeAt`, `popHold`); `SHOTSEER_TEST_MATTE=<png>` gives
   every photo one in tests, and the UI test checks the GPU against Rust with it. Off a Mac there is no matte: a
   `people` mask lifts its ellipses, as before (renders on Windows/Linux of such an edit differ; said here).
 - The club look uses `people` when a matte exists, else ellipses.

@@ -1,6 +1,6 @@
 # Tool contract, version 1
 
-How Siftshot (or any front end, or an agent) drives an external tool such as clean-backdrop, focalcut or
+How Shotseer (or any front end, or an agent) drives an external tool such as clean-backdrop, focalcut or
 color-grade-ai. ADR 0021 is the reason. A tool that follows this contract stays a standalone program: the contract adds
 two subcommands and changes nothing else.
 
@@ -61,7 +61,7 @@ Prints one JSON object and exits 0. No network, no model loading, under a second
 - `--preview` writes a smaller output (long edge `preview.max_edge`) to a temporary location for a before/after
   view; the result names it.
 - Keep metadata: EXIF, XMP and ICC profile copied from the input. Add `xmp:CreatorTool` = `<id> <version>` and the
-  parameters in a `siftshot:Tool` property so the edit can be traced. A clip keeps its container's metadata and
+  parameters in a `shotseer:Tool` property so the edit can be traced. A clip keeps its container's metadata and
   names the tool and parameters in its `comment` tag; a file that has no metadata of its own (a timeline, a .cube)
   is traced by the front end's record instead.
 
@@ -103,23 +103,23 @@ end show a download with sizes instead of a slow first run.
 
 ## 4. Installing a tool
 
-Siftshot installs tools as components. Python tools run through a `uv` component (one static binary that brings
+Shotseer installs tools as components. Python tools run through a `uv` component (one static binary that brings
 its own Python), installed from a pinned git revision or a package version:
 `uv tool install --python 3.12 git+https://github.com/isaacrowntree/clean-backdrop@<rev>`. A tool may instead ship a
-single binary per platform. Either way it lives in Siftshot's components folder, versioned and replaced atomically
+single binary per platform. Either way it lives in Shotseer's components folder, versioned and replaced atomically
 like every other component; the user never sets up Python.
 
 ## 5. Conformance
 
-`siftshot tools check <tool>` (and the same test in a tool's own CI) runs `describe`, validates it against
+`shotseer tools check <tool>` (and the same test in a tool's own CI) runs `describe`, validates it against
 `docs/tools/describe.schema.json`, runs `run --json --preview` on a bundled sample (a JPEG photo, or for a tool that
 takes clips a 2 s MP4 made with ffmpeg), checks the event stream (every input covered once, counting `inputs`), the
 exit code, that the input is unchanged and that metadata was copied (JPEG outputs), then cancels a second run and
 checks nothing partial is left.
 
-Siftshot's side: `src/tools/check.rs` (the steps above, each reported with what it saw), `src/tools/schema.rs`
-(the schema subset it validates), and `siftshot tools fake` (a hidden command: a tool that follows this contract,
-used by `tests/tools.rs` and the UI test; `SIFTSHOT_FAKE_TOOL=slow=<ms>,nohw,leave-partial,no-metadata,bad-describe,
+Shotseer's side: `src/tools/check.rs` (the steps above, each reported with what it saw), `src/tools/schema.rs`
+(the schema subset it validates), and `shotseer tools fake` (a hidden command: a tool that follows this contract,
+used by `tests/tools.rs` and the UI test; `SHOTSEER_FAKE_TOOL=slow=<ms>,nohw,leave-partial,no-metadata,bad-describe,
 overwrite` makes it slow or break one rule, and the check must catch each; `timeline` and `split` make it a clip
 tool with one output for all its inputs, or several outputs per input).
 
@@ -130,4 +130,4 @@ and (2026-11-29) `result.inputs`, `result.outputs` and `result.kind` (§2).
 ## 6. Versioning
 
 `contract` is an integer. Additions that old front ends can ignore keep the number; anything else raises it, and
-Siftshot says "this tool needs a newer Siftshot" (or the reverse) instead of guessing.
+Shotseer says "this tool needs a newer Shotseer" (or the reverse) instead of guessing.

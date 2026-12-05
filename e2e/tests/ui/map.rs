@@ -1,6 +1,6 @@
 //! The map and place names (stream MAP, ADR 0022). The fixture card has five photos with GPS, three
 //! on Bondi Beach and two in Lisbon. Place names are installed from the tiny GeoNames fixture
-//! (`siftshot::testkit::geonames`, never the real download); map tiles stay off in a test instance
+//! (`shotseer::testkit::geonames`, never the real download); map tiles stay off in a test instance
 //! (it never reaches the internet), so the map draws its bundled outline.
 
 use super::*;
@@ -13,14 +13,14 @@ pub(super) async fn steps(mut c: &mut Ctx) {
 
 /// Install "Place names" into the run's components folder from the fixture dump.
 fn install_place_names(c: &Ctx) {
-    let dir = c.s.run().join("components").join(siftshot::places::COMPONENT);
+    let dir = c.s.run().join("components").join(shotseer::places::COMPONENT);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let (cities, admin1, countries) = siftshot::testkit::geonames();
+    let (cities, admin1, countries) = shotseer::testkit::geonames();
     std::fs::write(dir.join("cities1000.txt"), cities).unwrap();
     std::fs::write(dir.join("admin1CodesASCII.txt"), admin1).unwrap();
     std::fs::write(dir.join("countryInfo.txt"), countries).unwrap();
-    let files = siftshot::places::index::build_in(&dir).unwrap();
+    let files = shotseer::places::index::build_in(&dir).unwrap();
     let meta = json!({ "version": "GeoNames test", "detail": "fixture", "files": files });
     std::fs::write(dir.join("component.json"), serde_json::to_vec(&meta).unwrap()).unwrap();
 }
@@ -92,25 +92,25 @@ async fn map_tags_places_and_keeps_them(c: &mut Ctx) {
         v.as_str().is_some_and(|t| t.contains(&format!("Tagged {n} photo")))
     })
     .await;
-    let iptc = std::fs::read_to_string(s.run().join("Photos").join(".siftshot").join("iptc.json")).unwrap_or_default();
+    let iptc = std::fs::read_to_string(s.run().join("Photos").join(".shotseer").join("iptc.json")).unwrap_or_default();
     assert!(iptc.contains("\"Lisbon\"") && iptc.contains("\"Portugal\"") && iptc.contains("\"PT\""), "saved with the library: {iptc}");
     // Again: nothing replaced.
     s.click("#map-tag").await;
     s.wait_js("document.querySelector('#toast')?.textContent", 15, |v| v.as_str().is_some_and(|t| t.contains("kept the place they had")))
         .await;
     // The CLI says the same and writes nothing.
-    let before = std::fs::read(s.run().join("Photos").join(".siftshot").join("iptc.json")).unwrap();
+    let before = std::fs::read(s.run().join("Photos").join(".shotseer").join("iptc.json")).unwrap();
     let o = std::process::Command::new(s.route.cli())
         .args(["places", "tag", "--dry-run", "--json"])
         .arg(s.run().join("Photos"))
-        .env("SIFTSHOT_COMPONENTS", s.run().join("components"))
-        .env("SIFTSHOT_CONFIG", s.run().join("settings.json"))
+        .env("SHOTSEER_COMPONENTS", s.run().join("components"))
+        .env("SHOTSEER_CONFIG", s.run().join("settings.json"))
         .output()
-        .expect("siftshot places tag");
+        .expect("shotseer places tag");
     let out = String::from_utf8_lossy(&o.stdout);
     let j: Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out} {}", String::from_utf8_lossy(&o.stderr)));
     assert_eq!(j["dry_run"], json!(true));
     assert!(j["kept"].as_u64().unwrap() >= n, "{j}");
-    assert_eq!(std::fs::read(s.run().join("Photos").join(".siftshot").join("iptc.json")).unwrap(), before, "a dry run writes nothing");
+    assert_eq!(std::fs::read(s.run().join("Photos").join(".shotseer").join("iptc.json")).unwrap(), before, "a dry run writes nothing");
     s.shot("92-map-tagged").await;
 }

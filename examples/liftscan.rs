@@ -20,29 +20,29 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a check run by hand: a panic is its error report")]
 
 use image::{GrayImage, RgbImage};
-use siftshot::develop::grade::SubjectShape;
-use siftshot::develop::liftcheck::{self, Found};
-use siftshot::develop::people::PersonRole;
-use siftshot::develop::{Edit, decode_base, render_decoded};
+use shotseer::develop::grade::SubjectShape;
+use shotseer::develop::liftcheck::{self, Found};
+use shotseer::develop::people::PersonRole;
+use shotseer::develop::{Edit, decode_base, render_decoded};
 use std::path::{Path, PathBuf};
 
 /// The edit to scan: the newest step that followed the people (`history`), the photo's suggestion
 /// (`suggested`), else the saved edit in `people` mode with the roles found now.
-fn edit_of(f: &Path, mode: &str, engine: Option<&siftshot::faces::Engine>) -> Option<Edit> {
+fn edit_of(f: &Path, mode: &str, engine: Option<&shotseer::faces::Engine>) -> Option<Edit> {
     if mode == "suggested" {
-        return siftshot::develop::suggest::preview(f);
+        return shotseer::develop::suggest::preview(f);
     }
     if mode == "history"
-        && let Some(s) = siftshot::develop::history_of(f)
+        && let Some(s) = shotseer::develop::history_of(f)
             .into_iter()
             .rev()
             .find(|s| s.edit.mask.as_ref().is_some_and(|m| m.subject == SubjectShape::People))
     {
-        return Some(siftshot::develop::keepout::migrate_for(f, s.edit));
+        return Some(shotseer::develop::keepout::migrate_for(f, s.edit));
     }
-    let mut e = siftshot::develop::effective_edit(f);
+    let mut e = shotseer::develop::effective_edit(f);
     e.mask.as_mut()?.subject = SubjectShape::People;
-    if let Some(roles) = siftshot::develop::people::roles_for(f, &e, engine)
+    if let Some(roles) = shotseer::develop::people::roles_for(f, &e, engine)
         && let Some(m) = e.mask.as_mut()
     {
         m.people = roles.iter().map(|d| PersonRole { at: d.at, role: d.role }).collect();
@@ -92,7 +92,7 @@ fn report(out: &Path, name: &str, a: &RgbImage, found: &[Found], l: &[f32], all:
             image::imageops::replace(&mut tile, &image::imageops::crop_imm(&vis, cx, cy, s, s).to_image(), (s + 4) as i64, 0);
             tile.save(out.join(format!("tile-{name}-{k}-{}.png", x.flag.what.replace(' ', "_")))).unwrap();
         }
-        std::fs::write(out.join(format!("{name}-render.jpg")), siftshot::preview::encode_jpeg(a, 90).unwrap()).unwrap();
+        std::fs::write(out.join(format!("{name}-render.jpg")), shotseer::preview::encode_jpeg(a, 90).unwrap()).unwrap();
     }
     !found.is_empty()
 }
@@ -151,19 +151,19 @@ fn main() {
             files.push(PathBuf::from(a));
         }
     }
-    let engine = siftshot::faces::Engine::load();
+    let engine = shotseer::faces::Engine::load();
     let mut times = vec![];
     for f in &files {
-        let f = siftshot::develop::edit_key(f);
+        let f = shotseer::develop::edit_key(f);
         let name = f.file_stem().unwrap().to_string_lossy().to_string();
         let Some(edit) = edit_of(&f, &mode, engine.as_ref()) else {
             println!("{name}: no mask");
             continue;
         };
         if args.iter().any(|a| a == "--look") {
-            let big = decode_base(&f, 2048, siftshot::develop::Base::Best).unwrap();
+            let big = decode_base(&f, 2048, shotseer::develop::Base::Best).unwrap();
             let full = render_decoded(&f, big, &edit);
-            std::fs::write(out.join(format!("{name}-look.jpg")), siftshot::preview::encode_jpeg(&full, 92).unwrap()).unwrap();
+            std::fs::write(out.join(format!("{name}-look.jpg")), shotseer::preview::encode_jpeg(&full, 92).unwrap()).unwrap();
         }
         // What a suggestion's check pays: the two renders, the matte placed, the scan.
         let t = std::time::Instant::now();

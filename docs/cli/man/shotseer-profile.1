@@ -1,0 +1,32 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-profile 1  "profile " 
+.SH NAME
+shotseer\-profile \- Your culling profile (the taste model suggestions follow): show it, reset it, save it to a file or use one from another computer or a second shooter. One file, no account
+.SH SYNOPSIS
+\fBshotseer profile\fR [\fB\-\-library\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+Your culling profile (the taste model suggestions follow): show it, reset it, save it to a file or use one from another computer or a second shooter. One file, no account
+.SH OPTIONS
+.TP
+\fB\-\-library\fR \fI<LIBRARY>\fR
+The library (default: the photo library in Settings)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH SUBCOMMANDS
+.TP
+shotseer\-profile\-show(1)
+Show the profile: its file, what it learned from, whether it\*(Aqs learning
+.TP
+shotseer\-profile\-reset(1)
+Forget what it learned: it learns again only from picks made from now on. Asks first
+.TP
+shotseer\-profile\-export(1)
+Save the profile to FILE
+.TP
+shotseer\-profile\-import(1)
+Use the profile in FILE instead of this library\*(Aqs (it stays as it is until learning is switched on). Asks first
+.TP
+shotseer\-profile\-learn(1)
+Learn from this library\*(Aqs picks (on) or keep the profile as it is (off)

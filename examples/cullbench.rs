@@ -22,10 +22,10 @@ fn main() {
     let json_out = perfkit::json_arg(&mut a);
     let n: usize = perfkit::opt(&mut a, "--n").and_then(|v| v.parse().ok()).unwrap_or(usize::MAX);
     let dir = PathBuf::from(a.first().expect("usage: cullbench <day-folder> [--n N] [--json <file>]"));
-    let items = siftshot::browse::day_items(&dir);
-    let mut paths: Vec<PathBuf> = siftshot::browse::shots_from(&items).iter().filter_map(|(_, f)| siftshot::cull::primary(f)).collect();
+    let items = shotseer::browse::day_items(&dir);
+    let mut paths: Vec<PathBuf> = shotseer::browse::shots_from(&items).iter().filter_map(|(_, f)| shotseer::cull::primary(f)).collect();
     paths.truncate(n);
-    let tmp = std::env::temp_dir().join(format!("siftshot-cullbench-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("shotseer-cullbench-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&tmp);
     println!("{} shots in {}, {} threads", paths.len(), dir.display(), rayon::current_num_threads());
 
@@ -35,18 +35,18 @@ fn main() {
         .take(32)
         .map(|p| {
             let t = Instant::now();
-            let _ = siftshot::cull::measure(p);
+            let _ = shotseer::cull::measure(p);
             t.elapsed().as_secs_f64() * 1e3
         })
         .collect();
     let one = perfkit::stats(&one);
     // All cores, cold cache (as the app's first open of a day).
-    let mut cache = siftshot::cull::Cache::load_from(&tmp.join("classical.json"));
+    let mut cache = shotseer::cull::Cache::load_from(&tmp.join("classical.json"));
     let t = Instant::now();
-    let signals = siftshot::cull::measure_all(&paths, &mut cache);
+    let signals = shotseer::cull::measure_all(&paths, &mut cache);
     let all_ms = t.elapsed().as_secs_f64() * 1e3;
     let t = Instant::now();
-    let report = siftshot::cull::analyse(&signals, &siftshot::cull::Options::default());
+    let report = shotseer::cull::analyse(&signals, &shotseer::cull::Options::default());
     let analyse_ms = t.elapsed().as_secs_f64() * 1e3;
     let per_shot = all_ms / paths.len().max(1) as f64;
     println!(
@@ -58,10 +58,10 @@ fn main() {
     );
 
     // Faces, where this machine has them.
-    let faces = siftshot::faces::Engine::load().map(|e| {
-        let mut cache = siftshot::cull::Cache::load_from(&tmp.join("faces.json"));
+    let faces = shotseer::faces::Engine::load().map(|e| {
+        let mut cache = shotseer::cull::Cache::load_from(&tmp.join("faces.json"));
         let t = Instant::now();
-        let _ = siftshot::cull::measure_all_with(&paths, &mut cache, Some(&e));
+        let _ = shotseer::cull::measure_all_with(&paths, &mut cache, Some(&e));
         let ms = t.elapsed().as_secs_f64() * 1e3;
         let per = ms / paths.len().max(1) as f64;
         println!("classical + faces: {per:.2} ms/shot ({:.1} s per 1,000)", per);

@@ -1,0 +1,19 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-clocks-list 1  "list " 
+.SH NAME
+shotseer\-clocks\-list \- List each body\*(Aqs offset
+.SH SYNOPSIS
+\fBshotseer clocks list\fR [\fB\-\-json\fR] [\fB\-\-library\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+List each body\*(Aqs offset
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-\-library\fR \fI<LIBRARY>\fR
+The library (default: the one the first photo is in, else the photo library in Settings)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help

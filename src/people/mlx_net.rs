@@ -215,7 +215,7 @@ impl Net {
                     steps.push(Step::Gemm { w: cast(arr(wt).t())?, b, out, input });
                 }
                 "Dropout" | "Identity" => steps.push(Step::Alias { out, input }),
-                op => bail!("the identity model uses {op}, which siftshot's MLX route doesn't run"),
+                op => bail!("the identity model uses {op}, which shotseer's MLX route doesn't run"),
             }
             k += 1;
         }

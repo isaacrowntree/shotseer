@@ -1,4 +1,4 @@
-//! Editing as an agent (stream AIEDIT), run as an agent would: the real `siftshot` binary, no
+//! Editing as an agent (stream AIEDIT), run as an agent would: the real `shotseer` binary, no
 //! terminal, its own settings, home and a synthetic library in a scratch folder. The loop: look →
 //! subjects → suggest-edit → render --suggested → suggestions → apply-suggestion / dismiss.
 
@@ -21,13 +21,13 @@ impl Scratch {
         self.t.path().join(p)
     }
     fn run(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_siftshot"))
-            .env("SIFTSHOT_CONFIG", self.path("settings.json"))
-            .env("SIFTSHOT_CATALOGS", self.path("catalogs"))
-            .env("SIFTSHOT_TEST_INSTANCE", "1")
-            .env("SIFTSHOT_FACES", "off")
+        Command::new(env!("CARGO_BIN_EXE_shotseer"))
+            .env("SHOTSEER_CONFIG", self.path("settings.json"))
+            .env("SHOTSEER_CATALOGS", self.path("catalogs"))
+            .env("SHOTSEER_TEST_INSTANCE", "1")
+            .env("SHOTSEER_FACES", "off")
             .env("HOME", self.path("home"))
-            .env("SIFTSHOT_LOG", "warn")
+            .env("SHOTSEER_LOG", "warn")
             .stdin(Stdio::null())
             .args(args)
             .output()
@@ -37,7 +37,7 @@ impl Scratch {
     fn library(&self) -> (PathBuf, PathBuf, PathBuf) {
         let lib = self.path("Photos");
         let day = lib.join("2026/2026-11-30");
-        fs::create_dir_all(lib.join(".siftshot")).unwrap();
+        fs::create_dir_all(lib.join(".shotseer")).unwrap();
         fs::create_dir_all(&day).unwrap();
         let mut files = vec![];
         for (i, name) in ["DSC01049.JPG", "DSC01050.JPG"].iter().enumerate() {
@@ -52,7 +52,7 @@ impl Scratch {
                 }
             });
             let f = day.join(name);
-            fs::write(&f, siftshot::preview::encode_jpeg(&img, 90).unwrap()).unwrap();
+            fs::write(&f, shotseer::preview::encode_jpeg(&img, 90).unwrap()).unwrap();
             files.push(f);
         }
         (day, files[0].clone(), files[1].clone())
@@ -86,7 +86,7 @@ fn mean(p: &Path) -> f64 {
 fn look_shows_frames_cropped_with_marked_subjects() {
     let sc = Scratch::new();
     let (day, a, _) = sc.library();
-    siftshot::develop::save_edit(&a, &siftshot::develop::Edit { crop: Some([0.25, 0.0, 0.5, 1.0]), ..Default::default() }).unwrap();
+    shotseer::develop::save_edit(&a, &shotseer::develop::Edit { crop: Some([0.25, 0.0, 0.5, 1.0]), ..Default::default() }).unwrap();
     let out = sc.path("look");
     let o = sc.run(&["look", s(&day), "--size", "400", "--out", s(&out), "--json"]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -125,8 +125,8 @@ fn look_shows_frames_cropped_with_marked_subjects() {
 fn suggest_render_apply_keeps_the_crop_and_stale_is_skipped() {
     let sc = Scratch::new();
     let (day, a, b) = sc.library();
-    let crop = siftshot::develop::Edit { crop: Some([0.1, 0.05, 0.8, 0.9]), angle: 1.5, ..Default::default() };
-    siftshot::develop::save_edit(&a, &crop).unwrap();
+    let crop = shotseer::develop::Edit { crop: Some([0.1, 0.05, 0.8, 0.9]), angle: 1.5, ..Default::default() };
+    shotseer::develop::save_edit(&a, &crop).unwrap();
     // The agent's half can't touch the crop.
     let o = sc.run(&["suggest-edit", s(&a), "--params", r#"{"crop":[0,0,0.5,0.5]}"#, "--reason", "x", "--yes", "--json"]);
     assert_eq!((o.status.code(), error(&o)["code"].as_str()), (Some(2), Some("usage")));
@@ -162,22 +162,22 @@ fn suggest_render_apply_keeps_the_crop_and_stale_is_skipped() {
     assert_eq!(list["suggestions"].as_array().unwrap().len(), 2);
     assert_eq!(list["suggestions"][0]["stale"], false);
     // The owner crops b again: its suggestion is stale.
-    siftshot::develop::save_edit(&b, &siftshot::develop::Edit { crop: Some([0.0, 0.0, 0.6, 0.6]), ..Default::default() }).unwrap();
+    shotseer::develop::save_edit(&b, &shotseer::develop::Edit { crop: Some([0.0, 0.0, 0.6, 0.6]), ..Default::default() }).unwrap();
     let list = json(&sc.run(&["suggestions", s(&day), "--json"]));
     assert_eq!(list["suggestions"][1]["stale"], true);
     // Apply the day: dry run changes nothing; then a applied, b skipped as stale.
     let o = json(&sc.run(&["apply-suggestion", "--day", s(&day), "--dry-run", "--json"]));
     assert_eq!((o["done"].as_array().unwrap().len(), o["skipped"].as_array().unwrap().len()), (1, 1));
-    assert_eq!(siftshot::develop::edit_for(&a).exposure, 0.0);
+    assert_eq!(shotseer::develop::edit_for(&a).exposure, 0.0);
     let o = sc.run(&["apply-suggestion", "--day", s(&day), "--json"]);
     assert_eq!(o.status.code(), Some(4), "asks first");
     let o = json(&sc.run(&["apply-suggestion", "--day", s(&day), "--yes", "--json"]));
     assert!(o["skipped"][0]["why"].as_str().unwrap().contains("stale"), "{o}");
-    let e = siftshot::develop::edit_for(&a);
+    let e = shotseer::develop::edit_for(&a);
     assert_eq!((e.exposure, e.blacks, e.angle, e.pop, e.sheen, e.mist), (1.6, -40.0, 1.5, 35.0, 40.0, 40.0));
-    assert_eq!(e.process, siftshot::develop::PROCESS, "a suggestion renders with the current process (Mist and later)");
+    assert_eq!(e.process, shotseer::develop::PROCESS, "a suggestion renders with the current process (Mist and later)");
     assert_eq!(e.crop, crop.crop, "the owner's crop kept");
-    assert!(siftshot::develop::suggest::get(&a).is_none());
+    assert!(shotseer::develop::suggest::get(&a).is_none());
     // Dismiss the stale one.
     let o = json(&sc.run(&["dismiss-suggestion", s(&b), "--json"]));
     assert_eq!(o["done"].as_array().unwrap().len(), 1);

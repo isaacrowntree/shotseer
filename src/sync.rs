@@ -1,7 +1,7 @@
-//! Main library ⇄ travel machine, Siftshot to Siftshot over the home network.
+//! Main library ⇄ travel machine, Shotseer to Shotseer over the home network.
 //!
 //! One computer is the **main** library (Settings → role). Travel machines import as usual while
-//! away; back home, they find the main one over Bonjour (`_siftshot._tcp`), and send it every shot
+//! away; back home, they find the main one over Bonjour (`_shotseer._tcp`), and send it every shot
 //! it doesn't already have (by content: size + BLAKE3). The main machine writes each file into
 //! its own dated folders (reusing a day folder you renamed, or taking the travel machine's
 //! "2026-11-21 Event" name for a new day), verifies the checksum, and records it. Flags and edits
@@ -57,11 +57,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const PORT: u16 = 47821;
 
-/// The port to serve on: [`PORT`], or `SIFTSHOT_SYNC_PORT` (tests, or a second instance).
+/// The port to serve on: [`PORT`], or `SHOTSEER_SYNC_PORT` (tests, or a second instance).
 pub fn port() -> u16 {
-    std::env::var("SIFTSHOT_SYNC_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(PORT)
+    std::env::var("SHOTSEER_SYNC_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(PORT)
 }
-pub const SERVICE: &str = "_siftshot._tcp.local.";
+pub const SERVICE: &str = "_shotseer._tcp.local.";
 /// Connections served at once (uploads stream in parallel; filing them into the library is
 /// serialised). More wait to be accepted until one finishes or times out.
 pub const MAX_CONNECTIONS: usize = 8;
@@ -77,13 +77,13 @@ const MAX_SEEN: usize = 200_000;
 const RESPONSE_WAIT: Duration = Duration::from_secs(120);
 /// Pairing attempts per code (the server can't tell a wrong guess: every attempt counts).
 const PAIR_TRIES: u32 = 5;
-const PAIR_IDENTITY: &[u8] = b"siftshot pair v2";
+const PAIR_IDENTITY: &[u8] = b"shotseer pair v2";
 /// The body hash signed for an upload (its content is checked against the announced hash instead).
 const STREAMED: &str = "streamed";
-const H_ID: &str = "x-siftshot-id";
-const H_TIME: &str = "x-siftshot-time";
-const H_NONCE: &str = "x-siftshot-nonce";
-const H_MAC: &str = "x-siftshot-mac";
+const H_ID: &str = "x-shotseer-id";
+const H_TIME: &str = "x-shotseer-time";
+const H_NONCE: &str = "x-shotseer-nonce";
+const H_MAC: &str = "x-shotseer-mac";
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, specta::Type)]
 #[serde(rename_all = "lowercase")]
@@ -182,7 +182,7 @@ pub struct MetaReply {
     /// Photos whose record the main library now holds as sent.
     pub applied: usize,
     /// (main path, kind): the main library's own change was newer, so it kept its value (logged in
-    /// its `.siftshot/sync-log.tsv`).
+    /// its `.shotseer/sync-log.tsv`).
     pub kept: Vec<(String, String)>,
 }
 
@@ -229,8 +229,8 @@ struct Keys {
 impl Keys {
     fn new(secret: &str) -> Keys {
         Keys {
-            req: blake3::derive_key("siftshot sync v2 request signature", secret.as_bytes()),
-            resp: blake3::derive_key("siftshot sync v2 response signature", secret.as_bytes()),
+            req: blake3::derive_key("shotseer sync v2 request signature", secret.as_bytes()),
+            resp: blake3::derive_key("shotseer sync v2 response signature", secret.as_bytes()),
         }
     }
 }
@@ -312,9 +312,9 @@ struct PairKeys {
 impl PairKeys {
     fn new(k: &[u8]) -> PairKeys {
         PairKeys {
-            seal: blake3::derive_key("siftshot pair v2 seal", k),
-            server: blake3::derive_key("siftshot pair v2 server confirm", k),
-            client: blake3::derive_key("siftshot pair v2 client confirm", k),
+            seal: blake3::derive_key("shotseer pair v2 seal", k),
+            server: blake3::derive_key("shotseer pair v2 server confirm", k),
+            client: blake3::derive_key("shotseer pair v2 client confirm", k),
         }
     }
     /// The secret XOR a keystream bound to the session (sealing and unsealing are the same).
@@ -341,7 +341,7 @@ fn spake(code: &str) -> (Spake2<Ed25519Group>, Vec<u8>) {
 
 // ======================= main machine: receiving =======================
 
-/// A library folder that is really there: it exists and either has siftshot state or holds
+/// A library folder that is really there: it exists and either has shotseer state or holds
 /// something. An empty folder is an unmounted mount point (Linux) or a folder recreated after
 /// the drive was unplugged (macOS `/Volumes/…`), and must never be written into or trusted.
 pub fn usable_root(r: &Path) -> bool {
@@ -355,7 +355,7 @@ fn read_library_id(root: &Path) -> Option<String> {
     std::fs::read_to_string(root.join(library::STATE_DIR).join("library-id")).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
-/// Is any folder from `root` (exclusive) down to `dir` (inclusive) a siftshot library of its own?
+/// Is any folder from `root` (exclusive) down to `dir` (inclusive) a shotseer library of its own?
 fn nested_between(root: &Path, dir: &Path) -> bool {
     dir.ancestors().take_while(|a| *a != root && a.starts_with(root)).any(|a| a.join(library::STATE_DIR).exists())
 }
@@ -457,7 +457,7 @@ impl Receiver {
         self.commit(st, rel, hash, size, mtime, &tmp)
     }
 
-    /// Where uploads for a stream are staged (inside its library's existing `.siftshot`, so the
+    /// Where uploads for a stream are staged (inside its library's existing `.shotseer`, so the
     /// final move is a rename). Never creates anything above that.
     pub fn incoming_dir(&mut self, st: Stream) -> Result<PathBuf> {
         let d = self.lib(st)?.root.join(library::STATE_DIR).join("incoming");
@@ -486,12 +486,12 @@ impl Receiver {
         let dir = target_dir(lib, &rel_path);
         if nested_between(&root, &dir) {
             let _ = std::fs::remove_file(tmp);
-            bail!("{rel}: that folder is another siftshot library inside this one");
+            bail!("{rel}: that folder is another shotseer library inside this one");
         }
         std::fs::create_dir_all(&dir)?;
         // A Lightroom sidecar edited after an earlier send: it belongs to its photo, never a
         // `DSC1_1.xmp` orphan. The newer one (by `xmp:MetadataDate`, else file time) takes the
-        // photo's sidecar name; the other is kept in `.siftshot/replaced-sidecars/`.
+        // photo's sidecar name; the other is kept in `.shotseer/replaced-sidecars/`.
         if ext_is_xmp(&name) && dir.join(&name).is_file() {
             let existing = dir.join(&name);
             let keep_dir = root.join(library::STATE_DIR).join("replaced-sidecars").join(rel_path.parent().unwrap_or(Path::new("")));
@@ -534,7 +534,7 @@ impl Receiver {
 
     /// Photo records from a travel machine, already keyed by this library's paths: kind by kind,
     /// the newer change wins (a cleared flag clears it here too); when this library's own change
-    /// is newer it is kept, and every replaced or kept value is logged in `.siftshot/sync-log.tsv`.
+    /// is newer it is kept, and every replaced or kept value is logged in `.shotseer/sync-log.tsv`.
     pub fn apply_meta(&mut self, m: &Meta, from: &str) -> Result<MetaReply> {
         let lib = self.lib(m.stream.unwrap_or(Stream::Photos))?;
         let root = lib.root.clone();
@@ -614,7 +614,7 @@ fn backup_received(file: &Path, backup_root: &Path, rel: &str, hash: &str) -> Re
         bail!("{} already exists on the backup drive with other content", dest.display());
     }
     std::fs::create_dir_all(dest.parent().unwrap_or(backup_root))?;
-    let tmp = dest.with_file_name(format!(".{}.siftshot-part", dest.file_name().unwrap_or_default().to_string_lossy()));
+    let tmp = dest.with_file_name(format!(".{}.shotseer-part", dest.file_name().unwrap_or_default().to_string_lossy()));
     std::fs::copy(file, &tmp)?;
     std::fs::File::options().write(true).open(&tmp)?.sync_all()?;
     if hash_file(&tmp)? != hash {
@@ -691,7 +691,7 @@ fn safe_component(c: &str) -> String {
 }
 
 /// A relative path from the network, made safe: each component through [`safe_component`];
-/// absolute paths, drive letters, `.`/`..`, empty components and the `.siftshot` state folder are
+/// absolute paths, drive letters, `.`/`..`, empty components and the `.shotseer` state folder are
 /// refused.
 fn safe_rel(rel: &str) -> Result<PathBuf> {
     let b = rel.as_bytes();
@@ -722,7 +722,7 @@ fn ext_is_xmp(name: &str) -> bool {
     Path::new(name).extension().is_some_and(|e| e.eq_ignore_ascii_case("xmp"))
 }
 
-/// When a sidecar's metadata last changed: `xmp:MetadataDate` (Lightroom and siftshot set it on
+/// When a sidecar's metadata last changed: `xmp:MetadataDate` (Lightroom and shotseer set it on
 /// every save), else the file's modification time (or `mtime`, the sender's).
 fn sidecar_time(p: &Path, mtime: Option<i64>) -> i64 {
     let text = std::fs::read_to_string(p).unwrap_or_default();
@@ -1259,7 +1259,7 @@ impl Server {
                 let size: u64 = q.get("size").and_then(|s| s.parse().ok()).unwrap_or(0);
                 let mtime: Option<i64> = q.get("mtime").and_then(|s| s.parse().ok());
                 ev(ServerEvent::Receiving { from: peer.name.clone(), rel: rel.clone(), size });
-                let _awake = crate::awake::KeepAwake::hold("Siftshot is receiving photos from a travel computer");
+                let _awake = crate::awake::KeepAwake::hold("Shotseer is receiving photos from a travel computer");
                 // Stage outside the lock (the slow part), then file it in under the lock.
                 let mut dir = PathBuf::new();
                 let res = with_recv(&mut |r| {
@@ -1364,9 +1364,9 @@ pub fn hello(s: &Settings) -> Hello {
 pub fn advertise(s: &Settings) -> Result<mdns_sd::ServiceDaemon> {
     let d = mdns_sd::ServiceDaemon::new()?;
     let id = crate::config::device_id();
-    let host = format!("siftshot-{}.local.", id.get(..8).unwrap_or(&id));
+    let host = format!("shotseer-{}.local.", id.get(..8).unwrap_or(&id));
     let props = [("id", id.as_str()), ("name", s.sync.device_name.as_str()), ("role", "main")];
-    let info = mdns_sd::ServiceInfo::new(SERVICE, &format!("Siftshot on {}", s.sync.device_name), &host, "", port(), &props[..])?
+    let info = mdns_sd::ServiceInfo::new(SERVICE, &format!("Shotseer on {}", s.sync.device_name), &host, "", port(), &props[..])?
         .enable_addr_auto();
     d.register(info)?;
     Ok(d)
@@ -1669,7 +1669,7 @@ pub type Progress<'a> = &'a mut dyn FnMut(usize, usize, u64, u64, &str);
 /// every remaining file one by one.
 const FAILURES_IN_A_ROW: usize = 3;
 
-/// Other siftshot libraries overlapping `root`: one it sits inside, or one nested in it.
+/// Other shotseer libraries overlapping `root`: one it sits inside, or one nested in it.
 fn overlapping_library_ids(root: &Path) -> Vec<(PathBuf, String)> {
     let mut out: Vec<(PathBuf, String)> =
         root.ancestors().skip(1).filter_map(|a| read_library_id(a).map(|id| (a.to_path_buf(), id))).collect();
@@ -1689,7 +1689,7 @@ fn overlapping_library_ids(root: &Path) -> Vec<(PathBuf, String)> {
 /// `cancel` is set, the send stops and says how many files were left (`remaining`). Sending again
 /// picks up where it stopped (files already there are matched by content and not sent again).
 pub fn push(addr: &str, peer: &Peer, s: &Settings, progress: Progress, cancel: &std::sync::atomic::AtomicBool) -> Result<Report> {
-    let _awake = crate::awake::KeepAwake::hold("Siftshot is sending photos to the main library");
+    let _awake = crate::awake::KeepAwake::hold("Shotseer is sending photos to the main library");
     let c = Client::new(addr, peer);
     // Only the paired main library can answer this; and it mustn't be (or overlap) our own storage.
     let theirs = c.prove()?;
@@ -1885,7 +1885,7 @@ pub fn push(addr: &str, peer: &Peer, s: &Settings, progress: Progress, cancel: &
     Ok(rep)
 }
 
-/// Every photo/video file in a library (not its `.siftshot` state, nor a library nested in it).
+/// Every photo/video file in a library (not its `.shotseer` state, nor a library nested in it).
 pub fn media_files(root: &Path) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = walkdir::WalkDir::new(root)
         .into_iter()
@@ -2035,7 +2035,7 @@ pub fn free(addr: &str, peer: &Peer, rep: &Report, keep: Keep, keep_days: u32) -
         // Bookkeeping for everything that went, even if something else couldn't be removed.
         let gone: Vec<crate::relpath::RelPath> = gone.iter().filter_map(|r| crate::relpath::RelPath::parse(r).ok()).collect();
         for e in crate::photo_state::forget(&root, &gone) {
-            errors.push(format!("updating siftshot's records in {}: {e}", root.display()));
+            errors.push(format!("updating shotseer's records in {}: {e}", root.display()));
         }
         // Remove folders left empty (deepest first), never the library root.
         for d in dirs.iter().rev() {

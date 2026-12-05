@@ -40,7 +40,7 @@ pub fn start() -> bool {
             DARegisterDiskAppearedCallback(&session, None, Some(appeared), std::ptr::null_mut());
             DARegisterDiskDisappearedCallback(&session, None, Some(appeared), std::ptr::null_mut());
             DARegisterDiskDescriptionChangedCallback(&session, None, None, Some(changed), std::ptr::null_mut());
-            let queue = dispatch2::DispatchQueue::new("io.github.siftshot.volumes", dispatch2::DispatchQueueAttr::SERIAL);
+            let queue = dispatch2::DispatchQueue::new("io.github.shotseer.volumes", dispatch2::DispatchQueueAttr::SERIAL);
             session.set_dispatch_queue(Some(&queue));
             std::mem::forget(session);
             std::mem::forget(queue);
@@ -109,7 +109,7 @@ fn eject_once(volume: &std::path::Path) -> Result<(), Refusal> {
     // that case rather than freed under it).
     unsafe {
         let Some(session) = DASession::new(None) else { return Err(refused(NO_ANSWER)) };
-        let queue = dispatch2::DispatchQueue::new("io.github.siftshot.eject", dispatch2::DispatchQueueAttr::SERIAL);
+        let queue = dispatch2::DispatchQueue::new("io.github.shotseer.eject", dispatch2::DispatchQueueAttr::SERIAL);
         session.set_dispatch_queue(Some(&queue));
         let Some(url) = CFURL::from_directory_path(volume) else { return Err(refused(NO_ANSWER)) };
         let Some(disk) = DADisk::from_volume_path(None, &session, &url) else { return Err(refused(NO_ANSWER)) };

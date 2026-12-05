@@ -9,7 +9,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 /// Did the camera apply a correction to the picture it rendered (its JPEG, or the preview in its
-/// raw)? `None`: the file doesn't say, which siftshot treats as "maybe", so never corrects twice.
+/// raw)? `None`: the file doesn't say, which shotseer treats as "maybe", so never corrects twice.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct InCamera {
     pub distortion: Option<bool>,
@@ -38,7 +38,7 @@ pub struct FileLens {
     pub opcodes: Option<DngOpcodes>,
     /// A DNG (its raw data may be developed by `dng.rs`, which applies no opcodes).
     pub is_dng: bool,
-    /// The picture being corrected was developed from this raw by siftshot (`crate::rawdev`), not
+    /// The picture being corrected was developed from this raw by shotseer (`crate::rawdev`), not
     /// rendered by the camera: set by the caller, never read from the file.
     pub developed: bool,
 }
@@ -146,7 +146,7 @@ pub fn read(path: &Path) -> Option<FileLens> {
     Some(f)
 }
 
-/// [`read`] for files Siftshot's TIFF reader can't open (Canon CR3, Fujifilm RAF), from `craft-metadata`:
+/// [`read`] for files Shotseer's TIFF reader can't open (Canon CR3, Fujifilm RAF), from `craft-metadata`:
 /// the lens's identity and the exposure. The camera's own settings aren't read for these makes (unknown,
 /// so never corrected twice); their correction data is craft-raw's ([`corrections`]).
 fn read_other(path: &Path) -> Option<FileLens> {
@@ -242,7 +242,7 @@ fn probe(path: &Path) -> Option<std::sync::Arc<craft_raw::RawInfo>> {
 }
 
 /// The file's warp and vignetting opcodes (lists 2 and 3), moved from the active area DNG lays
-/// them on to the camera's default crop, the frame siftshot develops and corrects.
+/// them on to the camera's default crop, the frame shotseer develops and corrects.
 fn file_opcodes(path: &Path) -> Option<DngOpcodes> {
     let info = probe(path)?;
     let (a, c) = (info.active_area, info.crop);

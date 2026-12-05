@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Siftshot",
-  "identifier": "io.github.siftshot",
+  "productName": "Shotseer",
+  "identifier": "io.github.shotseer",
   "build": {
     "frontendDist": "dist",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Siftshot",
+        "title": "Shotseer",
         "width": 1380,
         "height": 880,
         "minWidth": 960,
@@ -30,10 +30,10 @@
     "targets": [
       "nsis"
     ],
-    "publisher": "siftshot contributors",
+    "publisher": "shotseer contributors",
     "category": "Photography",
     "shortDescription": "Import camera cards and browse your photo library",
-    "longDescription": "Siftshot waits in the tray for a camera card, imports every shot once into folders by the day it was taken, and keeps photos and videos where you want them. Video and AI support (ffmpeg, ONNX Runtime with CUDA on NVIDIA, SigLIP 2) download on first run at their latest versions.",
+    "longDescription": "Shotseer waits in the tray for a camera card, imports every shot once into folders by the day it was taken, and keeps photos and videos where you want them. Video and AI support (ffmpeg, ONNX Runtime with CUDA on NVIDIA, SigLIP 2) download on first run at their latest versions.",
     "copyright": "Copyright © 2026 Isaac Rowntree and contributors. Licensed under MIT or Apache-2.0.",
     "icon": [
       "icons/32x32.png",
@@ -51,7 +51,7 @@
     "deep-link": {
       "desktop": {
         "schemes": [
-          "siftshot"
+          "shotseer"
         ]
       }
     }

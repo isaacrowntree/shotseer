@@ -1,5 +1,5 @@
 [package]
-name = "siftshot"
+name = "shotseer"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,14 +11,14 @@ readme = "README.md"
 keywords = ["photography", "import", "sony", "raw", "dcim"]
 categories = ["multimedia::images", "command-line-utilities"]
 # Not on crates.io: the library is the app's engine, not a stable API, and it pins pre-release crates
-# (specta). Install the CLI with the app, or `cargo install --git https://github.com/isaacrowntree/siftshot`.
+# (specta). Install the CLI with the app, or `cargo install --git https://github.com/isaacrowntree/shotseer`.
 publish = false
 
 [workspace]
 members = ["app", "e2e", "xtask"]
 # Built by cargo-fuzz on its own (`cargo xtask fuzz`), never by the workspace.
 exclude = ["fuzz"]
-# The desktop app needs platform webview libraries; build it explicitly with `-p siftshot-app`.
+# The desktop app needs platform webview libraries; build it explicitly with `-p shotseer-app`.
 default-members = ["."]
 
 # The one version for the library, CLI and app (installers and the sync handshake report it).
@@ -27,8 +27,8 @@ version = "0.1.5"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 authors = ["Isaac Rowntree"]
-repository = "https://github.com/isaacrowntree/siftshot"
-homepage = "https://isaacrowntree.com/siftshot/"
+repository = "https://github.com/isaacrowntree/shotseer"
+homepage = "https://isaacrowntree.com/shotseer/"
 
 # One lint policy for every crate (each has `[lints] workspace = true`). `cargo xtask check` runs clippy
 # with `-D warnings`, so "warn" fails it too; tests may unwrap (clippy.toml).
@@ -67,7 +67,7 @@ base64 = "0.22.1"
 blake3 = "1.8.7"
 chrono = { version = "0.4.45", features = ["serde"] }
 clap = { version = "4.6.9", features = ["derive"] }
-# `siftshot completions <shell>` (and the generated scripts in docs/cli).
+# `shotseer completions <shell>` (and the generated scripts in docs/cli).
 clap_complete = "4.6"
 dirs = "7.0.0"
 fast_image_resize = { version = "5", features = ["image", "rayon"] }
@@ -85,12 +85,12 @@ craft-gainmap = { git = "https://github.com/storytold/craft-libs", rev = "092a2c
 # HEIF / HEIC / Sony HIF on every OS (pure Rust, heic-rs inside, panic-guarded; ADR 0029). Same pin.
 craft-heif = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
 # Raw sensor data (ADR 0023 addendum): containers, decompression, levels, crop, CFA and as-shot white balance
-# for every Bayer make Siftshot lists, from LightCraft's libraries (MIT OR Apache-2.0). Same pin as craft-gainmap.
+# for every Bayer make Shotseer lists, from LightCraft's libraries (MIT OR Apache-2.0). Same pin as craft-gainmap.
 craft-raw = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", default-features = false, features = ["arw", "nef", "cr2", "cr3", "raf", "rw2", "orf", "pef", "srw", "dng", "jxl"] }
 # X-Trans (Fujifilm) raws developed on every OS (ADR 0023 addendum, 2026-12-04): craft-develop's sensor stage
-# (normalisation, X-Trans demosaic with the white balance applied first) hands Siftshot linear camera RGB. Same pin.
+# (normalisation, X-Trans demosaic with the white balance applied first) hands Shotseer linear camera RGB. Same pin.
 craft-develop = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
-# Shot metadata of the files Siftshot's own TIFF reader can't open (Canon CR3, Fujifilm RAF): time, camera,
+# Shot metadata of the files Shotseer's own TIFF reader can't open (Canon CR3, Fujifilm RAF): time, camera,
 # lens, exposure, GPS and orientation (`media::read_meta`). Same pin.
 craft-metadata = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
 jxl-oxide = { version = "0.12.6", features = ["image"] }

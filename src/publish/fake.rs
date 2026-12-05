@@ -607,7 +607,7 @@ fn serve(c: TcpStream, st: &Mutex<State>, url: &str) -> std::io::Result<()> {
                         s.tokens.insert(t.clone());
                         (
                             200,
-                            json!({ "accessToken": t, "tokenType": "Bearer", "tokenId": "tok-1", "name": "Siftshot on test",
+                            json!({ "accessToken": t, "tokenType": "Bearer", "tokenId": "tok-1", "name": "Shotseer on test",
                                     "user": { "id": "u-1", "email": "photographer@example.test", "name": "Test Photographer" } }),
                         )
                     }
@@ -632,7 +632,7 @@ fn serve(c: TcpStream, st: &Mutex<State>, url: &str) -> std::io::Result<()> {
                 (
                     200,
                     json!({ "user": { "id": "u-1", "email": "photographer@example.test", "name": "Test Photographer" },
-                            "token": { "id": "tok-1", "name": "Siftshot on test", "createdAt": "2026-11-28T00:00:00Z" } }),
+                            "token": { "id": "tok-1", "name": "Shotseer on test", "createdAt": "2026-11-28T00:00:00Z" } }),
                 )
             } else if p.starts_with("/api/device/destinations") {
                 (200, editions(url, &s.made))

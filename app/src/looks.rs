@@ -1,12 +1,12 @@
 //! Looks (stream UICLUB, ADR 0028): Edit's Looks panel and "Apply a look" for a selection. The work
-//! is `siftshot::develop::looks` (shared with `siftshot looks`); here: a look made in full for the
+//! is `shotseer::develop::looks` (shared with `shotseer looks`); here: a look made in full for the
 //! loupe when clicked (the panel applies it as an edit, one undo step; nothing shows a look before),
 //! the Amount, your looks, and a selection done in the background, one photo at a time, with
 //! progress and the photos whose check needs a look.
 
 use crate::prelude::*;
-use siftshot::develop::looks::{self, LookInfo, LookMade, Mode, SavedLook};
-use siftshot::develop::{Edit, history::Tool};
+use shotseer::develop::looks::{self, LookInfo, LookMade, Mode, SavedLook};
+use shotseer::develop::{Edit, history::Tool};
 
 macro_rules! looks_commands {
     ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
@@ -40,7 +40,7 @@ pub(crate) async fn looks_list() -> Vec<LookInfo> {
 pub(crate) async fn look_make(path: String, look: String) -> Res<LookMade> {
     tauri::async_runtime::spawn_blocking(move || {
         let p = local_path(&path).ok_or("Not a local file.")?;
-        let engine = siftshot::faces::Engine::load();
+        let engine = shotseer::faces::Engine::load();
         looks::make(&p, &look, Mode::Full, engine.as_ref()).map_err(err)
     })
     .await
@@ -137,7 +137,7 @@ pub(crate) fn looks_apply(app: AppHandle, paths: Vec<String>, look: String, amou
     std::thread::Builder::new()
         .name("looks".into())
         .spawn(move || {
-            let engine = siftshot::faces::Engine::load();
+            let engine = shotseer::faces::Engine::load();
             let total = paths.len() as u32;
             let send = |done: u32, current: Option<String>, result: Option<LookResult>, finished: bool, cancelled: bool| {
                 let _ = LooksProgressEvent(LooksProgress { look: info.name.clone(), done, total, current, result, finished, cancelled })

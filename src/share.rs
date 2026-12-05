@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 pub const LONG_EDGE: u32 = 2560;
 
 /// The photo at `path` with its edit (crop, straighten, light, colour: `develop::effective_edit`, so
-/// Lightroom's read-back when Siftshot has none), at most [`LONG_EDGE`].
+/// Lightroom's read-back when Shotseer has none), at most [`LONG_EDGE`].
 pub fn picture(path: &Path) -> Result<RgbImage> {
     let edit = crate::develop::effective_edit(path);
     crate::develop::render_sized(path, &edit, &crate::develop::export::Size::LongEdge { px: LONG_EDGE })
@@ -20,12 +20,12 @@ pub fn picture(path: &Path) -> Result<RgbImage> {
 
 // ---------- drag-out (stream G2) ----------
 
-/// What a drag out of Siftshot carries (to Finder, File Explorer, the desktop or another app).
+/// What a drag out of Shotseer carries (to Finder, File Explorer, the desktop or another app).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
 pub enum DragAs {
     /// The files as they are: every file of each shot (a RAW and its JPEG twin), its XMP sidecar
-    /// (which carries the marks and the whole edit, `siftshot:Edit`, so Lightroom or another
-    /// Siftshot sees them) and a clip's camera XML. The default: instant for any number of shots,
+    /// (which carries the marks and the whole edit, `shotseer:Edit`, so Lightroom or another
+    /// Shotseer sees them) and a clip's camera XML. The default: instant for any number of shots,
     /// lossless, nothing made.
     Originals,
     /// The pictures as they look (Copy picture's render, [`LONG_EDGE`] JPEG), made before the drag
@@ -106,7 +106,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let lib = d.path().join("Photos");
         let day = lib.join("2026/2026-11-08");
-        std::fs::create_dir_all(lib.join(".siftshot")).unwrap();
+        std::fs::create_dir_all(lib.join(".shotseer")).unwrap();
         std::fs::create_dir_all(&day).unwrap();
         // A mid-grey 3000×2000 photo.
         let src = RgbImage::from_pixel(3000, 2000, image::Rgb([90, 90, 90]));
@@ -140,7 +140,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let lib = d.path().join("Photos");
         let day = lib.join("2026/2026-11-08");
-        std::fs::create_dir_all(lib.join(".siftshot")).unwrap();
+        std::fs::create_dir_all(lib.join(".shotseer")).unwrap();
         std::fs::create_dir_all(&day).unwrap();
         let p = day.join("DSC00001.JPG");
         RgbImage::from_pixel(1200, 800, image::Rgb([90, 90, 90])).save(&p).unwrap();

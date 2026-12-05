@@ -1,6 +1,6 @@
 //! The same photo in several places (G-X3): exact copies by content (BLAKE3) across libraries,
 //! drives, cards and folders, and near-duplicates inside a library (`ml::dupes`: look-alikes taken
-//! close together). Siftshot only shows them and suggests which to keep; it never deletes one (a
+//! close together). Shotseer only shows them and suggests which to keep; it never deletes one (a
 //! removal is always the user's, through the Trash, `trash`).
 //!
 //! Files are grouped by size first, so only files that share a size are read and hashed.
@@ -120,9 +120,9 @@ mod tests {
         std::fs::write(old.join("DSC00002.JPG"), &b).unwrap();
         // Not a photo.
         std::fs::write(old.join("notes.txt"), &a).unwrap();
-        // Siftshot's own folder is never looked in.
-        std::fs::create_dir_all(lib.join(".siftshot")).unwrap();
-        std::fs::write(lib.join(".siftshot/x.jpg"), &a).unwrap();
+        // Shotseer's own folder is never looked in.
+        std::fs::create_dir_all(lib.join(".shotseer")).unwrap();
+        std::fs::write(lib.join(".shotseer/x.jpg"), &a).unwrap();
         let places = vec![lib.clone(), d.path().join("CARD"), old.clone()];
         let g = exact(&places, &|| false).unwrap();
         assert_eq!(g.len(), 1, "{g:?}");

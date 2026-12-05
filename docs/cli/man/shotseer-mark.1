@@ -1,0 +1,61 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-mark 1  "mark " 
+.SH NAME
+shotseer\-mark \- Set your own marks on photos (what P/X, 0–5 and the colour keys do in the app): a flag, stars, a colour label. The cull\*(Aqs suggestions are never marks; this is how a script acts on them
+.SH SYNOPSIS
+\fBshotseer mark\fR [\fB\-\-flag\fR] [\fB\-\-stars\fR] [\fB\-\-label\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIFILES\fR> 
+.SH DESCRIPTION
+Set your own marks on photos (what P/X, 0–5 and the colour keys do in the app): a flag, stars, a colour label. The cull\*(Aqs suggestions are never marks; this is how a script acts on them
+.SH OPTIONS
+.TP
+\fB\-\-flag\fR \fI<FLAG>\fR
+pick, reject or none (clears it)
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+pick
+.IP \(bu 2
+reject
+.IP \(bu 2
+none
+.RE
+.TP
+\fB\-\-stars\fR \fI<STARS>\fR
+0 (clears) to 5 stars
+.TP
+\fB\-\-label\fR \fI<LABEL>\fR
+Red, Yellow, Green, Blue, Purple or none (clears it)
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+red
+.IP \(bu 2
+yellow
+.IP \(bu 2
+green
+.IP \(bu 2
+blue
+.IP \(bu 2
+purple
+.IP \(bu 2
+none
+.RE
+.TP
+\fB\-n\fR, \fB\-\-dry\-run\fR
+Show what would change; change nothing
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fIFILES\fR>
+The photos (in a Shotseer library)

@@ -25,7 +25,7 @@ On macOS, `src/apple/` routes come first and the portable route stays as the fal
 | Clip first frame | `apple::avframe` (AVFoundation) | ffmpeg `video::frame`, then the card's THMBNL JPEG |
 | HEIF / HEIC / HIF | `apple::imageio` (ImageIO, sRGB, file orientation) | Windows: none yet; the tile says so (`preview::undecodable`) |
 
-`SIFTSHOT_APPLE=0` switches all of them off. Windows is unchanged (a WIC/libheif decoder for HEIF there is open work
+`SHOTSEER_APPLE=0` switches all of them off. Windows is unchanged (a WIC/libheif decoder for HEIF there is open work
 for stream H).
 
 ## Consequences

@@ -82,7 +82,7 @@ fn assert_carried(root: &Path, p: &Path, seed: u8) {
 
 // ---------- the registry itself ----------
 
-/// Every file the stores write into `.siftshot` is a registered store's or declared not per-photo:
+/// Every file the stores write into `.shotseer` is a registered store's or declared not per-photo:
 /// run the real writers, then look. A new store fails here until it registers.
 #[test]
 fn every_state_file_is_registered() {
@@ -130,7 +130,7 @@ fn every_state_file_is_registered() {
             }
         }
     }
-    assert!(missing.is_empty(), "unregistered .siftshot entries in the source: {missing:?}");
+    assert!(missing.is_empty(), "unregistered .shotseer entries in the source: {missing:?}");
 }
 
 /// Per-photo stores write only through `photo_state::save` (fsync file and folder): no plain
@@ -165,7 +165,7 @@ fn every_store_write_is_crash_safe() {
     assert!(bad.is_empty(), "write per-photo state with photo_state::save: {bad:?}");
 }
 
-// ---------- renames inside siftshot ----------
+// ---------- renames inside shotseer ----------
 
 #[test]
 fn a_folder_rename_carries_every_store() {
@@ -184,7 +184,7 @@ fn a_folder_rename_carries_every_store() {
     assert!(user_keys(root).iter().all(|r| r.to_abs(root).exists()), "nothing left under the old name");
 }
 
-// ---------- moves outside siftshot ----------
+// ---------- moves outside shotseer ----------
 
 #[test]
 fn a_finder_day_rename_is_reattached() {
@@ -197,7 +197,7 @@ fn a_finder_day_rename_is_reattached() {
     std::fs::rename(root.join("2026/2026-11-21"), root.join("2026/2026-11-21 Beach")).unwrap();
     let r = run(root, Mode::Apply).unwrap();
     assert_eq!(r.moved.len(), 2, "{r:?}");
-    assert_eq!(r.note().as_deref(), Some("Reattached edits for 2 photos moved outside Siftshot"));
+    assert_eq!(r.note().as_deref(), Some("Reattached edits for 2 photos moved outside Shotseer"));
     assert_carried(root, &root.join("2026/2026-11-21 Beach/DSC1.ARW"), 1);
     assert_eq!(library::load_flags(root).get("2026/2026-11-21 Beach/DSC2.ARW").map(String::as_str), Some("reject"));
     assert_eq!(run(root, Mode::Apply).unwrap(), Default::default(), "nothing left to do");
@@ -311,10 +311,10 @@ fn a_moved_library_is_found_again_by_its_id() {
     assert_eq!(s.photos.dest.as_deref(), Some(vol_g.join("Pictures/Photos").as_path()));
     assert_eq!(notes.len(), 1, "{notes:?}");
     // Another library on a drive is never taken for it, and two copies are only reported.
-    std::fs::create_dir_all(vol_f.join("Other/.siftshot")).unwrap();
-    std::fs::write(vol_f.join("Other/.siftshot/library-id"), "someone-else").unwrap();
-    std::fs::create_dir_all(vol_f.join("Clone/.siftshot")).unwrap();
-    std::fs::write(vol_f.join("Clone/.siftshot/library-id"), &id).unwrap();
+    std::fs::create_dir_all(vol_f.join("Other/.shotseer")).unwrap();
+    std::fs::write(vol_f.join("Other/.shotseer/library-id"), "someone-else").unwrap();
+    std::fs::create_dir_all(vol_f.join("Clone/.shotseer")).unwrap();
+    std::fs::write(vol_f.join("Clone/.shotseer/library-id"), &id).unwrap();
     s.photos.dest = Some(old.clone());
     let notes = library::follow_moved(&mut s, &catalogs, &[vol_f, vol_g]);
     assert_eq!(s.photos.dest.as_deref(), Some(old.as_path()), "two places: not switched");

@@ -1,0 +1,28 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-index 1  "index " 
+.SH NAME
+shotseer\-index \- Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos
+.SH SYNOPSIS
+\fBshotseer index\fR [\fB\-\-exports\fR] [\fB\-\-limit\fR] [\fB\-\-tag\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fILIBRARY\fR> 
+.SH DESCRIPTION
+Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos
+.SH OPTIONS
+.TP
+\fB\-\-exports\fR \fI<EXPORTS>\fR
+Exports folder: your exported photos are your picks
+.TP
+\fB\-\-limit\fR \fI<LIMIT>\fR
+Embed at most this many new shots this run
+.TP
+\fB\-\-tag\fR \fI<FILE>\fR
+Print tags for these files afterwards
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fILIBRARY\fR>
+The photo library

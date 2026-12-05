@@ -5,11 +5,11 @@
 
 ## Context
 
-Siftshot depends on fast-moving things: ONNX Runtime, NVIDIA's CUDA/cuDNN/cuBLAS, ffmpeg, the SigLIP model, WebView2, and its own on-disk caches and settings. Keeping old combinations working (old runtimes with new models, old cache formats, old settings files, old app versions talking to new components) multiplies test cases for a small project and slows everything down.
+Shotseer depends on fast-moving things: ONNX Runtime, NVIDIA's CUDA/cuDNN/cuBLAS, ffmpeg, the SigLIP model, WebView2, and its own on-disk caches and settings. Keeping old combinations working (old runtimes with new models, old cache formats, old settings files, old app versions talking to new components) multiplies test cases for a small project and slows everything down.
 
 ## Decision
 
-1. **Latest wins.** Siftshot, and every component it downloads (ADR 0003), tracks the newest release. Updates are checked in the background and *offered*; the user says yes.
+1. **Latest wins.** Shotseer, and every component it downloads (ADR 0003), tracks the newest release. Updates are checked in the background and *offered*; the user says yes.
 2. **No backwards compatibility.** We don't keep code paths, migrations or shims for older versions of our own formats or of dependencies. When something we wrote changes shape (thumbnail and cull caches, embeddings, settings fields), the new version discards and rebuilds it rather than reading the old one.
 3. **Degrade, don't break.** When something is missing, too old, or fails to load, the feature that needs it switches off or falls back. The rest of the app keeps working, and the UI says what's missing and offers the fix (usually "update"):
 

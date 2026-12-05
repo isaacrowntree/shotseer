@@ -103,7 +103,7 @@ export class AppState {
   dayCache = new Map<string, Shot[]>();
   /** A library day changed on disk (a tethered batch landed in it): the day view on it reloads in place. */
   dayChanged = $state<{ path: string; n: number } | null>(null);
-  /** stream ONBOARD (J12-05): why Siftshot couldn't start (the whole window says so), else null. */
+  /** stream ONBOARD (J12-05): why Shotseer couldn't start (the whole window says so), else null. */
   bootError = $state<string | null>(null);
   /** stream ONBOARD (J12-04): the Report a Problem sheet. */
   reportOpen = $state(false);
@@ -122,7 +122,7 @@ export class AppState {
     // A slow drive can make the first read fail: try a few times before giving up.
     for (let i = 0; ; i++) {
       try { this.info = await commands.appInfo(); break; } catch (e) {
-        if (i >= 4) { this.bootError = problemText(e, "start Siftshot"); return; }
+        if (i >= 4) { this.bootError = problemText(e, "start Shotseer"); return; }
         await new Promise((r) => setTimeout(r, 500 * (i + 1)));
       }
     }
@@ -140,7 +140,7 @@ export class AppState {
     // Menu bar (Mac) and tray menu items.
     events.menu.listen(({ payload: id }) => this.onMenu(id));
     events.toast.listen(({ payload: msg }) => say.note(msg));
-    // MOVE: photos moved outside Siftshot got their edits back: say so quietly, show them as they are now.
+    // MOVE: photos moved outside Shotseer got their edits back: say so quietly, show them as they are now.
     events.reattached.listen(({ payload: msg }) => { say.note(msg); this.dayCache.clear(); this.refreshLibraries(); });
     events.tetherBatch.listen(({ payload: b }) => { this.onTetherBatch(b); this.refreshTether(); });
     events.tetherUsb.listen(() => this.refreshTether());
@@ -154,7 +154,7 @@ export class AppState {
     events.updatesAvailable.listen(({ payload: u }) => {
       // The sidebar keeps showing it (stream ONBOARD, J12-02); the toast is only the echo.
       this.comp.refreshPending();
-      const what = [u.app ? `Siftshot ${u.app}` : null, ...u.components].filter(Boolean).join(", ");
+      const what = [u.app ? `Shotseer ${u.app}` : null, ...u.components].filter(Boolean).join(", ");
       say.offer(`Updates available: ${what}`, "Review", () => this.comp.show());
     });
     events.importProgress.listen(({ payload: p }) => this.onImportProgress(p));
@@ -162,7 +162,7 @@ export class AppState {
     events.mergeProgress.listen(({ payload: p }) => { if (this.tidy.job) this.tidy.job.progress = p; });
     events.mergeDone.listen(({ payload: d }) => this.tidy.onDone(d));
     events.lightroomHeld.listen(() => this.tidy.onLightroomHeld()); // SAFE-DATA: J6-02
-    events.lightroomFailed.listen(({ payload: [p, why] }) => say.problem(`Lightroom won't see this change to ${p.split(/[\\/]/).pop()}: its sidecar couldn't be saved (${why}). It's kept in Siftshot.`)); // SAFE-DATA: J6-03
+    events.lightroomFailed.listen(({ payload: [p, why] }) => say.problem(`Lightroom won't see this change to ${p.split(/[\\/]/).pop()}: its sidecar couldn't be saved (${why}). It's kept in Shotseer.`)); // SAFE-DATA: J6-03
     // A file/folder/link opened from outside: each one is acted on once, whether it arrives as this
     // event or is waiting at startup (take_pending_open).
     events.openPath.listen(({ payload: r }) => { commands.ackOpen(r.path).catch(() => {}); this.openOnce(r); });
@@ -365,7 +365,7 @@ export class AppState {
     return shots;
   }
 
-  // Open a file or folder from Explorer or a siftshot:// link: its day, then the photo in the loupe.
+  // Open a file or folder from Explorer or a shotseer:// link: its day, then the photo in the loupe.
   private lastOpen = { path: "", at: 0 };
   /** Bumped when a link opens the day already on screen: the day reads its folder again (a file
    *  added or a suggestion made outside shows), as a visit from the Library would. */
@@ -443,7 +443,7 @@ export class AppState {
       if (c) this.openImport(c);
       else say.note("Insert a camera card to import.");
     } else if (id === "open-folder") {
-      const p = await commands.pickFolder("Open a folder in Siftshot", null);
+      const p = await commands.pickFolder("Open a folder in Shotseer", null);
       if (p) this.openPath(p);
     }
   }
@@ -742,7 +742,7 @@ export class AppState {
   // ---------- settings ----------
   /** `said`: the toast afterwards (null: the caller says what happens next, as the first run does). */
   async saveSettings(work: Settings, autostart: boolean, said: string | null = "Settings saved") {
-    // Saved as Rust keeps it (stream WATERMARK: watermark pictures become Siftshot's own copies).
+    // Saved as Rust keeps it (stream WATERMARK: watermark pictures become Shotseer's own copies).
     work = (await commands.saveSettings(work)) as Settings;
     if (autostart !== this.info!.autostart) this.info!.autostart = await commands.setAutostart(autostart);
     const before = this.settings;

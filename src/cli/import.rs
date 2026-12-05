@@ -94,7 +94,7 @@ fn need_dest(what: &str, flag: &str, dest: &mut Option<PathBuf>) -> Result<()> {
     Err(fail_hint(
         Code::NoLibrary,
         format!("No {what} library set, and the source has {what}."),
-        format!("Pass {flag} DIR (add --save to keep it), skip them with --no-{what}, or choose it in Siftshot ▸ Settings."),
+        format!("Pass {flag} DIR (add --save to keep it), skip them with --no-{what}, or choose it in Shotseer ▸ Settings."),
     ))
 }
 
@@ -256,7 +256,7 @@ pub fn watch(yes: bool) -> Result<()> {
     ev("waiting", None, None, None);
     let mut seen: Vec<PathBuf> = card::find_cards();
     if !seen.is_empty() {
-        say!("Already inserted: {seen:?} — re-insert, or run `siftshot import`.");
+        say!("Already inserted: {seen:?} — re-insert, or run `shotseer import`.");
     }
     loop {
         std::thread::sleep(std::time::Duration::from_secs(2));

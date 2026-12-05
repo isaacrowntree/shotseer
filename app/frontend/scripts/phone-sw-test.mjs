@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { finish, solidPng, splashLinks, SPLASH, stamp } from "./phone-build.mjs";
 
 const SW = readFileSync(fileURLToPath(new URL("../src/phone/public/sw.js", import.meta.url)), "utf8");
-const ORIGIN = "https://k3j9x2qa.siftshot.example.com:47822";
+const ORIGIN = "https://k3j9x2qa.shotseer.example.com:47822";
 const DAY = 86_400;
 const future = Math.floor(Date.now() / 1000) + DAY;
 const past = Math.floor(Date.now() / 1000) - 60;
@@ -25,7 +25,7 @@ const past = Math.floor(Date.now() / 1000) - 60;
   assert.ok(solidPng(1320, 2868, [26, 27, 29]).length < 64 << 10, "a launch screen is small: it's embedded in the app");
   assert.equal((splashLinks().match(/apple-touch-startup-image/g) ?? []).length, SPLASH.length);
 
-  const dir = mkdtempSync(join(tmpdir(), "siftshot-phone-build-"));
+  const dir = mkdtempSync(join(tmpdir(), "shotseer-phone-build-"));
   try {
     mkdirSync(join(dir, "assets"));
     writeFileSync(join(dir, "index.html"), "<!doctype html>");
@@ -198,17 +198,17 @@ const text = async (r) => (r === "network" ? r : await r.text());
   const net = network();
   const hits = computer(net);
   const caches = new FakeCaches(net);
-  (await caches.open("siftshot-shell-old")).put("/", new Response("old"));
-  (await caches.open("siftshot-thumbs-v2")).put(`/m/t/p.a?d=x&x=${future}&s=1`, new Response("kept"));
+  (await caches.open("shotseer-shell-old")).put("/", new Response("old"));
+  (await caches.open("shotseer-thumbs-v2")).put(`/m/t/p.a?d=x&x=${future}&s=1`, new Response("kept"));
   (await caches.open("someone-elses")).put("/", new Response("not ours"));
   const w = worker(net, caches);
   await w.lifecycle("install");
-  assert.ok(caches.names.has("siftshot-shell-v1"));
-  assert.ok((await caches.match("/assets/index-abc.js", { cacheName: "siftshot-shell-v1" })) !== undefined, "the build's files kept at install");
+  assert.ok(caches.names.has("shotseer-shell-v1"));
+  assert.ok((await caches.match("/assets/index-abc.js", { cacheName: "shotseer-shell-v1" })) !== undefined, "the build's files kept at install");
   assert.ok(hits.includes("/icon-192.png"), "the icons too");
   assert.ok(w.state.skipped, "a new build takes over at once (the page offers the reload)");
   await w.lifecycle("activate");
-  assert.deepEqual((await caches.keys()).sort(), ["siftshot-shell-v1", "siftshot-thumbs-v2", "someone-elses"]);
+  assert.deepEqual((await caches.keys()).sort(), ["shotseer-shell-v1", "shotseer-thumbs-v2", "someone-elses"]);
   assert.ok(w.state.claimed && w.state.preload);
 
   // A shell that can't be kept whole fails the install: the working worker stays in charge.
@@ -257,7 +257,7 @@ const text = async (r) => (r === "network" ? r : await r.text());
   assert.equal(hits.length, before);
   net.mode = "online";
   // Past its signed date a kept copy is never shown, and the computer's 403 is never kept.
-  const kept = await caches.open("siftshot-thumbs-v2");
+  const kept = await caches.open("shotseer-thumbs-v2");
   await kept.put(t("old", past), new Response("stale"));
   const r = await w.get(t("old", past));
   assert.equal(r.status, 403);
@@ -288,7 +288,7 @@ const text = async (r) => (r === "network" ? r : await r.text());
   // Online: the network's page, kept for next time (a new build lands).
   net.build = 2;
   assert.equal(await text(await w.get("/", { navigate: true })), "<!doctype html>page 2");
-  assert.equal(await text(await caches.match("/", { cacheName: "siftshot-shell-v1" })), "<!doctype html>page 2");
+  assert.equal(await text(await caches.match("/", { cacheName: "shotseer-shell-v1" })), "<!doctype html>page 2");
   // Any route of the app is the same page.
   assert.equal(await text(await w.get("/pair", { navigate: true })), "<!doctype html>page 2");
   // Offline: the kept page (it says the computer can't be reached).
@@ -304,7 +304,7 @@ const text = async (r) => (r === "network" ? r : await r.text());
   net.mode = "online";
   net.status = 502;
   assert.equal(await text(await w.get("/", { navigate: true })), "<!doctype html>page 2");
-  assert.equal(await text(await caches.match("/", { cacheName: "siftshot-shell-v1" })), "<!doctype html>page 2");
+  assert.equal(await text(await caches.match("/", { cacheName: "shotseer-shell-v1" })), "<!doctype html>page 2");
   net.status = 0;
   // Flappy: every launch gets a page.
   net.mode = "flappy";

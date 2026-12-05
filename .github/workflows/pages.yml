@@ -1,6 +1,6 @@
 name: Website
 
-# The site in site/ at https://isaacrowntree.com/siftshot/, redeployed when it changes on main.
+# The site in site/ at https://isaacrowntree.com/shotseer/, redeployed when it changes on main.
 # GitHub Pages needs the repository to be public (on a free plan), so this waits until then.
 on:
   push:

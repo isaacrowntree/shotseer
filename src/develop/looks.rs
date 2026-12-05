@@ -12,7 +12,7 @@
 //! (`liftcheck`); a plain look just sets its sliders. [`Mode::Quick`] skips the people, the fix and
 //! the checks (a `people` mask then draws its ellipses alone, so the app's thumbnails and hover
 //! preview are made in full). The owner's crop and angle are never touched.
-//! The app (Edit's Looks panel, the grid's selection) and `siftshot looks` share this module.
+//! The app (Edit's Looks panel, the grid's selection) and `shotseer looks` share this module.
 
 use super::autoface::{Check, Fixed};
 use super::grade::SubjectShape;

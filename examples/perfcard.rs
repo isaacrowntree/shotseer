@@ -13,7 +13,7 @@
 //!   Elsewhere `std::fs::copy` (block-cloned on a Windows Dev Drive / ReFS; plain copies otherwise: use
 //!   `--raw-mb 1` there). Templates must be on the same volume as the outputs (default: `<card>.templates`).
 //! - `--library` lays out day folders (`{year}/{date}`): one big day of `--big-day` shots (the oldest),
-//!   the rest ~400 a day. `--settings` writes a settings file (`SIFTSHOT_CONFIG`) with that library.
+//!   the rest ~400 a day. `--settings` writes a settings file (`SHOTSEER_CONFIG`) with that library.
 //!
 //! Folders it writes are marked `.perfcard`; it refuses to replace a folder without that mark.
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
@@ -90,7 +90,7 @@ fn clone(from: &Path, to: &Path) {
 
 /// A JPEG of `img` with an EXIF APP1 (placeholder time) and a COM segment holding the seed.
 fn jpeg(img: &image::RgbImage) -> Vec<u8> {
-    let j = siftshot::testkit::with_exif(&siftshot::preview::encode_jpeg(img, 90).expect("encode"), DATE0);
+    let j = shotseer::testkit::with_exif(&shotseer::preview::encode_jpeg(img, 90).expect("encode"), DATE0);
     // SOI + APP1 (its length is at 4..6), then the seed comment.
     let app1_end = 4 + u16::from_be_bytes([j[4], j[5]]) as usize;
     let mut out = j[..app1_end].to_vec();
@@ -175,16 +175,16 @@ fn main() {
             let (scene, v) = (i / 3, i % 3);
             let seed = 1000 + scene as u64;
             let img = match v {
-                0 => siftshot::testkit::picture(seed, w, h),
+                0 => shotseer::testkit::picture(seed, w, h),
                 _ => {
                     let k = if v == 1 { 3 } else { 8 };
-                    let small = siftshot::testkit::picture(seed, w / k, h / k);
+                    let small = shotseer::testkit::picture(seed, w / k, h / k);
                     image::imageops::resize(&small, w, h, image::imageops::FilterType::Triangle)
                 }
             };
             let jpg = jpeg(&img);
             let sensor: Vec<u8> = (0..raw_mb << 20).map(|i| (i as u64 ^ seed).wrapping_mul(2654435761) as u8).collect();
-            std::fs::write(templates.join(format!("t{i:03}.ARW")), siftshot::testkit::raw_bytes(DATE0, Some(&jpg), &sensor)).unwrap();
+            std::fs::write(templates.join(format!("t{i:03}.ARW")), shotseer::testkit::raw_bytes(DATE0, Some(&jpg), &sensor)).unwrap();
             std::fs::write(templates.join(format!("t{i:03}.JPG")), jpg).unwrap();
         });
         std::fs::write(templates.join(".perfcard"), &params).unwrap();
@@ -242,7 +242,7 @@ fn main() {
         while left > 0 {
             let n = if first { left.min(big_day) } else { left.min(400) };
             first = false;
-            let folder = lib.join(siftshot::plan::render_layout("{year}/{date}", day.and_hms_opt(12, 0, 0).unwrap()));
+            let folder = lib.join(shotseer::plan::render_layout("{year}/{date}", day.and_hms_opt(12, 0, 0).unwrap()));
             std::fs::create_dir_all(&folder).unwrap();
             let files: Vec<_> = schedule(day, n, scenes, &mut rng)
                 .into_iter()
@@ -256,7 +256,7 @@ fn main() {
         eprintln!("library: {lib_shots} shots in {}, {:.1?}", lib.display(), t0.elapsed());
     }
     if let Some(s) = settings {
-        let mut st = siftshot::config::Settings::default();
+        let mut st = shotseer::config::Settings::default();
         if let Some(lib) = &library {
             st.photos.dest = Some(lib.clone());
             st.videos.dest = Some(lib.with_file_name("videos"));

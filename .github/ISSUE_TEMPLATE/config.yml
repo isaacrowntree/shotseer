@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Security vulnerability
-    url: https://github.com/isaacrowntree/siftshot/security/advisories/new
+    url: https://github.com/isaacrowntree/shotseer/security/advisories/new
     about: Report privately. Please don't open a public issue for security problems.
   - name: Documentation
-    url: https://isaacrowntree.com/siftshot/
+    url: https://isaacrowntree.com/shotseer/
     about: Install, importing, culling, Lightroom, tethered shooting and sync.

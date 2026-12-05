@@ -412,10 +412,10 @@
     try {
       const p = await commands.sidecarsPreview(path);
       const lines = [
-        p.from_lightroom ? `${fmtN(p.from_lightroom)} photos get the pick, stars or label Lightroom gave them (Siftshot had none)` : "",
+        p.from_lightroom ? `${fmtN(p.from_lightroom)} photos get the pick, stars or label Lightroom gave them (Shotseer had none)` : "",
         p.create ? `${fmtN(p.create)} new sidecars` : "", p.update ? `${fmtN(p.update)} updated` : "",
         p.kept_lightroom ? `${fmtN(p.kept_lightroom)} values Lightroom set are kept as Lightroom's` : "",
-        p.skipped ? `${fmtN(p.skipped)} JPEG/HEIC photos can't have one (their marks stay in Siftshot)` : "",
+        p.skipped ? `${fmtN(p.skipped)} JPEG/HEIC photos can't have one (their marks stay in Shotseer)` : "",
         p.errors.length ? `${fmtN(p.errors.length)} can't be read: ${p.errors[0][1]}` : "",
       ].filter(Boolean);
       if (!p.create && !p.update && !p.from_lightroom) { say.note(`Lightroom's sidecars for this day are up to date.${lines.length ? " " + lines.join("; ") + "." : ""}`); return; }

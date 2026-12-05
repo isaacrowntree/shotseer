@@ -9,7 +9,7 @@
 //! | [`volumes`] (DiskArbitration) | card inserted / removed events | the 2 s mount-table poll |
 //! | [`backup`] (`NSURLIsExcludedFromBackupKey`) | keep re-downloadable components out of Time Machine | nothing (they're backed up) |
 //!
-//! `SIFTSHOT_APPLE=0` switches every route off, so the fallbacks can be tested on a Mac.
+//! `SHOTSEER_APPLE=0` switches every route off, so the fallbacks can be tested on a Mac.
 
 pub mod avframe;
 pub mod backup;
@@ -20,13 +20,13 @@ pub mod volumes;
 #[cfg(test)]
 mod tests;
 
-/// Are the Apple-framework routes on? (`SIFTSHOT_APPLE=0` turns them off to exercise the fallbacks.)
+/// Are the Apple-framework routes on? (`SHOTSEER_APPLE=0` turns them off to exercise the fallbacks.)
 pub fn enabled() -> bool {
-    std::env::var("SIFTSHOT_APPLE").as_deref() != Ok("0")
+    std::env::var("SHOTSEER_APPLE").as_deref() != Ok("0")
 }
 
 /// A `CGImage` → 8-bit sRGB RGB, colour-managed by Core Graphics (Display P3 HEIC, 10-bit HIF and
-/// Rec.709 video frames all come out as the sRGB the rest of siftshot assumes).
+/// Rec.709 video frames all come out as the sRGB the rest of shotseer assumes).
 pub(crate) fn cgimage_to_rgb(img: &objc2_core_graphics::CGImage) -> Option<image::RgbImage> {
     use objc2_core_foundation::{CGPoint, CGRect, CGSize};
     use objc2_core_graphics::{

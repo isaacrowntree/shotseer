@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Siftshot's phone library (ADR 0025): the whole library as one timeline (Library), days,
+  // Shotseer's phone library (ADR 0025): the whole library as one timeline (Library), days,
   // collections and search, a loupe, and the phone's share sheet. Picks only by default (the
   // Picks / All switch, remembered per paired phone), filtered by the computer. Read-only: marks
   // are shown, never changed here.
@@ -19,7 +19,7 @@
   type Tab = "library" | "days" | "collections" | "search";
   type Pushed = { key: string; title: string; load: (picks: boolean) => Promise<Shot[]> };
 
-  const OPTS = "siftshot.share";
+  const OPTS = "shotseer.share";
   function loadOptions(): ShareOptions {
     try {
       const o = JSON.parse(localStorage.getItem(OPTS) ?? "{}");
@@ -58,7 +58,7 @@
   const top = $derived(stack.length ? stack[stack.length - 1] : null);
   /** Each tab's title; the library's is the computer's name. */
   const TAB_TITLES: Record<Tab, string | null> = { library: null, days: "Days", collections: "Collections", search: "Search" };
-  const title = $derived(top ? top.title : (TAB_TITLES[tab] ?? me?.server ?? "Siftshot"));
+  const title = $derived(top ? top.title : (TAB_TITLES[tab] ?? me?.server ?? "Shotseer"));
 
   $effect(() => {
     try {
@@ -339,7 +339,7 @@
         <p class="banner" role="status">This phone is offline. Pictures seen lately still show; the rest comes back with the connection.</p>
       {/if}
       {#if pwa.updated}
-        <p class="banner">Siftshot on this phone was updated. <button onclick={() => location.reload()}>Reload</button></p>
+        <p class="banner">Shotseer on this phone was updated. <button onclick={() => location.reload()}>Reload</button></p>
       {/if}
     </header>
 
@@ -352,7 +352,7 @@
         </fieldset>
         <label class="wm">
           <input type="checkbox" checked={options.watermark} disabled={!me?.watermarks} onchange={(e) => (options = { ...options, watermark: (e.target as HTMLInputElement).checked })} />
-          {me?.watermarks ? `Add my watermark${me.watermarks > 1 ? "s" : ""}` : "Watermark (none switched on in Siftshot › Settings › Watermarks)"}
+          {me?.watermarks ? `Add my watermark${me.watermarks > 1 ? "s" : ""}` : "Watermark (none switched on in Shotseer › Settings › Watermarks)"}
         </label>
         <p class="small">Shared as a JPEG with your edit, without the place it was taken. Paired as {me?.device.name ?? "this phone"}.</p>
       </section>
@@ -410,7 +410,7 @@
       {#if !colls}
         <p class="wait">Loading…</p>
       {:else if !colls.length}
-        <p class="wait">No collections yet. Make them in Siftshot on the computer.</p>
+        <p class="wait">No collections yet. Make them in Shotseer on the computer.</p>
       {:else}
         <ul class="list">
           {#each colls as c (c.id)}<li><button onclick={() => openCollection(c)}>{c.name}</button></li>{/each}

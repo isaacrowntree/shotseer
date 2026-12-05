@@ -1,4 +1,4 @@
-//! thumbbench: the thumbnail server (`siftshot::thumbs`, stream H) against the one it replaced, on a
+//! thumbbench: the thumbnail server (`shotseer::thumbs`, stream H) against the one it replaced, on a
 //! perfcard fixture, without the app.
 //!
 //! ```text
@@ -6,7 +6,7 @@
 //! ```
 //! `baseline` is the old server, reproduced: one FIFO channel, every size rendered (decode, fit, JPEG q82,
 //! 8192 for 100% zoom too), a disk cache keyed by path + size + mtime + width, no memory cache.
-//! `new` is `siftshot::thumbs` with the app's lanes, workers (one kept for the loupe), 2 GB cap and 128 MB
+//! `new` is `shotseer::thumbs` with the app's lanes, workers (one kept for the loupe), 2 GB cap and 128 MB
 //! memory budget. Each scenario starts from an empty cache in a temp folder. Scenarios:
 //! - `grid`: N tiles at 400 px, all queued at once: thumbnails/s and first-tile latency.
 //! - `scroll`: 960 tiles requested as a fast scroll does, the view stops on the last 60: time until those
@@ -18,7 +18,7 @@
 #[path = "perfkit/mod.rs"]
 mod perfkit;
 
-use siftshot::thumbs::{Class, LANE_CAPS, Queue, Thumbs};
+use shotseer::thumbs::{Class, LANE_CAPS, Queue, Thumbs};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -51,7 +51,7 @@ fn baseline_thumbnail(root: &Path, path: &Path, w: u32) -> Option<Vec<u8>> {
     {
         return Some(b);
     }
-    let out = siftshot::thumbs::render(path, w)?;
+    let out = shotseer::thumbs::render(path, w)?;
     if let Some(c) = cache {
         let _ = std::fs::create_dir_all(c.parent().unwrap());
         let _ = std::fs::write(c, &out);
@@ -84,7 +84,7 @@ impl Server for Baseline {
     }
 }
 
-// ------------------------------------------------ new (siftshot::thumbs, as app/src/thumbs.rs runs it)
+// ------------------------------------------------ new (shotseer::thumbs, as app/src/thumbs.rs runs it)
 
 struct New {
     q: Arc<Queue<(usize, u32, PathBuf)>>,
@@ -141,7 +141,7 @@ fn rig(mode: &str) -> Rig {
     let (server, thumbs): (Box<dyn Server>, _) = if mode == "baseline" {
         (Box::new(Baseline::start(dir.path().to_path_buf(), workers(), tx, t0)), None)
     } else {
-        let t = Arc::new(Thumbs::open(dir.path(), siftshot::thumbs::DEFAULT_CAP_MB << 20, siftshot::thumbs::DEFAULT_MEM_MB << 20));
+        let t = Arc::new(Thumbs::open(dir.path(), shotseer::thumbs::DEFAULT_CAP_MB << 20, shotseer::thumbs::DEFAULT_MEM_MB << 20));
         (Box::new(New::start(t.clone(), workers(), tx, t0)), Some(t))
     };
     Rig { server, rx, t0, thumbs, seen: Default::default(), _dir: dir }

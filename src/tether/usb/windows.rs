@@ -190,7 +190,7 @@ unsafe fn open(id: &str, tx: &mpsc::Sender<UsbEvent>) -> Result<Option<(Open, St
     // SAFETY: WPD COM calls on this worker thread, which initialised COM (`Worker::new`) and owns every interface it uses.
     unsafe {
         let client: IPortableDeviceValues = CoCreateInstance(&PortableDeviceValues, None, CLSCTX_INPROC_SERVER)?;
-        client.SetStringValue(&WPD_CLIENT_NAME, &HSTRING::from("siftshot"))?;
+        client.SetStringValue(&WPD_CLIENT_NAME, &HSTRING::from("shotseer"))?;
         client.SetUnsignedIntegerValue(&WPD_CLIENT_DESIRED_ACCESS, GENERIC_READ)?;
         client.SetUnsignedIntegerValue(&WPD_CLIENT_SECURITY_QUALITY_OF_SERVICE, SECURITY_IMPERSONATION)?;
         let dev: IPortableDevice = CoCreateInstance(&PortableDeviceFTM, None, CLSCTX_INPROC_SERVER)?;

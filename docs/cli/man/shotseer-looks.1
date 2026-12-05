@@ -1,0 +1,32 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-looks 1  "looks " 
+.SH NAME
+shotseer\-looks \- Edit\*(Aqs looks (the Looks panel): list them, apply one to photos at an amount, save an edit as a look of yours, rename, delete or favour yours
+.SH SYNOPSIS
+\fBshotseer looks\fR [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+Edit\*(Aqs looks (the Looks panel): list them, apply one to photos at an amount, save an edit as a look of yours, rename, delete or favour yours
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH SUBCOMMANDS
+.TP
+shotseer\-looks\-list(1)
+Every look: built\-in (Club, Club soft, Natural) and yours, with what each does
+.TP
+shotseer\-looks\-apply(1)
+Apply a look to photos, one at a time: made per photo when it follows the people (who is lifted, faces kept out and fixed, the keep\-out and lift checks), else its sliders set. The crop and angle stay. One saved change per photo (Edit\*(Aqs history has it)
+.TP
+shotseer\-looks\-save(1)
+Save a photo\*(Aqs edit as a look of yours (a look of that name is replaced)
+.TP
+shotseer\-looks\-rename(1)
+Rename a look of yours
+.TP
+shotseer\-looks\-delete(1)
+Delete a look of yours. Asks first
+.TP
+shotseer\-looks\-favourite(1)
+Mark a look of yours a favourite (listed first), or \-\-off

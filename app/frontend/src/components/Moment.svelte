@@ -5,7 +5,7 @@
 
 <script lang="ts">
   // Safelight: "moments get a card, not a toast". When something is finished (an import, a day culled,
-  // a gallery sent), Siftshot stops, says so in the serif, shows what happened in big tabular numbers and
+  // a gallery sent), Shotseer stops, says so in the serif, shows what happened in big tabular numbers and
   // offers the next step. The card rises once, its check draws itself, the numbers follow; with reduced
   // motion everything is simply there (the global rule stops the animations; their end state is the
   // resting style). The headline is said through lib/announce.ts (D11: no new live region).

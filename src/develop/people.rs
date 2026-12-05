@@ -28,7 +28,7 @@
 //!   (`matte::tame`); the falloff eases where lit only round them ([`EASE_AROUND`]): the room and
 //!   the crowd stay as dark as the ellipses alone made them.
 //!
-//! Kept per photo in `<cache>/siftshot/people` (labels and saliency as a PNG, the people as JSON),
+//! Kept per photo in `<cache>/shotseer/people` (labels and saliency as a PNG, the people as JSON),
 //! from the camera's picture lifted where dark, upright, like the matte. An edit carries its roles
 //! as points in the upright photo (`Mask::people`, [`PersonRole`]), so the choice survives turns and
 //! crops and an agent can override it; an edit with none lifts everyone (as before, so no saved edit
@@ -1322,9 +1322,9 @@ pub fn selected(matte: &Matte, layout: &Layout, people: &[PersonRole]) -> Matte 
 // ---------- per photo, cached ----------
 
 fn cache_dir() -> PathBuf {
-    std::env::var_os("SIFTSHOT_PEOPLE_CACHE")
+    std::env::var_os("SHOTSEER_PEOPLE_CACHE")
         .map(PathBuf::from)
-        .unwrap_or_else(|| dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("siftshot").join("people"))
+        .unwrap_or_else(|| dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("shotseer").join("people"))
         .join(format!("v{VERSION}"))
 }
 
@@ -1344,9 +1344,9 @@ struct Stored {
 }
 
 /// A photo's people (its shot's key file), found once and cached; None where Vision doesn't run or
-/// finds no one. `SIFTSHOT_TEST_MATTE` (tests): none, so a `people` edit lifts its whole matte.
+/// finds no one. `SHOTSEER_TEST_MATTE` (tests): none, so a `people` edit lifts its whole matte.
 pub fn for_photo(file: &Path) -> Option<Arc<Layout>> {
-    if std::env::var_os("SIFTSHOT_TEST_MATTE").is_some() {
+    if std::env::var_os("SHOTSEER_TEST_MATTE").is_some() {
         return None;
     }
     let file = super::edit_key(file);
@@ -1450,7 +1450,7 @@ pub fn bodies_of(seen: &crate::faces::heads::Seen, img: &image::RgbImage) -> Vec
 fn compute(file: &Path) -> Option<Option<Layout>> {
     #[cfg(target_os = "macos")]
     {
-        if matches!(std::env::var("SIFTSHOT_FACES").as_deref(), Ok("onnx") | Ok("off")) || !crate::faces::vision::available() {
+        if matches!(std::env::var("SHOTSEER_FACES").as_deref(), Ok("onnx") | Ok("off")) || !crate::faces::vision::available() {
             return None;
         }
         let aspect = super::subjects::aspect_of(file)?;

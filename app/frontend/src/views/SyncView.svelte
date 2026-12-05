@@ -79,7 +79,7 @@
           {/each}
         </ul>
         {#if sy.receiving}
-          <p class="ok" role="status" id="sync-receiving">Receiving from {sy.receiving.from}… {fmtN(sy.receiving.files)} files so far. Keep this computer on and Siftshot open.</p>
+          <p class="ok" role="status" id="sync-receiving">Receiving from {sy.receiving.from}… {fmtN(sy.receiving.files)} files so far. Keep this computer on and Shotseer open.</p>
         {/if}
         {#if st.peers.length}
           <ul class="peers">{#each st.peers as p (p.id)}<li><span>{p.name}</span>
@@ -90,7 +90,7 @@
         {/if}
         {#if sy.code && sy.codeLeft > 0}
           <div class="code" aria-live="polite"><span class="mono">{sy.code.slice(0, 3)} {sy.code.slice(3)}</span>
-            <p>On the travel computer, open Siftshot, choose <b>Main library &amp; travel</b> in the sidebar, then <b>Travel computer</b>, and type this code. It works for another <span class="mono" id="pair-left">{mmss(sy.codeLeft)}</span>.</p></div>
+            <p>On the travel computer, open Shotseer, choose <b>Main library &amp; travel</b> in the sidebar, then <b>Travel computer</b>, and type this code. It works for another <span class="mono" id="pair-left">{mmss(sy.codeLeft)}</span>.</p></div>
         {:else if sy.code}
           <div class="code"><p>Code expired (ten minutes, or five tries).</p>
             <button class="btn primary" type="button" onclick={() => app.sync.showPairCode()}>New code</button></div>
@@ -98,7 +98,7 @@
           <button class="btn primary" type="button" onclick={() => app.sync.showPairCode()}>Pair a travel computer</button>
         {/if}
         {#if st.addresses.length}<p class="hint">Reachable at <span class="mono">{st.addresses.join(", ")}</span> (type this on a travel computer if it can't find this one).</p>{/if}
-        <p class="hint">Shots arrive into this computer's library folders, checked byte for byte, and are copied to its backup drive if one is set. Keep this computer on with Siftshot running (it waits in the {isMac ? "menu bar" : "tray"}); it stays awake while receiving.</p>
+        <p class="hint">Shots arrive into this computer's library folders, checked byte for byte, and are copied to its backup drive if one is set. Keep this computer on with Shotseer running (it waits in the {isMac ? "menu bar" : "tray"}); it stays awake while receiving.</p>
       </section>
     {:else if st.role === "travel"}
       {#if !st.peers.length}
@@ -113,7 +113,7 @@
                   onclick={() => app.sync.pairWith(f.addr, (codes[f.id] ?? "").replace(/\D/g, ""))}>Pair</button>
               </div>
             {/each}
-            <p class="hint">On the main library's computer, choose <b>Main library &amp; travel</b> in Siftshot's sidebar, then <b>Pair a travel computer</b>, to get the code.</p>
+            <p class="hint">On the main library's computer, choose <b>Main library &amp; travel</b> in Shotseer's sidebar, then <b>Pair a travel computer</b>, to get the code.</p>
           {:else}
             {@render checklist("No main library found on this network.")}
           {/if}
@@ -126,11 +126,11 @@
           <div class="row"><h2>Send to {main.name}</h2><span class="spacer"></span>
             <button class="btn ghost small" type="button" disabled={sy.pushing} onclick={() => app.sync.forget(main.id, main.name)}>Forget {main.name}</button></div>
           <p class="muted" id="sync-pending">{st.pending_files ? `${fmtN(st.pending_files)} files · ${gb(st.pending_bytes)} not yet on ${main.name}.` : `Everything here is on ${main.name}.`}</p>
-          {#if !here && !sy.progress}{@render checklist(`${main.name} isn't showing on this network right now. Siftshot checks every few minutes and tells you when it is.`)}{/if}
+          {#if !here && !sy.progress}{@render checklist(`${main.name} isn't showing on this network right now. Shotseer checks every few minutes and tells you when it is.`)}{/if}
           {#if sy.progress}
             <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(pct)}><i style:--f={(pct / 100).toFixed(3)}></i></div>
             <p class="what mono">{fmtN(sy.progress.files_done)} / {fmtN(sy.progress.files_total)} · {gb(sy.progress.bytes_done)} of {gb(sy.progress.bytes_total)}{sy.eta() ? ` · ${sy.eta()}` : ""} · {sy.progress.current}</p>
-            <p class="hint">Keep this computer plugged in{isMac ? " with its lid open" : ""}; Siftshot keeps it awake while sending. A cable is faster than Wi-Fi.</p>
+            <p class="hint">Keep this computer plugged in{isMac ? " with its lid open" : ""}; Shotseer keeps it awake while sending. A cable is faster than Wi-Fi.</p>
             <button class="btn" type="button" onclick={() => api_cancel()}>Stop</button>
           {:else}
             <button class="btn primary" type="button" id="sync-send" disabled={sy.pushing} onclick={() => app.sync.push()}>{sy.done && !sy.done.complete && !sy.done.error ? "Send the rest" : "Send new shots"}</button>
@@ -193,9 +193,9 @@
     <p>{lead} Check:</p>
     <ul>
       <li>Both computers are on the same Wi-Fi or network (not a guest network, which keeps devices apart).</li>
-      <li>The main library is awake, with Siftshot running and set as <b>Main library</b>.</li>
-      <li>Windows: the network is set to <b>Private</b>, and Siftshot is allowed in Windows Security › Firewall.</li>
-      <li>Mac: System Settings › Privacy &amp; Security › Local Network › Siftshot is on.</li>
+      <li>The main library is awake, with Shotseer running and set as <b>Main library</b>.</li>
+      <li>Windows: the network is set to <b>Private</b>, and Shotseer is allowed in Windows Security › Firewall.</li>
+      <li>Mac: System Settings › Privacy &amp; Security › Local Network › Shotseer is on.</li>
     </ul>
   </div>
 {/snippet}

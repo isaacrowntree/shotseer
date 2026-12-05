@@ -1,5 +1,5 @@
 <script lang="ts">
-  // stream ONBOARD (J12-05): Siftshot couldn't start. The whole window says so, what to do, then the
+  // stream ONBOARD (J12-05): Shotseer couldn't start. The whole window says so, what to do, then the
   // raw detail (D10); Try again, Show logs and Report a problem work without the rest of the app.
   import { app } from "../lib/state.svelte";
   import { commands } from "../lib/bindings";
@@ -13,7 +13,7 @@
 
 <div class="boot-error" id="boot-error" role="alert">
   <div class="card">
-    <h1>Siftshot couldn't start</h1>
+    <h1>Shotseer couldn't start</h1>
     <p>Something stopped it from reading its settings or your folders. A drive that's still waking up is the usual cause.</p>
     <p class="todo">Try again in a moment. If it keeps happening, report it: the report shows you everything it includes before anything is sent.</p>
     <div class="acts">

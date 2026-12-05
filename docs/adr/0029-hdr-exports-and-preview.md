@@ -30,7 +30,7 @@ Rust is the single source of truth and TypeScript is generated.
    `frame::Layers` carries the picture and the gain plane through it. A new geometric step is one line there
    (tests: `develop::frame::tests`).
 3. **The file.** `develop::export::encode` writes the SDR JPEG with the export's own EXIF, ICC and one XMP packet
-   (keywords, IPTC, `siftshot:Edit`), the gain map's directory added to that packet, the ISO 21496-1 version block
+   (keywords, IPTC, `shotseer:Edit`), the gain map's directory added to that packet, the ISO 21496-1 version block
    and an MPF index after the APP segments, then the gain map image (half size, one channel). The gain map and its
    metadata (ISO 21496-1, Adobe `hdrgm`, Apple's description) come from LightCraft's **`craft-gainmap`**
    (MIT OR Apache-2.0, git-pinned), which measures the map against the SDR picture as written. Checked by
@@ -38,10 +38,10 @@ Rust is the single source of truth and TypeScript is generated.
    - Rejected: imazen `ultrahdr-rs` (puts its own XMP and ICC ahead of ours: two XMP packets, two profiles, EXIF no
      longer first; its strict mode drops our XMP); Google `libultrahdr` (a C++ build on every OS for what is a
      metadata writer here); our own ISO/XMP writer (the first version: replaced).
-4. **Per-photo amount.** `Edit.hdr`, −100…100 (a Light slider; history words, copy/paste and `siftshot:Edit` follow
+4. **Per-photo amount.** `Edit.hdr`, −100…100 (a Light slider; history words, copy/paste and `shotseer:Edit` follow
    from `SLIDERS`): the gain's stops × (1 + hdr/100), at most `HDR_MAX_STOPS` = 4 (`develop::hdr_gain`). It never
    changes the SDR picture, so it needs no process version.
-5. **Where HDR goes.** The Export sheet's HDR tick (`Options.hdr`, remembered), `siftshot render --hdr` (JSON
+5. **Where HDR goes.** The Export sheet's HDR tick (`Options.hdr`, remembered), `shotseer render --hdr` (JSON
    `gain_map`). A photo with nothing above white, or not developed from its raw, stays a plain JPEG.
    **Not Publish yet:** a test upload (a synthetic chart, 2026-12-03) showed Nexxara keeps the original byte for
    byte in R2, but every view and download goes through Cloudflare Image Resizing, which drops the gain map (JPEG,

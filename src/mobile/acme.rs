@@ -164,7 +164,7 @@ impl Issuer for LetsEncrypt {
         let out = rt.block_on(self.order(host, txt, &made));
         for id in made.borrow().iter() {
             if let Err(e) = txt.remove(id) {
-                tracing::warn!("siftshot: phone library: couldn't remove the challenge record: {e:#}");
+                tracing::warn!("shotseer: phone library: couldn't remove the challenge record: {e:#}");
             }
         }
         out
@@ -239,7 +239,7 @@ pub fn ensure(store: &Store, host: &str, issuer: &dyn Issuer, txt: &dyn Txt, now
         // A renewal that failed keeps the certificate that still works (tried again later).
         Err(e) => match have {
             Some((pem, i)) if i.host.eq_ignore_ascii_case(host) && now_ms < i.until_ms => {
-                tracing::warn!("siftshot: phone library: renewing the certificate failed, keeping the current one: {e:#}");
+                tracing::warn!("shotseer: phone library: renewing the certificate failed, keeping the current one: {e:#}");
                 Ok((pem, i, false))
             }
             _ => Err(e),

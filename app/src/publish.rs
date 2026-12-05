@@ -1,20 +1,20 @@
 //! Publish to Nexxara (ADR 0021 §3): sign-in by device code (the browser opens Nexxara's approval
 //! page; the token goes to the OS keychain), the galleries the user may upload to, and a publish
 //! run in the background with progress, per-photo results, cancel and resume. The work is
-//! `siftshot::publish`.
+//! `shotseer::publish`.
 //!
-//! Under `SIFTSHOT_TEST_INSTANCE` nothing reaches the real keychain or the browser: secrets go to
-//! `SIFTSHOT_TEST_KEYCHAIN` (or a scratch file beside the test settings), the server is
-//! `SIFTSHOT_TEST_NEXXARA` (the UI test's fake on loopback), a sign-in is checked every 200 ms, and
+//! Under `SHOTSEER_TEST_INSTANCE` nothing reaches the real keychain or the browser: secrets go to
+//! `SHOTSEER_TEST_KEYCHAIN` (or a scratch file beside the test settings), the server is
+//! `SHOTSEER_TEST_NEXXARA` (the UI test's fake on loopback), a sign-in is checked every 200 ms, and
 //! the address that would open is written to `publish-opened` beside the settings.
 //!
-//! Live publishing (stream LIVEPUB, `siftshot::publish::live`): while tethering, with it switched on
+//! Live publishing (stream LIVEPUB, `shotseer::publish::live`): while tethering, with it switched on
 //! for a gallery, a session follows the tether receiver: the frames you pick
 //! go through one resumable job with the Publish sheet's choices; Pause pauses it; switching
 //! tethering off finishes what's queued and leaves anything unsent for Resume.
 
 use crate::prelude::*;
-use siftshot::publish::{self, Account, Cancel, Destination, DeviceCode, Job, Report, SendAs, Share};
+use shotseer::publish::{self, Account, Cancel, Destination, DeviceCode, Job, Report, SendAs, Share};
 
 macro_rules! publish_commands {
     ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
@@ -61,7 +61,7 @@ pub(crate) struct PublishStatus {
     /// Brackets sent to each gallery (edition id → names, the last used first).
     pub brackets: std::collections::BTreeMap<String, Vec<String>>,
     /// Your watermarks (Settings › Watermarks): the sheet's "watermarks" tick lays those that are on.
-    pub watermarks: Vec<siftshot::develop::export::watermark::SavedWatermark>,
+    pub watermarks: Vec<shotseer::develop::export::watermark::SavedWatermark>,
 }
 
 /// How a sign-in ended.
@@ -76,20 +76,20 @@ static SIGN_IN: Mutex<Option<Cancel>> = Mutex::new(None);
 static RUNNING: Mutex<Option<Cancel>> = Mutex::new(None);
 
 fn testing() -> bool {
-    std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some()
+    std::env::var_os("SHOTSEER_TEST_INSTANCE").is_some()
 }
 
 fn server() -> String {
     if testing()
-        && let Ok(u) = std::env::var("SIFTSHOT_TEST_NEXXARA")
+        && let Ok(u) = std::env::var("SHOTSEER_TEST_NEXXARA")
     {
         return u;
     }
     Settings::load().publish.nexxara_url
 }
 
-pub(crate) fn store() -> Box<dyn siftshot::publish::SecretStore> {
-    if testing() && std::env::var_os("SIFTSHOT_TEST_KEYCHAIN").is_none() {
+pub(crate) fn store() -> Box<dyn shotseer::publish::SecretStore> {
+    if testing() && std::env::var_os("SHOTSEER_TEST_KEYCHAIN").is_none() {
         return Box::new(publish::secrets::FileStore::new(Settings::path().with_file_name("test-secrets.json")));
     }
     publish::secrets::default_store()
@@ -200,7 +200,7 @@ fn launch(app: AppHandle, mut job: Job) -> Res<()> {
     let cancel = {
         let mut r = RUNNING.lock().unwrap_or_else(|p| p.into_inner());
         if r.is_some() {
-            return Err("Siftshot is already publishing.".into());
+            return Err("Shotseer is already publishing.".into());
         }
         let c = Cancel::new();
         *r = Some(c.clone());
@@ -240,9 +240,9 @@ fn files_of(photos: &[String]) -> Res<Vec<PathBuf>> {
     Ok(files)
 }
 
-fn marks_for(watermark: bool) -> Res<Vec<siftshot::develop::export::Watermark>> {
+fn marks_for(watermark: bool) -> Res<Vec<shotseer::develop::export::Watermark>> {
     let s = Settings::load();
-    let mark = if watermark { siftshot::develop::export::watermark::active(&s.watermarks).map_err(err)? } else { vec![] };
+    let mark = if watermark { shotseer::develop::export::watermark::active(&s.watermarks).map_err(err)? } else { vec![] };
     if watermark && mark.is_empty() {
         return Err("No watermark is on: add yours in Settings › Watermarks.".into());
     }
@@ -251,7 +251,7 @@ fn marks_for(watermark: bool) -> Res<Vec<siftshot::develop::export::Watermark>> 
 
 /// The Publish sheet's summary before sending (stream UICLUB, `upload --dry-run`'s plan): how many
 /// photos go as new, how many replace the gallery's photo they were sent as (changed since), how
-/// many are there as they are (not sent), and whether the gallery already has photos from Siftshot
+/// many are there as they are (not sent), and whether the gallery already has photos from Shotseer
 /// (then "Replace changed photos" starts on).
 #[derive(Clone, Serialize, specta::Type)]
 pub(crate) struct PublishPlanView {
@@ -261,13 +261,13 @@ pub(crate) struct PublishPlanView {
     /// Matched but changed photos that go as new ones because replacing is off.
     pub changed: u32,
     pub gallery_photos: u32,
-    pub from_siftshot: bool,
+    pub from_shotseer: bool,
 }
 
-fn plan_view(items: &[publish::replace::Item], remote: &[publish::RemotePhoto], from_siftshot: bool) -> PublishPlanView {
+fn plan_view(items: &[publish::replace::Item], remote: &[publish::RemotePhoto], from_shotseer: bool) -> PublishPlanView {
     let c = publish::replace::counts(items);
     let changed = items.iter().filter(|i| i.action == publish::replace::Action::New && i.remote_id.is_some()).count() as u32;
-    PublishPlanView { new: c.new, replace: c.replace, unchanged: c.skip, changed, gallery_photos: remote.len() as u32, from_siftshot }
+    PublishPlanView { new: c.new, replace: c.replace, unchanged: c.skip, changed, gallery_photos: remote.len() as u32, from_shotseer }
 }
 
 /// Plan sending `photos` to gallery `edition` (reads the gallery's photos; keys without rendering).
@@ -286,7 +286,7 @@ pub(crate) async fn publish_plan(
         let s = server();
         let p = nexxara(&s)?;
         let (items, remote) = publish::replace::plan_against(p.as_ref(), &s, &edition, &files, send, &marks, replace).map_err(err)?;
-        let from = publish::replace::has_siftshot_photos(&s, &edition, &remote);
+        let from = publish::replace::has_shotseer_photos(&s, &edition, &remote);
         Ok(plan_view(&items, &remote, from))
     })
     .await
@@ -348,7 +348,7 @@ pub(crate) async fn publish_start(
             }
         };
         let _ = publish::replace::remember_matches(&s, &destination.id, &items, &remote, true);
-        let plan = plan_view(&items, &remote, publish::replace::has_siftshot_photos(&s, &destination.id, &remote));
+        let plan = plan_view(&items, &remote, publish::replace::has_shotseer_photos(&s, &destination.id, &remote));
         let going: std::collections::HashSet<&str> =
             items.iter().filter(|i| i.action != publish::replace::Action::Skip).map(|i| i.photo.as_str()).collect();
         files.retain(|f| going.contains(f.display().to_string().as_str()));
@@ -419,7 +419,7 @@ pub(crate) fn publish_open(app: AppHandle, url: String) -> Res<()> {
 
 // ---------- live publishing while tethering (stream LIVEPUB) ----------
 
-use siftshot::publish::live::{self, Live, LiveSettings, LiveStatus};
+use shotseer::publish::live::{self, Live, LiveSettings, LiveStatus};
 
 static LIVE: Mutex<Option<Live>> = Mutex::new(None);
 /// The last status heard (a session that ended keeps showing its frames until the next one).
@@ -483,7 +483,7 @@ pub(crate) fn live_follow(app: &AppHandle, tethering: bool, paused: bool) {
         let jobs = publish::jobs_dir();
         // Live frames carry your watermarks that are on (there's no tick in the tether bar); one that
         // can't be drawn any more leaves them all off rather than stopping the session.
-        let mark = siftshot::develop::export::watermark::active(&all.watermarks).unwrap_or_else(|e| {
+        let mark = shotseer::develop::export::watermark::active(&all.watermarks).unwrap_or_else(|e| {
             tracing::warn!("live publishing goes without watermarks: {e:#}");
             vec![]
         });

@@ -1,0 +1,29 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-tools 1  "tools " 
+.SH NAME
+shotseer\-tools \- External tools that follow Shotseer\*(Aqs tool contract (clean\-backdrop, …): list, describe, install, run, check
+.SH SYNOPSIS
+\fBshotseer tools\fR [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+External tools that follow Shotseer\*(Aqs tool contract (clean\-backdrop, …): list, describe, install, run, check
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH SUBCOMMANDS
+.TP
+shotseer\-tools\-list(1)
+Tools that can run here, and the ones Shotseer can install
+.TP
+shotseer\-tools\-describe(1)
+What a tool takes, its parameters and presets, and what hardware it can use here
+.TP
+shotseer\-tools\-install(1)
+Install (or update) a known tool through the uv component, then download its models
+.TP
+shotseer\-tools\-run(1)
+Run a tool over photos; outputs are new files next to them, recorded against their originals
+.TP
+shotseer\-tools\-check(1)
+The tool contract\*(Aqs conformance check: describe, a preview, a run, a cancel

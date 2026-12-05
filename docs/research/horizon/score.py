@@ -1,6 +1,6 @@
 """Score auto-straighten methods against ground truth (docs/research/README.md, Horizon).
 
-Every prediction file is TSV `path<TAB>edit-angle-or-empty[<TAB>confidence]`, in siftshot's Edit
+Every prediction file is TSV `path<TAB>edit-angle-or-empty[<TAB>confidence]`, in shotseer's Edit
 convention (degrees, + = clockwise, the angle that levels the photo; empty = no answer). Ground truth:
 
   lamar  : GeoCalib's LaMAR-2k benchmark (images.csv roll, radians). Its roll equals the Edit angle

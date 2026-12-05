@@ -7,9 +7,9 @@
 fn main() {
     use std::time::Instant;
     let out = std::env::args().nth(1);
-    let p = siftshot::components::dir(siftshot::components::MODEL).join(siftshot::components::MAC_MODEL_FILE);
+    let p = shotseer::components::dir(shotseer::components::MODEL).join(shotseer::components::MAC_MODEL_FILE);
     let t = Instant::now();
-    let m = siftshot::mlx_siglip::Siglip::load(&p).expect("load the model (install the AI model component)");
+    let m = shotseer::mlx_siglip::Siglip::load(&p).expect("load the model (install the AI model component)");
     println!("load {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
     // A fixed, image-like input in −1…1.
     let one: Vec<f32> = (0..3 * 512 * 512).map(|i| ((i as f32 * 0.618_034).fract() * 2.0 - 1.0) * 0.8).collect();

@@ -1,7 +1,7 @@
 # cargo-deny: licences, advisories, banned crates and sources for every dependency.
 # Run by `cargo xtask check` (when cargo-deny is installed) and by CI. https://embarkstudios.github.io/cargo-deny/
 #
-# Siftshot ships as MIT OR Apache-2.0 binaries, so every licence below must allow closed or open redistribution with at most
+# Shotseer ships as MIT OR Apache-2.0 binaries, so every licence below must allow closed or open redistribution with at most
 # a notice. Copyleft beyond MPL-2.0's file-level terms is not allowed (CONTRIBUTING.md › Licence). The notices
 # the allowed licences ask for are collected into THIRD_PARTY_NOTICES.md by `cargo xtask notices`.
 
@@ -15,7 +15,7 @@ all-features = true
 unmaintained = "workspace"
 # Every ignore carries its reason; revisit them when the upstream fix lands (docs/research/oss-conventions-2026-11-27.md).
 ignore = [
-  # quick-xml 0.37 (DoS on crafted XML) comes only through little_exif, which siftshot uses solely to *write* EXIF
+  # quick-xml 0.37 (DoS on crafted XML) comes only through little_exif, which shotseer uses solely to *write* EXIF
   # into JPEGs it has just encoded itself (src/develop/export.rs): no untrusted XML reaches it. little_exif
   # 0.6.23 (latest) still requires ^0.37.5.
   { id = "RUSTSEC-2026-0194", reason = "unreachable: little_exif only writes EXIF into our own exports" },
@@ -23,7 +23,7 @@ ignore = [
   # chrono declared unmaintained (2026-09); no patched version. Moving to jiff touches most modules: a follow-up.
   { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no fix; migration to jiff is a follow-up" },
   # curve25519-dalek 4.1.3 (through spake2 0.4, sync pairing): wrong results only on the AVX-512 backend, which 4.x
-  # selects only when built with nightly on an avx512ifma CPU. Siftshot builds on stable (aarch64 Macs, x86-64
+  # selects only when built with nightly on an avx512ifma CPU. Shotseer builds on stable (aarch64 Macs, x86-64
   # Windows), so the serial/AVX2 backends run. The fix is dalek 5.1; spake2 has only 0.5.0-pre.0 on it: move when
   # 0.5 is released (docs/plans/2026-11-remaining.md, RUSTQ2).
   { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend needs nightly in dalek 4.x; we build on stable" },

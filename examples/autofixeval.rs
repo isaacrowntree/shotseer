@@ -10,9 +10,9 @@
 //! 3. every keep-out taken away, checked (does the check still see Pop on faces?).
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a check run by hand: a panic is its error report")]
 
-use siftshot::develop::grade::SubjectShape;
-use siftshot::develop::people::PersonRole;
-use siftshot::develop::{autoface, keepout};
+use shotseer::develop::grade::SubjectShape;
+use shotseer::develop::people::PersonRole;
+use shotseer::develop::{autoface, keepout};
 use std::path::{Path, PathBuf};
 
 fn main() {
@@ -32,19 +32,19 @@ fn main() {
         })
         .unwrap_or_default();
     let files: Vec<PathBuf> =
-        list.lines().map(str::trim).filter(|l| !l.is_empty()).map(|l| siftshot::develop::edit_key(Path::new(l))).collect();
-    let engine = siftshot::faces::Engine::load();
-    let mut cache = siftshot::cull::Cache::load();
-    let sig = siftshot::cull::measure_all_with(&files, &mut cache, engine.as_ref());
+        list.lines().map(str::trim).filter(|l| !l.is_empty()).map(|l| shotseer::develop::edit_key(Path::new(l))).collect();
+    let engine = shotseer::faces::Engine::load();
+    let mut cache = shotseer::cull::Cache::load();
+    let sig = shotseer::cull::measure_all_with(&files, &mut cache, engine.as_ref());
     let (mut saved_fail, mut look, mut matched, mut added, mut stripped_fail, mut n) = (0, 0, 0, 0, 0, 0);
     let (mut kept_max, mut loose_min) = (0f32, f32::MAX);
     let mut looks = vec![];
     for (f, s) in files.iter().zip(sig) {
         let all = s.and_then(|s| s.faces).map(|f| f.faces).unwrap_or_default();
         let name = f.file_stem().unwrap().to_string_lossy().to_string();
-        let edit = siftshot::develop::effective_edit(f);
+        let edit = shotseer::develop::effective_edit(f);
         let Some(found) = autoface::detect(f, &edit, &all, engine.as_ref()) else { continue };
-        let aspect = siftshot::develop::subjects::aspect_of(f).unwrap();
+        let aspect = shotseer::develop::subjects::aspect_of(f).unwrap();
         n += 1;
         // 1. As saved.
         let c = autoface::check(f, &edit, &found).unwrap();
@@ -69,7 +69,7 @@ fn main() {
         // AF_NO_ROLES=1: the lift as saved (everyone the matte finds), no roles.
         if std::env::var_os("AF_NO_ROLES").is_none()
             && e.mask.as_ref().is_some_and(|m| m.subject == SubjectShape::People)
-            && let Some(roles) = siftshot::develop::people::roles_for(f, &e, engine.as_ref())
+            && let Some(roles) = shotseer::develop::people::roles_for(f, &e, engine.as_ref())
             && let Some(m) = e.mask.as_mut()
         {
             m.people = roles.iter().map(|d| PersonRole { at: d.at, role: d.role }).collect();

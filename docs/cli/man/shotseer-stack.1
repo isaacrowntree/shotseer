@@ -1,0 +1,25 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-stack 1  "stack " 
+.SH NAME
+shotseer\-stack \- Stack photos by hand (the first, or \-\-top, stands for them); they leave any stack they were in
+.SH SYNOPSIS
+\fBshotseer stack\fR [\fB\-\-top\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIFILES\fR> 
+.SH DESCRIPTION
+Stack photos by hand (the first, or \-\-top, stands for them); they leave any stack they were in
+.SH OPTIONS
+.TP
+\fB\-\-top\fR \fI<FILE>\fR
+The photo that stands for the stack (default: the first)
+.TP
+\fB\-n\fR, \fB\-\-dry\-run\fR
+Say what would be stacked; change nothing
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fIFILES\fR>
+The photos (two or more, in one library)

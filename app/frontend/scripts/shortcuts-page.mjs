@@ -34,8 +34,8 @@ const page = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Siftshot keyboard shortcuts</title>
-<meta name="description" content="Every keyboard shortcut in Siftshot: Lightroom Classic's keys for flags, stars, colour labels, the loupe and develop.">
+<title>Shotseer keyboard shortcuts</title>
+<meta name="description" content="Every keyboard shortcut in Shotseer: Lightroom Classic's keys for flags, stars, colour labels, the loupe and develop.">
 <meta name="theme-color" content="#0b0b0d">
 <link rel="icon" href="img/favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -46,7 +46,7 @@ const page = `<!doctype html>
 <body>
 
 <header class="nav">
-  <a class="brand" href="index.html"><img src="img/icon.png" alt="" width="28" height="28">Siftshot</a>
+  <a class="brand" href="index.html"><img src="img/icon.png" alt="" width="28" height="28">Shotseer</a>
   <nav>
     <a href="index.html#cull">Cull</a>
     <a href="index.html#develop">Develop</a>
@@ -57,7 +57,7 @@ const page = `<!doctype html>
 <main class="keys-page">
   <div class="section-head">
     <p class="kicker">Keyboard</p>
-    <h1>Lightroom's keys, <span class="grad">where Siftshot has the feature.</span></h1>
+    <h1>Lightroom's keys, <span class="grad">where Shotseer has the feature.</span></h1>
     <p>Flags, stars, colour labels, the loupe and develop use Lightroom Classic's defaults, so your hands already know them.
       In the app, <kbd>Ctrl</kbd> <kbd>/</kbd> (<kbd>⌘/</kbd> on a Mac) shows this list.</p>
   </div>
@@ -66,7 +66,7 @@ ${sections}
 </main>
 
 <footer class="foot">
-  <div><img src="img/icon.png" alt="" width="20" height="20"> Siftshot · MIT</div>
+  <div><img src="img/icon.png" alt="" width="20" height="20"> Shotseer · MIT</div>
   <div class="muted">Generated from the app's own shortcut table.</div>
 </footer>
 </body>

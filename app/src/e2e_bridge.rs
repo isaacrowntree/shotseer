@@ -2,7 +2,7 @@
 //! package` refuses a binary that contains it, ADR 0012).
 //!
 //! WKWebView has no WebDriver, so the macOS route of `cargo xtask e2e` asks the app itself: a tiny HTTP
-//! server on 127.0.0.1 (random port, written to the file `SIFTSHOT_E2E_BRIDGE` names) that
+//! server on 127.0.0.1 (random port, written to the file `SHOTSEER_E2E_BRIDGE` names) that
 //! - `POST /eval`: runs the body as an async function in the page and returns `{"ok": value}` or
 //!   `{"err": message}` (collected from the page with `eval_with_callback`);
 //! - `GET /screenshot`: a PNG of the web view (WKWebView `takeSnapshot`, no screen-recording permission);
@@ -15,22 +15,22 @@
 //!   process are dropped by AppKit, and posting them system-wide would move the owner's real pointer.
 //!
 //! Keys don't go through here: the test posts trusted CGEvent key events to the process.
-//! Starts only under `SIFTSHOT_TEST_INSTANCE` with a `SIFTSHOT_E2E_TOKEN` of at least 32 characters;
-//! every request must carry the token (`x-siftshot-token`) and a 127.0.0.1 Host.
+//! Starts only under `SHOTSEER_TEST_INSTANCE` with a `SHOTSEER_E2E_TOKEN` of at least 32 characters;
+//! every request must carry the token (`x-shotseer-token`) and a 127.0.0.1 Host.
 
 use crate::prelude::*;
 use std::sync::mpsc;
 
 /// Marker the packaging guard looks for: a release binary must not contain it.
-pub(crate) const MARKER: &str = "siftshot-e2e-bridge/1";
+pub(crate) const MARKER: &str = "shotseer-e2e-bridge/1";
 
 pub(crate) fn start(app: &AppHandle) {
-    if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_none() {
+    if std::env::var_os("SHOTSEER_TEST_INSTANCE").is_none() {
         return;
     }
-    let (Ok(token), Some(port_file)) = (std::env::var("SIFTSHOT_E2E_TOKEN"), std::env::var_os("SIFTSHOT_E2E_BRIDGE")) else { return };
+    let (Ok(token), Some(port_file)) = (std::env::var("SHOTSEER_E2E_TOKEN"), std::env::var_os("SHOTSEER_E2E_BRIDGE")) else { return };
     if token.len() < 32 {
-        eprintln!("{MARKER}: SIFTSHOT_E2E_TOKEN too short; bridge off");
+        eprintln!("{MARKER}: SHOTSEER_E2E_TOKEN too short; bridge off");
         return;
     }
     let server = match tiny_http::Server::http("127.0.0.1:0") {
@@ -65,7 +65,7 @@ fn handle(mut req: tiny_http::Request, app: &AppHandle, token: &str, port: u16, 
     let header = |name: &str| {
         req.headers().iter().find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(name)).map(|h| h.value.as_str().to_string())
     };
-    let (host, sent_token) = (header("Host"), header("x-siftshot-token"));
+    let (host, sent_token) = (header("Host"), header("x-shotseer-token"));
     // Only 127.0.0.1 (a page elsewhere can't rebind a name to it) and only with the token.
     if host.as_deref() != Some(&format!("127.0.0.1:{port}")) {
         return reply(req, 403, "text/plain", b"host".to_vec());

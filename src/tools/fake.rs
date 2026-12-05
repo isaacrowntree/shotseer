@@ -1,5 +1,5 @@
-//! A tiny tool that follows the contract, for tests and the UI test (`siftshot tools fake …`, a
-//! hidden command): it brightens/inverts/tints JPEGs. `SIFTSHOT_FAKE_TOOL` changes its behaviour
+//! A tiny tool that follows the contract, for tests and the UI test (`shotseer tools fake …`, a
+//! hidden command): it brightens/inverts/tints JPEGs. `SHOTSEER_FAKE_TOOL` changes its behaviour
 //! (comma-separated): `slow=<ms>` per photo (with its partial file on disk meanwhile), `nohw`
 //! (can't run on this machine), `leave-partial` (a broken tool: leaves its temp file when
 //! cancelled), `no-metadata` (drops EXIF/ICC/XMP), `bad-describe` (breaks the schema),
@@ -17,7 +17,7 @@ use std::time::Duration;
 static STOP: AtomicBool = AtomicBool::new(false);
 
 fn flags() -> Vec<String> {
-    std::env::var("SIFTSHOT_FAKE_TOOL").unwrap_or_default().split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+    std::env::var("SHOTSEER_FAKE_TOOL").unwrap_or_default().split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
 }
 
 fn flag(name: &str) -> bool {
@@ -47,8 +47,8 @@ pub fn describe() -> Value {
         "id": "fake-tool",
         "name": "Fake tool",
         "version": "0.1.0",
-        "summary": "Brightens, inverts or tints JPEGs (Siftshot's test tool).",
-        "homepage": "https://github.com/siftshot",
+        "summary": "Brightens, inverts or tints JPEGs (Shotseer's test tool).",
+        "homepage": "https://github.com/isaacrowntree/shotseer",
         "licence": "MIT",
         "inputs": { "kinds": ["photo"], "formats": ["jpg", "jpeg"], "min": 1, "max": null },
         "outputs": { "kind": "photo", "suffix": "_fake", "format": "same" },
@@ -79,7 +79,7 @@ pub fn describe() -> Value {
         Some("timeline") => {
             d["id"] = json!("fake-timeline");
             d["name"] = json!("Fake timeline");
-            d["summary"] = json!("Lists clips in a text \"timeline\" (Siftshot's test tool).");
+            d["summary"] = json!("Lists clips in a text \"timeline\" (Shotseer's test tool).");
             d["inputs"] = json!({ "kinds": ["clip"], "formats": CLIP_EXTS, "min": 1, "max": null });
             d["outputs"] = json!({ "kind": "file", "suffix": "_fake", "format": "txt" });
             d["preview"] = json!({ "supported": false });
@@ -87,7 +87,7 @@ pub fn describe() -> Value {
         Some(_) => {
             d["id"] = json!("fake-split");
             d["name"] = json!("Fake split");
-            d["summary"] = json!("Splits each clip in two (Siftshot's test tool).");
+            d["summary"] = json!("Splits each clip in two (Shotseer's test tool).");
             d["inputs"] = json!({ "kinds": ["clip"], "formats": CLIP_EXTS, "min": 1, "max": null });
             d["outputs"] = json!({ "kind": "clip", "suffix": "_fake", "format": "same" });
             d["preview"] = json!({ "supported": false });
@@ -406,8 +406,8 @@ fn one(
     let keep = !flag("no-metadata");
     let xmp = format!(
         "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\" \
-         xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmlns:siftshot=\"http://siftshot.github.io/ns/1.0/\" xmp:CreatorTool=\"fake-tool 0.1.0\" \
-         siftshot:Tool=\"{}\"/></rdf:RDF></x:xmpmeta>",
+         xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmlns:shotseer=\"http://shotseer.github.io/ns/1.0/\" xmp:CreatorTool=\"fake-tool 0.1.0\" \
+         shotseer:Tool=\"{}\"/></rdf:RDF></x:xmpmeta>",
         Value::Object(params.clone()).to_string().replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;")
     );
     let (exif, icc) = (jpeg::exif(&bytes), jpeg::icc(&bytes));
@@ -425,7 +425,7 @@ fn one(
 
     let stem = input.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let folder = if preview {
-        std::env::temp_dir().join("siftshot-fake-tool-previews")
+        std::env::temp_dir().join("shotseer-fake-tool-previews")
     } else {
         out.map(Path::to_path_buf).unwrap_or_else(|| input.parent().map(Path::to_path_buf).unwrap_or_default())
     };

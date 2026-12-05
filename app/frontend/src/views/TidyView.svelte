@@ -51,7 +51,7 @@
   <button class="btn" type="button" id="tidy-add" disabled={busy} onclick={() => app.tidy.addFolder()}>Add a folder…</button></div>
 <div class="tidy">
   {#if !t.done}
-  <p class="lede">{o.dumps.length ? "These folders came straight off a camera card." : "Siftshot looked beside your library and in Pictures for folders straight off a camera card and found none. Add any messy folder: its photos go into your library by shot date, and its name becomes the day's name."} Exports go beside the library; exact duplicates stay where they are.{o.lightroom ? " Lightroom keeps finding every photo, with your edits." : ""}</p>
+  <p class="lede">{o.dumps.length ? "These folders came straight off a camera card." : "Shotseer looked beside your library and in Pictures for folders straight off a camera card and found none. Add any messy folder: its photos go into your library by shot date, and its name becomes the day's name."} Exports go beside the library; exact duplicates stay where they are.{o.lightroom ? " Lightroom keeps finding every photo, with your edits." : ""}</p>
   {/if}
   <dl class="kv">
     <dt>Library</dt><dd class="mono">{o.library ?? "Set a photo folder in Settings"}</dd>
@@ -132,7 +132,7 @@
           {/if}</div>
       {/if}
       {#if d.log}<div class="btns">
-        <!-- stream G (J9-10): see the photos where they are now, in Siftshot. -->
+        <!-- stream G (J9-10): see the photos where they are now, in Shotseer. -->
         {#if d.days.length}<button class="btn primary" type="button" id="tidy-show" onclick={async () => { await app.refreshLibraries(); const day = app.lib.photos.find((x) => x.rel === d.days[0]); if (day) app.showDay("photos", day); else app.showLibrary("photos"); }}>Show in library</button>{/if}
         <button class="btn" type="button" onclick={() => commands.openPath(o.library!)}>Open library folder</button><button class="btn ghost" type="button" onclick={() => app.tidy.confirmUndo({ log: d.log!, files: d.moved + d.exports_moved, when: "just now", catalog: t.lightroom })}>Undo tidy-up</button></div>{/if}
     {:else}

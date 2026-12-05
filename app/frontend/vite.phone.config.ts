@@ -9,7 +9,7 @@ const outDir = fileURLToPath(new URL("../dist-phone", import.meta.url));
 /** iOS launch screens linked from the page, and the service worker stamped with this build. */
 function pwa(): Plugin {
   return {
-    name: "siftshot-phone-pwa",
+    name: "shotseer-phone-pwa",
     apply: "build",
     transformIndexHtml: (html) => html.replace("<!--splash-->", splashLinks()),
     closeBundle: () => void finish(outDir),

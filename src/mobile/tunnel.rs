@@ -2,12 +2,12 @@
 //! anywhere, with WARP on, or on a Wi-Fi that keeps its clients apart.
 //!
 //! - **The tunnel is the install's own**, made by the DNS broker (`POST /v1/tunnel`): named
-//!   `siftshot-<install-id>`, remotely managed, its only ingress `http://127.0.0.1:<tunnel_port>`.
+//!   `shotseer-<install-id>`, remotely managed, its only ingress `http://127.0.0.1:<tunnel_port>`.
 //!   Its public name is [`host`], one level under the zone and proxied, so Cloudflare's Universal
 //!   SSL certificate (`*.<zone>`) covers it at the edge: no ACME in this mode.
 //! - **The connector** is `cloudflared` (the `cloudflared` component, or one on PATH), run by
 //!   [`Supervisor`] as a child while a tunnel mode is on: restarted with backoff when it stops,
-//!   stopped with the phone library and when Siftshot quits. Its token comes from the broker and is
+//!   stopped with the phone library and when Shotseer quits. Its token comes from the broker and is
 //!   kept in the OS keychain ([`TOKEN_NAME`]), so the tunnel comes up even when the broker can't be
 //!   reached. The token goes to cloudflared in its environment (`TUNNEL_TOKEN`), never on the
 //!   command line (where `ps` shows it) and never in a log: every line of cloudflared's that is
@@ -29,10 +29,10 @@ pub const TOKEN_NAME: &str = "phone library tunnel token";
 /// The loopback port cloudflared forwards to (Settings `mobile.tunnel_port`).
 pub const DEFAULT_PORT: u16 = 47823;
 
-/// The tunnel's public name: `siftshot-<install-id>.<ZONE>`, one level under the zone (a proxied
-/// `<id>.siftshot.<zone>` would have no edge certificate on Cloudflare's free plan).
+/// The tunnel's public name: `shotseer-<install-id>.<ZONE>`, one level under the zone (a proxied
+/// `<id>.shotseer.<zone>` would have no edge certificate on Cloudflare's free plan).
 pub fn host(install_id: &str) -> String {
-    format!("siftshot-{install_id}.{}", super::ZONE)
+    format!("shotseer-{install_id}.{}", super::ZONE)
 }
 
 /// What phones open in tunnel mode.
@@ -128,7 +128,7 @@ fn observe(st: &mut State, line: &str) {
 
 impl Supervisor {
     /// Start `exe` with `token` and keep it running until dropped. `pidfile`: where its process id
-    /// is kept while it runs, so a copy left by a Siftshot that crashed is stopped next time
+    /// is kept while it runs, so a copy left by a Shotseer that crashed is stopped next time
     /// ([`reap`]).
     pub fn start(exe: PathBuf, token: String, pidfile: Option<PathBuf>, backoff: Backoff) -> Supervisor {
         let shared = Arc::new(Shared {
@@ -219,7 +219,7 @@ fn run(sh: &Shared, exe: &Path, token: &str, pidfile: Option<&Path>, backoff: Ba
                     s.running = true;
                     s.connections = 0;
                 });
-                tracing::info!("siftshot: phone library: cloudflared started ({})", exe.display());
+                tracing::info!("shotseer: phone library: cloudflared started ({})", exe.display());
                 if let Some(err) = stderr {
                     for line in BufReader::new(err).lines() {
                         let Ok(line) = line else { break };
@@ -246,7 +246,7 @@ fn run(sh: &Shared, exe: &Path, token: &str, pidfile: Option<&Path>, backoff: Ba
                     }
                 });
                 if !sh.stop.load(Ordering::SeqCst) {
-                    tracing::warn!("siftshot: phone library: cloudflared stopped ({how}); starting it again in {wait:?}");
+                    tracing::warn!("shotseer: phone library: cloudflared stopped ({how}); starting it again in {wait:?}");
                 }
             }
         }
@@ -260,7 +260,7 @@ fn run(sh: &Shared, exe: &Path, token: &str, pidfile: Option<&Path>, backoff: Ba
     }
 }
 
-/// Stop a cloudflared left running by a Siftshot that ended without stopping it (its id in
+/// Stop a cloudflared left running by a Shotseer that ended without stopping it (its id in
 /// `pidfile`), only if that process is still a cloudflared.
 pub fn reap(pidfile: &Path) {
     let Some(pid) = std::fs::read_to_string(pidfile).ok().and_then(|s| s.trim().parse::<u32>().ok()) else { return };
@@ -270,7 +270,7 @@ pub fn reap(pidfile: &Path) {
         let name = Command::new("ps").args(["-o", "comm=", "-p", &pid.to_string()]).output().ok();
         let is_ours = name.is_some_and(|o| String::from_utf8_lossy(&o.stdout).trim().rsplit('/').next() == Some("cloudflared"));
         if is_ours {
-            tracing::info!("siftshot: phone library: stopping a cloudflared left from before (pid {pid})");
+            tracing::info!("shotseer: phone library: stopping a cloudflared left from before (pid {pid})");
             // SAFETY: a plain signal to a process id we checked is a cloudflared.
             unsafe {
                 libc::kill(pid as i32, libc::SIGTERM);
@@ -435,8 +435,8 @@ mod tests {
 
     #[test]
     fn names_one_level_under_the_zone() {
-        assert_eq!(host("abcd2345"), format!("siftshot-abcd2345.{}", crate::mobile::ZONE));
-        assert_eq!(origin("abcd2345"), format!("https://siftshot-abcd2345.{}", crate::mobile::ZONE));
+        assert_eq!(host("abcd2345"), format!("shotseer-abcd2345.{}", crate::mobile::ZONE));
+        assert_eq!(origin("abcd2345"), format!("https://shotseer-abcd2345.{}", crate::mobile::ZONE));
         assert_eq!(host("abcd2345").matches('.').count(), crate::mobile::ZONE.matches('.').count() + 1);
     }
 

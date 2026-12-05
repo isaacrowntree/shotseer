@@ -40,7 +40,7 @@ fn numbering_and_lookup_survive_renames() {
 }
 
 #[test]
-fn rename_carries_siftshots_records() {
+fn rename_carries_shotseers_records() {
     let dir = tempfile::tempdir().unwrap();
     let lib = dir.path();
     let state = lib.join(crate::library::STATE_DIR);

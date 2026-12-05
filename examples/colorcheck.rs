@@ -7,7 +7,7 @@ fn main() {
     for (i, f) in a[3..].iter().enumerate() {
         let p = std::path::Path::new(f);
         let name = p.file_stem().unwrap().to_string_lossy();
-        match siftshot::preview::decode(p, size).and_then(|i| siftshot::preview::encode_jpeg(&i, 82)) {
+        match shotseer::preview::decode(p, size).and_then(|i| shotseer::preview::encode_jpeg(&i, 82)) {
             Some(b) => std::fs::write(out.join(format!("{i:03}_{name}.jpg")), b).unwrap(),
             None => eprintln!("failed {f}"),
         }

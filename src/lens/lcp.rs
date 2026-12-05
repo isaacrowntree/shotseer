@@ -1,5 +1,5 @@
 //! Lens profiles the owner supplies: Adobe Lens Correction Profiles (`.lcp`), as lens makers ship
-//! them for lenses lensfun doesn't know (ADR 0016 addendum). Siftshot reads them as data the owner
+//! them for lenses lensfun doesn't know (ADR 0016 addendum). Shotseer reads them as data the owner
 //! provides; it never bundles or downloads Adobe's own profiles.
 //!
 //! An LCP is XMP: `photoshop:CameraProfiles` holds one `rdf:li` per calibration (focal length,
@@ -22,7 +22,7 @@
 //! * vignetting: the recorded light is the true light × (1 + α₁r² + α₂r⁴ + α₃r⁶) on the recorded
 //!   picture, α = VignetteModelParam1–3, so the gain is its inverse.
 //!
-//! That is Siftshot's radial model ([`Radial`]) directly: distortion maps the corrected radius to
+//! That is Shotseer's radial model ([`Radial`]) directly: distortion maps the corrected radius to
 //! the recorded one (a multiplier < 1 at the edge for barrel, as Sony's and lensfun's data), and the
 //! vignetting gain is a function of the recorded radius.
 
@@ -140,7 +140,7 @@ fn local(name: &str) -> &str {
     name.rsplit(':').next().unwrap_or(name)
 }
 
-/// Every profile in an LCP file. Err: it isn't an LCP, or has no calibration Siftshot can use.
+/// Every profile in an LCP file. Err: it isn't an LCP, or has no calibration Shotseer can use.
 pub fn parse(xml: &str) -> Result<Vec<Profile>, String> {
     use quick_xml::events::Event;
     let mut r = quick_xml::Reader::from_str(xml);
@@ -283,7 +283,7 @@ pub fn parse(xml: &str) -> Result<Vec<Profile>, String> {
     }
     out.retain(|p| !p.entries.is_empty());
     if out.is_empty() {
-        return Err("no calibration Siftshot can use (fisheye profiles aren't supported)".into());
+        return Err("no calibration Shotseer can use (fisheye profiles aren't supported)".into());
     }
     if let Some(p) = out.iter().find(|p| p.lens.trim().is_empty()) {
         return Err(format!("the profile “{}” doesn't name its lens", p.name));
@@ -371,7 +371,7 @@ pub fn photo_crop(f: &super::exif::FileLens) -> Option<f64> {
 // ---------- the model for one photo ----------
 
 impl Profile {
-    /// Radius 1 of Siftshot's model (the photo's farthest corner) in units of the calibration
+    /// Radius 1 of Shotseer's model (the photo's farthest corner) in units of the calibration
     /// frame's long side, for a photo of crop factor `crop` (a smaller sensor sees less of it).
     fn unit(&self, center: [f64; 2], crop: Option<f64>) -> f64 {
         norm(1.0, 1.0 / self.aspect, center) * self.crop / crop.unwrap_or(self.crop)
@@ -474,16 +474,16 @@ impl Profile {
 
 // ---------- the owner's profiles folder ----------
 
-/// Where the owner's lens profiles are kept: `SIFTSHOT_LENS_PROFILES`, else beside the settings
-/// under a test instance, else `<data>/siftshot/lens-profiles`.
+/// Where the owner's lens profiles are kept: `SHOTSEER_LENS_PROFILES`, else beside the settings
+/// under a test instance, else `<data>/shotseer/lens-profiles`.
 pub fn profiles_dir() -> PathBuf {
-    if let Some(d) = std::env::var_os("SIFTSHOT_LENS_PROFILES") {
+    if let Some(d) = std::env::var_os("SHOTSEER_LENS_PROFILES") {
         return d.into();
     }
-    if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() {
+    if std::env::var_os("SHOTSEER_TEST_INSTANCE").is_some() {
         return crate::config::Settings::path().with_file_name("lens-profiles");
     }
-    dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("siftshot").join("lens-profiles")
+    dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("shotseer").join("lens-profiles")
 }
 
 /// A profile file in the folder and what it holds.
@@ -562,7 +562,7 @@ pub struct Added {
     pub already: bool,
 }
 
-/// Check `src` is a lens profile Siftshot can use and copy it into `dir` under its own name
+/// Check `src` is a lens profile Shotseer can use and copy it into `dir` under its own name
 /// (nothing is written in a dry run). A different file of the same name is refused.
 pub fn add(src: &Path, dir: &Path, dry_run: bool) -> Result<Added, String> {
     let profiles = read(src)?;
@@ -577,7 +577,7 @@ pub fn add(src: &Path, dir: &Path, dry_run: bool) -> Result<Added, String> {
             return Ok(Added { file, profiles, already: true });
         }
         return Err(format!(
-            "you already have a different lens profile called {}: remove it first (`siftshot lens remove-profile`)",
+            "you already have a different lens profile called {}: remove it first (`shotseer lens remove-profile`)",
             file.file_name().unwrap_or_default().to_string_lossy()
         ));
     }

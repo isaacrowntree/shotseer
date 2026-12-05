@@ -73,9 +73,9 @@ pub fn lift(img: &RgbImage) -> RgbImage {
 }
 
 fn cache_dir() -> PathBuf {
-    std::env::var_os("SIFTSHOT_HEADS_CACHE")
+    std::env::var_os("SHOTSEER_HEADS_CACHE")
         .map(PathBuf::from)
-        .unwrap_or_else(|| dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("siftshot").join("heads"))
+        .unwrap_or_else(|| dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("shotseer").join("heads"))
         .join(format!("v1-{}", heads::RULES))
 }
 
@@ -91,7 +91,7 @@ fn cache_key(file: &Path, d: &Edit, engine: &str) -> Option<String> {
 
 fn engine_id(engine: Option<&crate::faces::Engine>) -> String {
     #[cfg(target_os = "macos")]
-    if !matches!(std::env::var("SIFTSHOT_FACES").as_deref(), Ok("onnx") | Ok("off")) {
+    if !matches!(std::env::var("SHOTSEER_FACES").as_deref(), Ok("onnx") | Ok("off")) {
         return "vision-people".into();
     }
     engine.map(|e| e.id()).unwrap_or_else(|| "none".into())

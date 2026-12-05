@@ -7,11 +7,11 @@
 //!     recall of "eyes closed" at the shipped threshold, ROC AUC of the closure score, the best
 //!     threshold, and (Vision) the eye aspect ratios of open and shut eyes for calibration.
 //! cargo run --release --example faceeval -- agree <photo dir> [n]
-//!     Vision vs ONNX on the same photos (needs SIFTSHOT_MODELS with the ONNX runtime and face
+//!     Vision vs ONNX on the same photos (needs SHOTSEER_MODELS with the ONNX runtime and face
 //!     models): faces found, closure and pitch agreement on main faces, eyes-closed verdicts, speed.
 //! cargo run --release --example faceeval -- bursts <library> --cache <file> [--days N] [--engine …]
 //!     taste/evaluate.py's protocol on a real library with its export record
-//!     (`.siftshot/exports.tsv`, from `siftshot picks`): agreement of each rule's best-of-burst
+//!     (`.shotseer/exports.tsv`, from `shotseer picks`): agreement of each rule's best-of-burst
 //!     with the exported frame on mixed bursts, false-reject rates of exported frames, and the
 //!     share of each shoot you keep.
 //! cargo run --release --example faceeval -- speed <scratch dir> [n] [faces dir]
@@ -30,12 +30,12 @@
 //! `eyes` and `sizes` take `--min-score <v>` to try another cutoff for Vision (the shipped one
 //! otherwise; ONNX always keeps its own).
 //! ```
-//! ONNX on a Mac: `SIFTSHOT_FACES=onnx SIFTSHOT_MODELS=<dir with libonnxruntime.dylib and the
+//! ONNX on a Mac: `SHOTSEER_FACES=onnx SHOTSEER_MODELS=<dir with libonnxruntime.dylib and the
 //! three .onnx files>`.
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 
-use siftshot::cull::{self, Options, Signals};
-use siftshot::faces::{Engine, Face, main_faces};
+use shotseer::cull::{self, Options, Signals};
+use shotseer::faces::{Engine, Face, main_faces};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -203,14 +203,14 @@ fn eyes(dir: &Path, engine: &Engine, tsv: Option<String>, a: &[String]) {
 
 fn agree(dir: &Path, n: usize) {
     let (Some(v), Some(o)) = (Engine::load_vision(), Engine::load_onnx()) else {
-        eprintln!("needs both engines: Vision (macOS) and ONNX (SIFTSHOT_MODELS with the runtime and face models)");
+        eprintln!("needs both engines: Vision (macOS) and ONNX (SHOTSEER_MODELS with the runtime and face models)");
         return;
     };
     let mut files: Vec<PathBuf> = walkdir::WalkDir::new(dir)
         .into_iter()
         .flatten()
         .map(|e| e.into_path())
-        .filter(|p| matches!(siftshot::media::classify(p), Some(siftshot::media::Kind::Raw | siftshot::media::Kind::Jpeg)))
+        .filter(|p| matches!(shotseer::media::classify(p), Some(shotseer::media::Kind::Raw | shotseer::media::Kind::Jpeg)))
         .collect();
     files.sort();
     files.truncate(n);
@@ -220,7 +220,7 @@ fn agree(dir: &Path, n: usize) {
     let mut pairs: Vec<(f32, f32)> = vec![];
     let mut pitch: Vec<(f32, f32)> = vec![];
     for p in &files {
-        let Some(img) = siftshot::preview::decode_at_least(p, 1024) else { continue };
+        let Some(img) = shotseer::preview::decode_at_least(p, 1024) else { continue };
         let t = Instant::now();
         let Ok(a) = v.analyse(p, &img) else { continue };
         tv += t.elapsed().as_secs_f32();
@@ -267,7 +267,7 @@ fn speed(dir: &Path, n: usize, faces: Option<PathBuf>) {
         .map(|k| {
             let p = dir.join(format!("DSC{k:05}.JPG"));
             if !p.exists() {
-                let mut img = siftshot::testkit::picture(k as u64, 7008, 4672);
+                let mut img = shotseer::testkit::picture(k as u64, 7008, 4672);
                 // One to three people per photo, faces 300–700 px tall (a portrait to a group).
                 for j in 0..(1 + k % 3) {
                     if let Some(c) = crops.get((k * 3 + j) % crops.len().max(1)) {
@@ -276,9 +276,9 @@ fn speed(dir: &Path, n: usize, faces: Option<PathBuf>) {
                         image::imageops::overlay(&mut img, &f, 800 + (j as i64) * 2000, 1200 + ((k % 5) as i64) * 300);
                     }
                 }
-                let jpg = siftshot::preview::encode_jpeg(&img, 90).unwrap();
+                let jpg = shotseer::preview::encode_jpeg(&img, 90).unwrap();
                 let taken = format!("2026:11:27 10:{:02}:{:02}", k / 60, k % 60);
-                std::fs::write(&p, siftshot::testkit::with_exif(&jpg, &taken)).unwrap();
+                std::fs::write(&p, shotseer::testkit::with_exif(&jpg, &taken)).unwrap();
             }
             p
         })
@@ -305,14 +305,14 @@ fn speed(dir: &Path, n: usize, faces: Option<PathBuf>) {
             continue;
         };
         time(&format!("decode + measure + faces ({name})"), &|p| drop(cull::measure_with(p, Some(&e))));
-        let imgs: Vec<_> = paths.iter().take(20).filter_map(|p| siftshot::preview::decode_at_least(p, 1024).map(|i| (p, i))).collect();
+        let imgs: Vec<_> = paths.iter().take(20).filter_map(|p| shotseer::preview::decode_at_least(p, 1024).map(|i| (p, i))).collect();
         let t = Instant::now();
         let mut found = 0;
         for (p, img) in &imgs {
             found += e.analyse(p, img).map(|s| s.faces.len()).unwrap_or(0);
         }
         let fa = t.elapsed().as_secs_f32() / imgs.len() as f32;
-        let small: Vec<_> = imgs.iter().map(|(_, i)| siftshot::preview::fit(i.clone(), 1024)).collect();
+        let small: Vec<_> = imgs.iter().map(|(_, i)| shotseer::preview::fit(i.clone(), 1024)).collect();
         let t = Instant::now();
         for i in &small {
             drop(e.scene(i));
@@ -322,7 +322,7 @@ fn speed(dir: &Path, n: usize, faces: Option<PathBuf>) {
         if name == "Vision" {
             let t = Instant::now();
             for (_, img) in &imgs {
-                drop(siftshot::faces::vision::detect(img));
+                drop(shotseer::faces::vision::detect(img));
             }
             println!(
                 "  Vision detection alone (whole + 9 tiles, landmarks): {:.1} ms",
@@ -338,7 +338,7 @@ fn speed(dir: &Path, n: usize, faces: Option<PathBuf>) {
     }
     let state = dir.join("state");
     let t = Instant::now();
-    let d = siftshot::dust::day(dir, Some(&state), false).unwrap();
+    let d = shotseer::dust::day(dir, Some(&state), false).unwrap();
     let s = t.elapsed().as_secs_f32();
     println!(
         "dust over the folder: {:.2} s ({:.0} ms per photo), {} specks",
@@ -362,7 +362,7 @@ fn scores(list: &Path, out: &Path, engine: &Engine) {
         .par_iter()
         .flat_map_iter(|p| {
             let o = |v: Option<f32>| v.map(|v| format!("{v:.4}")).unwrap_or_default();
-            let set = siftshot::preview::decode_at_least(p, 1024).and_then(|img| engine.analyse_from(p, &img, 0.0).ok()).map(|s| s.faces);
+            let set = shotseer::preview::decode_at_least(p, 1024).and_then(|img| engine.analyse_from(p, &img, 0.0).ok()).map(|s| s.faces);
             let faces = set.unwrap_or_default();
             let largest = faces.iter().map(|f| f.h).fold(0.0, f32::max);
             faces
@@ -443,7 +443,7 @@ fn cull_time(dir: &Path, a: &[String]) {
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| matches!(siftshot::media::classify(p), Some(siftshot::media::Kind::Raw | siftshot::media::Kind::Jpeg)))
+        .filter(|p| matches!(shotseer::media::classify(p), Some(shotseer::media::Kind::Raw | shotseer::media::Kind::Jpeg)))
         .collect();
     paths.sort();
     let engine = match arg(a, "--engine").as_deref() {
@@ -485,7 +485,7 @@ fn sizes(dir: &Path, n: usize, a: &[String]) {
             let Ok(face) = image::open(f) else { continue };
             // The crop is the face from brows to chin: pad it so the head is `side` tall.
             let face = image::imageops::resize(&face.to_rgb8(), side, side, image::imageops::FilterType::CatmullRom);
-            let mut img = siftshot::testkit::picture(k as u64, 1752, 1168);
+            let mut img = shotseer::testkit::picture(k as u64, 1752, 1168);
             let (x, y) = (300 + (k as i64 * 97) % 1000, 200 + (k as i64 * 53) % 600);
             image::imageops::overlay(&mut img, &face, x, y);
             for (e, (_, eng)) in engines.iter().enumerate() {
@@ -546,9 +546,9 @@ fn bursts(library: &Path, a: &[String]) {
     let cache_file = PathBuf::from(arg(a, "--cache").expect("--cache <file> (outside the library)"));
     assert!(!cache_file.starts_with(library), "keep the cache out of the library");
     let max_days: usize = arg(a, "--days").and_then(|v| v.parse().ok()).unwrap_or(usize::MAX);
-    let exported = siftshot::picks::exported_originals(library);
+    let exported = shotseer::picks::exported_originals(library);
     if exported.is_empty() {
-        eprintln!("no export record: run `siftshot picks <library> <exports>` first");
+        eprintln!("no export record: run `shotseer picks <library> <exports>` first");
         return;
     }
     let engine = engine(a);
@@ -557,10 +557,10 @@ fn bursts(library: &Path, a: &[String]) {
     let mut share = vec![];
     let t = Instant::now();
     let mut shots_seen = 0;
-    for day in siftshot::browse::days(library).into_iter().take(max_days) {
+    for day in shotseer::browse::days(library).into_iter().take(max_days) {
         let dir = library.join(&day.rel);
-        let items = siftshot::browse::day_items(&dir);
-        let paths: Vec<PathBuf> = siftshot::browse::shots_from(&items)
+        let items = shotseer::browse::day_items(&dir);
+        let paths: Vec<PathBuf> = shotseer::browse::shots_from(&items)
             .iter()
             .filter(|(_, f)| !f.iter().any(|i| i.kind.is_video()))
             .filter_map(|(_, f)| cull::primary(f))

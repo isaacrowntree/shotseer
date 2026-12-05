@@ -1,5 +1,5 @@
 //! Phones as a tether source: [Shutterdrop](https://github.com/isaacrowntree/shutterdrop)'s
-//! receiver protocol, so its iOS and Android apps send each shot to siftshot as they would to its
+//! receiver protocol, so its iOS and Android apps send each shot to shotseer as they would to its
 //! own Python receiver. Shots land in the same staging folder as FTP and USB uploads and go through
 //! the same [`super::Importer`] (segments, RAW+JPEG rules, the ledger), so culling on arrival and
 //! Show latest work the same.
@@ -16,9 +16,9 @@
 //! ```
 //!
 //! and found over Bonjour as `_shutterdrop._tcp` ([`advertise`], only while the source is on, and
-//! never under `SIFTSHOT_TEST_INSTANCE`: see [`may_use_local_network`]).
+//! never under `SHOTSEER_TEST_INSTANCE`: see [`may_use_local_network`]).
 //!
-//! What siftshot does beyond the reference receiver, without the apps noticing:
+//! What shotseer does beyond the reference receiver, without the apps noticing:
 //! - **A token per phone**, stored only as a hash ([`Phones`]): each phone can be forgotten on its own,
 //!   and a copy of the file lets nobody in.
 //! - **A code is burned after [`PAIR_TRIES`] wrong tries** (a new one must be shown), instead of a
@@ -96,7 +96,7 @@ pub struct PairingCode {
 pub struct PhoneInfo {
     /// The port phones send to (found over Bonjour: nothing to type).
     pub port: u16,
-    /// What the phone lists this computer as ("Siftshot on Studio Mac").
+    /// What the phone lists this computer as ("Shotseer on Studio Mac").
     pub name: String,
     /// Advertised over Bonjour now (off under test, or when the local network may not be used).
     pub advertised: bool,
@@ -147,7 +147,7 @@ struct Store {
     pairing: Option<StoredPairing>,
 }
 
-const TOKEN_CONTEXT: &str = "siftshot shutterdrop phone token v1";
+const TOKEN_CONTEXT: &str = "shotseer shutterdrop phone token v1";
 
 fn token_hash(token: &str) -> String {
     blake3::Hash::from(blake3::derive_key(TOKEN_CONTEXT, token.as_bytes())).to_hex().to_string()
@@ -171,7 +171,7 @@ fn same(a: &str, b: &str) -> bool {
 }
 
 /// The paired phones and the pairing window, in one small file beside the settings
-/// (`tether-phones.json`, 0600). Shared by every process (the app, `siftshot tether`, `siftshot
+/// (`tether-phones.json`, 0600). Shared by every process (the app, `shotseer tether`, `shotseer
 /// phone pair`): a code opened from the CLI is the one the running receiver checks. Each change is
 /// made under an OS file lock and written whole (temporary file, renamed over it).
 #[derive(Debug, Clone)]
@@ -180,7 +180,7 @@ pub struct Phones {
 }
 
 impl Phones {
-    /// Beside the settings in use (`SIFTSHOT_CONFIG` under test).
+    /// Beside the settings in use (`SHOTSEER_CONFIG` under test).
     pub fn beside_settings() -> Phones {
         Phones::beside(&Settings::path())
     }
@@ -372,7 +372,7 @@ struct Ctl {
     on: AtomicBool,
     stop: AtomicBool,
     phones: Phones,
-    /// What the phone shows it's paired with ("Siftshot on Studio Mac").
+    /// What the phone shows it's paired with ("Shotseer on Studio Mac").
     name: RwLock<String>,
 }
 
@@ -409,10 +409,10 @@ impl PhoneControl {
     }
 }
 
-/// Bonjour's instance name for this computer ("Siftshot on Studio Mac"): what the apps list. At most
+/// Bonjour's instance name for this computer ("Shotseer on Studio Mac"): what the apps list. At most
 /// 63 bytes, without dots or control characters.
 pub fn instance_name(device: &str) -> String {
-    let cleaned: String = format!("Siftshot on {device}").chars().map(|c| if c.is_control() || c == '.' { '-' } else { c }).collect();
+    let cleaned: String = format!("Shotseer on {device}").chars().map(|c| if c.is_control() || c == '.' { '-' } else { c }).collect();
     let mut out = String::new();
     for c in cleaned.chars() {
         if out.len() + c.len_utf8() > 63 {
@@ -423,16 +423,16 @@ pub fn instance_name(device: &str) -> String {
     out
 }
 
-/// May siftshot use the local network (listen beyond loopback, Bonjour) for `what`? Always, except
-/// under test (`SIFTSHOT_TEST_INSTANCE`) unless `SIFTSHOT_TEST_NETWORK=1` asks for it: macOS asks the
+/// May shotseer use the local network (listen beyond loopback, Bonjour) for `what`? Always, except
+/// under test (`SHOTSEER_TEST_INSTANCE`) unless `SHOTSEER_TEST_NETWORK=1` asks for it: macOS asks the
 /// user before an app touches the local network, and a test must never cause that. Every use is
-/// logged as `siftshot: local network: <what>` (the UI test asserts there was none), as the app's own
+/// logged as `shotseer: local network: <what>` (the UI test asserts there was none), as the app's own
 /// gate (`app/src/sync.rs`).
 pub fn may_use_local_network(what: &str) -> bool {
     let allowed =
-        network_allowed(std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some(), std::env::var_os("SIFTSHOT_TEST_NETWORK").is_some());
+        network_allowed(std::env::var_os("SHOTSEER_TEST_INSTANCE").is_some(), std::env::var_os("SHOTSEER_TEST_NETWORK").is_some());
     if allowed {
-        tracing::info!("siftshot: local network: {what}");
+        tracing::info!("shotseer: local network: {what}");
     }
     allowed
 }
@@ -471,7 +471,7 @@ pub fn advertise(name: &str, port: u16) -> Result<Option<Advert>> {
     }
     let daemon = mdns_sd::ServiceDaemon::new()?;
     let id = crate::config::device_id();
-    let host = format!("siftshot-phone-{}.local.", id.get(..8).unwrap_or(&id));
+    let host = format!("shotseer-phone-{}.local.", id.get(..8).unwrap_or(&id));
     let info = mdns_sd::ServiceInfo::new(SERVICE, name, &host, "", port, &[("version", "1")][..])?.enable_addr_auto();
     let fullname = info.get_fullname().to_string();
     daemon.register(info)?;
@@ -530,7 +530,7 @@ pub fn serve_bound(
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(20)),
             Err(e) => {
-                tracing::warn!("siftshot: phone receiver: accept: {e}");
+                tracing::warn!("shotseer: phone receiver: accept: {e}");
                 std::thread::sleep(Duration::from_millis(50));
             }
         }
@@ -760,11 +760,11 @@ impl Ctx {
         let name = v.get("peerName").and_then(|c| c.as_str()).unwrap_or_default();
         match self.control.phones().pair(code, name, ip) {
             Err(e) => {
-                tracing::warn!("siftshot: phone receiver: can't record a pairing: {e:#}");
+                tracing::warn!("shotseer: phone receiver: can't record a pairing: {e:#}");
                 Reply::new(500, json_error("couldn't save the pairing"))
             }
             Ok(Ok((token, phone))) => {
-                tracing::info!("siftshot: phone receiver: paired with {} from {ip}", phone.name);
+                tracing::info!("shotseer: phone receiver: paired with {} from {ip}", phone.name);
                 self.event(PhoneEvent::Paired { phone: phone.name, ip });
                 Reply::new(200, serde_json::json!({ "secret": token, "peer": self.control.name() }))
             }
@@ -855,7 +855,7 @@ impl Ctx {
         }
         let job = to.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         if let Err(e) = self.control.phones().arrived(&phone.id, ip) {
-            tracing::warn!("siftshot: phone receiver: {e:#}");
+            tracing::warn!("shotseer: phone receiver: {e:#}");
         }
         self.event(PhoneEvent::Seen { phone: phone.name, ip });
         (self.on_upload)(to);

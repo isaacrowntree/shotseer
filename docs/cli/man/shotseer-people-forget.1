@@ -1,0 +1,31 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-people-forget 1  "forget " 
+.SH NAME
+shotseer\-people\-forget \- Forget one person (their name, grouping and faces), or with \-\-all every face, vector, crop and name of the library
+.SH SYNOPSIS
+\fBshotseer people forget\fR [\fB\-\-all\fR] [\fB\-\-library\fR] [\fB\-y\fR|\fB\-\-yes\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIPERSON\fR] 
+.SH DESCRIPTION
+Forget one person (their name, grouping and faces), or with \-\-all every face, vector, crop and name of the library
+.SH OPTIONS
+.TP
+\fB\-\-all\fR
+Every face, vector, crop and name of the library (and People off)
+.TP
+\fB\-\-library\fR \fI<LIBRARY>\fR
+The photo library (default: the saved one)
+.TP
+\fB\-y\fR, \fB\-\-yes\fR
+Don\*(Aqt ask "are you sure?"
+.TP
+\fB\-n\fR, \fB\-\-dry\-run\fR
+Show what would be forgotten; change nothing
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+[\fIPERSON\fR]
+The person (#number or name)

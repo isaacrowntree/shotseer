@@ -33,7 +33,7 @@ async fn ai_search(c: &mut Ctx) {
     s.shot("08a-search").await;
 }
 
-/// People (ADR 0018) is off until switched on; switching it on asks whether Siftshot is used
+/// People (ADR 0018) is off until switched on; switching it on asks whether Shotseer is used
 /// commercially (No by default: ArcFace, with InsightFace's licence line; Yes: SFace) and records the
 /// answer; without an identity model installed the People view says so and offers the components.
 async fn people_opt_in(c: &mut Ctx) {

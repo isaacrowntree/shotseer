@@ -43,9 +43,9 @@
 
 <main class="pair">
   <img src="/icon-192.png" alt="" width="72" height="72" />
-  <h1>Siftshot on this phone</h1>
+  <h1>Shotseer on this phone</h1>
   {#if note}<p class="note">{note}</p>{/if}
-  <p>On the computer, open Siftshot › Settings › Phone and choose <strong>Pair a phone</strong>. Scan its QR code with the camera, or type the code here.</p>
+  <p>On the computer, open Shotseer › Settings › Phone and choose <strong>Pair a phone</strong>. Scan its QR code with the camera, or type the code here.</p>
   <form onsubmit={go}>
     <label for="code">Pairing code</label>
     <input id="code" bind:value={code} autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="7KQ2M-X9D4R" inputmode="text" />

@@ -29,28 +29,28 @@ pub(crate) async fn ai_status() -> Res<AiStatus> {
 fn ai_status_now() -> AiStatus {
     let lib = photo_library();
     AiStatus {
-        available: siftshot::ml::available(),
-        indexed: lib.as_ref().and_then(|l| siftshot::ml::Store::open(l).ok()).map(|s| s.count()).unwrap_or(0),
-        models_dir: siftshot::ml::models_dir().display().to_string(),
-        taste: lib.as_ref().and_then(|l| siftshot::ml::Taste::load(l)).map(|t| (t.trained_on, t.picks)),
+        available: shotseer::ml::available(),
+        indexed: lib.as_ref().and_then(|l| shotseer::ml::Store::open(l).ok()).map(|s| s.count()).unwrap_or(0),
+        models_dir: shotseer::ml::models_dir().display().to_string(),
+        taste: lib.as_ref().and_then(|l| shotseer::ml::Taste::load(l)).map(|t| (t.trained_on, t.picks)),
     }
 }
 
-pub(crate) static TAGGER: std::sync::OnceLock<Option<siftshot::ml::Tagger>> = std::sync::OnceLock::new();
-pub(crate) fn tagger() -> Option<&'static siftshot::ml::Tagger> {
-    TAGGER.get_or_init(|| siftshot::ml::Tagger::load().ok()).as_ref()
+pub(crate) static TAGGER: std::sync::OnceLock<Option<shotseer::ml::Tagger>> = std::sync::OnceLock::new();
+pub(crate) fn tagger() -> Option<&'static shotseer::ml::Tagger> {
+    TAGGER.get_or_init(|| shotseer::ml::Tagger::load().ok()).as_ref()
 }
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn shot_tags(path: String) -> Vec<siftshot::ml::TagScore> {
+pub(crate) async fn shot_tags(path: String) -> Vec<shotseer::ml::TagScore> {
     tauri::async_runtime::spawn_blocking(move || shot_tags_now(path)).await.unwrap_or_default()
 }
 
-fn shot_tags_now(path: String) -> Vec<siftshot::ml::TagScore> {
+fn shot_tags_now(path: String) -> Vec<shotseer::ml::TagScore> {
     let p = PathBuf::from(&path);
-    let Some(root) = siftshot::library::root_of(&p) else { return vec![] };
-    let (Ok(store), Some(t)) = (siftshot::ml::Store::open(&root), tagger()) else { return vec![] };
+    let Some(root) = shotseer::library::root_of(&p) else { return vec![] };
+    let (Ok(store), Some(t)) = (shotseer::ml::Store::open(&root), tagger()) else { return vec![] };
     store.get(&p).map(|e| t.describe(&e)).unwrap_or_default()
 }
 
@@ -71,19 +71,19 @@ pub(crate) fn search_tag_now(lib: &Path, query: &str) -> Res<SearchResult> {
     let t = tagger().ok_or("Local AI isn't installed")?;
     let q = query.trim().to_lowercase();
     // Search the tags that are shown; "salsa" finds the merged "partner dancing".
-    let Some(name) = siftshot::ml::shown_name_for(t, &q) else {
+    let Some(name) = shotseer::ml::shown_name_for(t, &q) else {
         return Ok(SearchResult { tag: None, shots: vec![], by_text: false });
     };
-    let store = siftshot::ml::Store::open(lib).map_err(err)?;
+    let store = shotseer::ml::Store::open(lib).map_err(err)?;
     // Streamed through the vector index with a top-k heap: no per-query load of every vector.
     let hits: Vec<(f32, PathBuf)> =
-        siftshot::ml::search_tag(&store, t, &name, 600).map_err(err)?.into_iter().map(|(p, rel)| (p, lib.join(rel))).collect();
+        shotseer::ml::search_tag(&store, t, &name, 600).map_err(err)?.into_iter().map(|(p, rel)| (p, lib.join(rel))).collect();
     let items: Vec<Item> = hits.iter().filter_map(|(_, p)| Item::from_path(p)).collect();
     let mut shots: Vec<Shot> = items.iter().map(|i| make_shot(&i.group, &[i])).collect();
     // Keep relevance order.
     let order: HashMap<String, usize> = hits.iter().enumerate().map(|(k, (_, p))| (p.display().to_string(), k)).collect();
     shots.sort_by_key(|s| order.get(&s.thumb).copied().unwrap_or(usize::MAX));
-    siftshot::browse::fill_marks(&mut shots); // your marks, for the loupe (R18)
+    shotseer::browse::fill_marks(&mut shots); // your marks, for the loupe (R18)
     Ok(SearchResult { tag: Some(name), shots, by_text: false })
 }
 
@@ -102,16 +102,16 @@ pub(crate) fn spawn_indexer(app: AppHandle) {
         loop {
             INDEX_AGAIN.store(false, Ordering::SeqCst);
             let Some(lib) = photo_library() else { break };
-            // Photos moved outside Siftshot get their state back before anything prunes it (MOVE).
+            // Photos moved outside Shotseer get their state back before anything prunes it (MOVE).
             reattach(&app, &lib);
             crate::people::spawn_people(app.clone()); // stream PEOPLE: faces of new shots too (when switched on)
             crate::find::read_text_in_photos(); // stream G (G-X4): text in pictures, where there's a reader
-            let ai = siftshot::ml::available();
+            let ai = shotseer::ml::available();
             if !ai && !test_clip_frames() {
                 break;
             }
             if ai {
-                let _ = siftshot::ml::index_library(&lib, None, |d, total| {
+                let _ = shotseer::ml::index_library(&lib, None, |d, total| {
                     let _ = AiProgressEvent(d, total).emit(&app);
                 });
                 let _ = AiProgressEvent(0usize, 0usize).emit(&app);
@@ -127,54 +127,54 @@ pub(crate) fn spawn_indexer(app: AppHandle) {
     });
 }
 
-/// UI test hook (only under `SIFTSHOT_TEST_INSTANCE`): `SIFTSHOT_TEST_CLIP_FRAMES=1` indexes clips
+/// UI test hook (only under `SHOTSEER_TEST_INSTANCE`): `SHOTSEER_TEST_CLIP_FRAMES=1` indexes clips
 /// with a stand-in for the AI that sees only colour (`ml::ColourFrames`: red frames read as the tag
 /// "sunset"), so clip search runs end to end where no model is installed.
 fn test_clip_frames() -> bool {
-    std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() && std::env::var("SIFTSHOT_TEST_CLIP_FRAMES").as_deref() == Ok("1")
+    std::env::var_os("SHOTSEER_TEST_INSTANCE").is_some() && std::env::var("SHOTSEER_TEST_CLIP_FRAMES").as_deref() == Ok("1")
 }
 
 /// Stream G2 (G-X5): index the clips of the photo library and of the video library (when it's a
 /// library of its own), one clip at a time with ffmpeg at a low priority (`ml::clips`). Resumes at
 /// the next run where it stopped; tells open searches when clips became findable.
 fn index_clips(app: &AppHandle, photos: &Path) {
-    let videos = Settings::load().videos.dest.filter(|v| v.as_path() != photos && v.join(siftshot::library::STATE_DIR).is_dir());
+    let videos = Settings::load().videos.dest.filter(|v| v.as_path() != photos && v.join(shotseer::library::STATE_DIR).is_dir());
     for lib in std::iter::once(photos.to_path_buf()).chain(videos) {
-        let load = || -> anyhow::Result<Box<dyn siftshot::ml::FrameEmbedder>> {
+        let load = || -> anyhow::Result<Box<dyn shotseer::ml::FrameEmbedder>> {
             if test_clip_frames() {
-                Ok(Box::new(siftshot::ml::ColourFrames::new()?))
+                Ok(Box::new(shotseer::ml::ColourFrames::new()?))
             } else {
-                Ok(Box::new(siftshot::ml::Embedder::load()?))
+                Ok(Box::new(shotseer::ml::Embedder::load()?))
             }
         };
-        match siftshot::ml::index_clips(&lib, None, load, &|| false, |_, _| {}) {
+        match shotseer::ml::index_clips(&lib, None, load, &|| false, |_, _| {}) {
             Ok(0) => {}
             Ok(n) => {
-                tracing::info!("siftshot: indexed {n} clips by what's in them");
+                tracing::info!("shotseer: indexed {n} clips by what's in them");
                 let _ = ClipsIndexedEvent(n).emit(app);
             }
-            Err(e) => tracing::warn!("siftshot: clips not indexed: {e:#}"),
+            Err(e) => tracing::warn!("shotseer: clips not indexed: {e:#}"),
         }
     }
 }
 
-/// Re-attach photos moved or renamed outside Siftshot; a quiet note when any were.
+/// Re-attach photos moved or renamed outside Shotseer; a quiet note when any were.
 pub(crate) fn reattach(app: &AppHandle, lib: &Path) {
-    match siftshot::photo_state::reattach::run(lib, siftshot::photo_state::reattach::Mode::Apply) {
+    match shotseer::photo_state::reattach::run(lib, shotseer::photo_state::reattach::Mode::Apply) {
         Ok(r) => {
             for e in &r.errors {
-                tracing::warn!("siftshot: re-attaching: {e}");
+                tracing::warn!("shotseer: re-attaching: {e}");
             }
             if let Some(n) = r.note() {
                 let _ = ReattachedEvent(n).emit(app);
             }
         }
-        Err(e) => tracing::warn!("siftshot: re-attaching: {e:#}"),
+        Err(e) => tracing::warn!("shotseer: re-attaching: {e:#}"),
     }
 }
 
 /// The photo library's import ledger changed (e.g. an import from the command line): index it.
 pub(crate) fn ledger_stamp() -> Option<std::time::SystemTime> {
     let lib = photo_library()?;
-    std::fs::metadata(lib.join(siftshot::library::STATE_DIR).join("imported.tsv")).ok()?.modified().ok()
+    std::fs::metadata(lib.join(shotseer::library::STATE_DIR).join("imported.tsv")).ok()?.modified().ok()
 }

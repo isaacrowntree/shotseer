@@ -92,7 +92,7 @@ pub fn run_merge(
     dry_run: bool,
     yes: bool,
 ) -> Result<()> {
-    use siftshot::merge;
+    use shotseer::merge;
     if let Some(log) = undo {
         out::confirm(&format!("Move every file in {} back and restore the Lightroom catalog?", log.display()), yes)?;
         let (n, errors) = merge::undo(&log)?;
@@ -155,7 +155,7 @@ pub fn run_merge(
         say!(
             "    {} of that comes from other drives (copied, verified, then removed); {} free on the library drive",
             gb(cross),
-            siftshot::plan::free_space(&library).map(gb).unwrap_or("?".into())
+            shotseer::plan::free_space(&library).map(gb).unwrap_or("?".into())
         );
     }
     say!("Exports → exports:     {} files, {}", plan.exports.len(), gb(plan.export_bytes()));
@@ -192,7 +192,7 @@ pub fn run_merge(
         ..MergeOut::default()
     };
     if let Some(c) = &lightroom {
-        let cat = siftshot::lightroom::Catalog::open_read_only(c)?;
+        let cat = shotseer::lightroom::Catalog::open_read_only(c)?;
         let tracked = plan.originals.copies.iter().filter(|x| cat.contains(&x.item.path)).count()
             + plan.exports.iter().filter(|(f, _)| cat.contains(f)).count();
         let dup_tracked = plan.duplicates.iter().filter(|(f, _)| cat.contains(f)).count();
@@ -203,7 +203,7 @@ pub fn run_merge(
             if dup_tracked > 0 { format!("; {dup_tracked} duplicates it tracks stay where they are") } else { String::new() }
         );
         mo.lightroom_tracked = Some(tracked);
-        if siftshot::lightroom::lock_file(c).exists() {
+        if shotseer::lightroom::lock_file(c).exists() {
             say!("    Lightroom is open right now: quit it before running the merge.");
         }
     }
@@ -282,11 +282,11 @@ pub fn run_exports_reorg(
 ) -> Result<()> {
     use std::collections::HashMap;
     say!("Matching exports to originals…");
-    let idx = siftshot::picks::index_originals(library);
-    let all_picks = siftshot::picks::match_exports(exports, &idx);
+    let idx = shotseer::picks::index_originals(library);
+    let all_picks = shotseer::picks::match_exports(exports, &idx);
     let originals: HashMap<PathBuf, PathBuf> = all_picks.iter().filter_map(|p| Some((p.export.clone(), p.original.clone()?))).collect();
     let settings = Settings::load();
-    let plan = siftshot::exports::plan(exports, name_days.then_some(library), &originals, settings.day_starts_at_hour);
+    let plan = shotseer::exports::plan(exports, name_days.then_some(library), &originals, settings.day_starts_at_hour);
     say!("\n{} shoots → {}\\{{year}}\\{{date}} {{name}}", plan.shoots.len(), exports.display());
     for sh in &plan.shoots {
         say!(
@@ -308,7 +308,7 @@ pub fn run_exports_reorg(
     if name_days {
         say!("Library days named after their shoot: {}", plan.day_renames.len());
         for (f, t) in plan.day_renames.iter().take(if verbose { usize::MAX } else { 15 }) {
-            say!("  {} → {}", siftshot::util::name(f), siftshot::util::name(t));
+            say!("  {} → {}", shotseer::util::name(f), shotseer::util::name(t));
         }
     }
     if name_days && !plan.ambiguous_days.is_empty() {
@@ -336,27 +336,27 @@ pub fn run_exports_reorg(
         return Ok(());
     }
     if let Some(c) = lightroom
-        && siftshot::lightroom::lock_file(c).exists()
+        && shotseer::lightroom::lock_file(c).exists()
     {
         return Err(fail_hint(Code::CatalogOpen, "Lightroom has the catalog open.", "Quit Lightroom, then run it again."));
     }
     out::confirm("Run it?", yes)?;
     // Record export → original before anything moves (and keep it current after).
-    siftshot::picks::save_record(library, &all_picks)?;
-    let backup = lightroom.map(siftshot::lightroom::backup).transpose()?;
-    let state = library.join(siftshot::library::STATE_DIR);
+    shotseer::picks::save_record(library, &all_picks)?;
+    let backup = lightroom.map(shotseer::lightroom::backup).transpose()?;
+    let state = library.join(shotseer::library::STATE_DIR);
     std::fs::create_dir_all(&state)?;
     let log_path = state.join(format!("exports-reorg-{}.tsv", chrono::Local::now().format("%Y%m%d-%H%M%S")));
     let mut log = std::io::BufWriter::new(std::fs::File::create(&log_path)?);
     use std::io::Write as _;
-    writeln!(log, "# siftshot exports re-org. Undo with: siftshot merge --undo \"{}\"", log_path.display())?;
+    writeln!(log, "# shotseer exports re-org. Undo with: shotseer merge --undo \"{}\"", log_path.display())?;
     if let (Some(c), Some(b)) = (lightroom, &backup) {
         writeln!(log, "# catalog\t{}\t{}", c.display(), b.display())?;
     }
     let mut moves = vec![];
     let mut errors = 0;
     for (f, t) in &plan.moves {
-        match siftshot::merge::move_file(f, t, true) {
+        match shotseer::merge::move_file(f, t, true) {
             Ok(()) => {
                 writeln!(log, "{}\t{}", f.display(), t.display())?;
                 moves.push((f.clone(), t.clone()));
@@ -377,19 +377,19 @@ pub fn run_exports_reorg(
             walkdir::WalkDir::new(from).into_iter().flatten().filter(|e| e.file_type().is_file()).map(|e| e.into_path()).collect();
         std::fs::rename(from, to)?;
         for f in files {
-            let t = to.join(siftshot::util::rel(&f, from));
+            let t = to.join(shotseer::util::rel(&f, from));
             writeln!(log, "{}\t{}", f.display(), t.display())?;
             moves.push((f, t));
         }
-        let rel = |p: &std::path::Path| siftshot::relpath::RelPath::from_abs(library, p);
+        let rel = |p: &std::path::Path| shotseer::relpath::RelPath::from_abs(library, p);
         // The folder has moved: a store that can't follow is reported, and the rest still follow.
         if let (Some(f), Some(t)) = (rel(from), rel(to)) {
-            for e in siftshot::photo_state::rekey(library, &siftshot::photo_state::Moves::folder(f, t)) {
-                eprintln!("  warning: siftshot's records didn't follow to {}: {e}", to.display());
+            for e in shotseer::photo_state::rekey(library, &shotseer::photo_state::Moves::folder(f, t)) {
+                eprintln!("  warning: shotseer's records didn't follow to {}: {e}", to.display());
             }
         }
     }
-    siftshot::picks::update_record(library, &moves)?;
+    shotseer::picks::update_record(library, &moves)?;
     log.flush()?;
     drop(log);
     for sh in &plan.shoots {
@@ -403,8 +403,8 @@ pub fn run_exports_reorg(
         }
     }
     if let (Some(c), Some(backup)) = (lightroom, &backup) {
-        let mut cat = siftshot::lightroom::Catalog::open_for_relink(c)?;
-        let r = siftshot::lightroom::relink(&mut cat, &moves, &[library.to_path_buf(), exports.to_path_buf()])?;
+        let mut cat = shotseer::lightroom::Catalog::open_for_relink(c)?;
+        let r = shotseer::lightroom::relink(&mut cat, &moves, &[library.to_path_buf(), exports.to_path_buf()])?;
         say!("Lightroom: relinked {} photos. Backup: {}", r.relinked, backup.display());
         o.relinked = Some(r.relinked);
     }

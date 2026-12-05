@@ -1,6 +1,6 @@
 //! People: faces recognised across a library and grouped into persons, as a filter ("Picks with
 //! Maria") and a People view (ADR 0018). Off until switched on; everything stays on this
-//! computer (`<library>/.siftshot/people.db`), photos are only read, and "Forget all faces"
+//! computer (`<library>/.shotseer/people.db`), photos are only read, and "Forget all faces"
 //! deletes every face, vector, crop and name in one go ([`store::forget_all`]).
 //!
 //! Pipeline per photo: the face engine (`faces`: Apple Vision on macOS, YuNet elsewhere) finds
@@ -36,9 +36,9 @@ pub const MIN_EYE_PX: f32 = 16.0;
 /// aren't recognised: a profile's identity vector is unreliable.
 pub const MAX_TURN: f32 = 0.35;
 
-/// `SIFTSHOT_PEOPLE_MODEL=arcface|sface|off` forces one step of the model chain.
+/// `SHOTSEER_PEOPLE_MODEL=arcface|sface|off` forces one step of the model chain.
 fn forced() -> Option<String> {
-    std::env::var("SIFTSHOT_PEOPLE_MODEL").ok().filter(|v| !v.is_empty())
+    std::env::var("SHOTSEER_PEOPLE_MODEL").ok().filter(|v| !v.is_empty())
 }
 
 /// The identity model the settings ask for, through the fallback chain: (recognizer, why it's not
@@ -138,9 +138,9 @@ pub fn index_with(
 ) -> Result<IndexReport> {
     std::fs::create_dir_all(library.join(crate::library::STATE_DIR))?;
     let Some(_held) = crate::util::try_lock_file(&library.join(crate::library::STATE_DIR).join("people.lock"))? else {
-        bail!("another siftshot is already finding people in this library");
+        bail!("another shotseer is already finding people in this library");
     };
-    // Photos moved outside Siftshot keep their faces and names before the prune.
+    // Photos moved outside Shotseer keep their faces and names before the prune.
     let _ = crate::photo_state::reattach::run(library, crate::photo_state::reattach::Mode::Apply);
     let store = Store::open(library)?;
     let _ = store.prune();
@@ -179,7 +179,7 @@ pub fn index_with(
                     Ok(f) => f,
                     Err(e) => {
                         // Not recorded as done: tried again next run.
-                        tracing::warn!("siftshot: people: {}: {e:#}", p.display());
+                        tracing::warn!("shotseer: people: {}: {e:#}", p.display());
                         if !progress(done, todo.len()) {
                             return Ok(report);
                         }
@@ -210,9 +210,9 @@ pub fn index_with(
     group_new(&store, rec.model.join())?;
     // Stream G (P-X1): names already given in another app (MWG regions in the sidecars).
     match crate::xmp::regions::take_names(&store, &todo) {
-        Ok(n) if n > 0 => tracing::info!("siftshot: people: {n} named from their sidecars' face regions"),
+        Ok(n) if n > 0 => tracing::info!("shotseer: people: {n} named from their sidecars' face regions"),
         Ok(_) => {}
-        Err(e) => tracing::warn!("siftshot: people: names from sidecars: {e:#}"),
+        Err(e) => tracing::warn!("shotseer: people: names from sidecars: {e:#}"),
     }
     store.drop_empty()?;
     report.persons = store.counts()?.len() as u32;
@@ -354,7 +354,7 @@ pub fn find_person(store: &Store, who: &str) -> Result<i64> {
     let hits: Vec<_> = all.iter().filter(|p| p.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(who.trim()))).collect();
     match hits[..] {
         [p] => Ok(p.id),
-        [] => bail!("no person called {who:?} (siftshot people list shows them)"),
+        [] => bail!("no person called {who:?} (shotseer people list shows them)"),
         _ => bail!("{} people are called {who:?}: use their number", hits.len()),
     }
 }

@@ -1,4 +1,4 @@
-//! Synthetic tests: a known lens distorts, darkens and fringes a pattern, siftshot corrects it,
+//! Synthetic tests: a known lens distorts, darkens and fringes a pattern, shotseer corrects it,
 //! the residual is measured. Files are built here byte by byte (TIFF/ARW, JPEG, DNG), so nothing
 //! depends on real photos.
 
@@ -358,7 +358,7 @@ fn dng_with_ops(ops: Vec<u8>) -> Vec<u8> {
 
 #[test]
 fn dng_opcodes_are_read_and_used_only_for_raw_develops() {
-    // No usable preview: siftshot develops the raw, so the opcodes (as craft-raw reads them) apply,
+    // No usable preview: shotseer develops the raw, so the opcodes (as craft-raw reads them) apply,
     // before lensfun, and carry their own framing.
     let d = tempfile::tempdir().unwrap();
     let p = write(d.path(), "G.DNG", &dng_with_ops(dng_ops()));
@@ -735,14 +735,14 @@ fn lightroom_sidecar_gets_lens_profile_settings() {
     assert!(x.contains(r#"crs:LensProfileEnable="1""#), "{x}");
     assert!(x.contains(r#"crs:LensProfileSetup="LensDefaults""#));
     assert!(x.contains(r#"crs:AutoLateralCA="1""#));
-    assert!(!x.contains("LensProfileName") && !x.contains("LensProfileFilename"), "never a profile name siftshot can't know");
-    // Turned off in siftshot: off in Lightroom too, the setup left to Lightroom.
+    assert!(!x.contains("LensProfileName") && !x.contains("LensProfileFilename"), "never a profile name shotseer can't know");
+    // Turned off in shotseer: off in Lightroom too, the setup left to Lightroom.
     let off = merge(Some(&x), "ARW", &edited(LensMode::Off), Force { develop: true, ..Default::default() }, now).unwrap().xml.unwrap();
     assert!(off.contains(r#"crs:LensProfileEnable="0""#) && off.contains(r#"crs:AutoLateralCA="0""#), "{off}");
     assert!(!off.contains("LensDefaults"));
     // No edit: nothing written (Lightroom's defaults apply).
     assert!(merge(None, "ARW", &Want::default(), Force::default(), now).unwrap().xml.is_none());
-    // Lightroom's own choice wins until the user changes it in siftshot; the rest of the sidecar
+    // Lightroom's own choice wins until the user changes it in shotseer; the rest of the sidecar
     // survives byte for byte.
     let lr = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n  <rdf:Description rdf:about=\"\"\n    xmlns:crs=\"http://ns.adobe.com/camera-raw-settings/1.0/\"\n    xmlns:photoshop=\"http://ns.adobe.com/photoshop/1.0/\"\n   photoshop:SidecarForExtension=\"ARW\"\n   crs:LensProfileEnable=\"0\"\n   crs:Sharpness=\"40\"/>\n </rdf:RDF>\n</x:xmpmeta>\n";
     let m = merge(Some(lr), "ARW", &edited(LensMode::Auto), Force::default(), now).unwrap();
@@ -754,12 +754,12 @@ fn lightroom_sidecar_gets_lens_profile_settings() {
     assert!(x.contains(r#"crs:LensProfileEnable="1""#), "{x}");
 }
 
-/// The real database, when a copy is at `SIFTSHOT_LENSFUN_DIR` (the component's folder, or a
-/// checkout's `data/db`): `SIFTSHOT_LENSFUN_DIR=… cargo test --lib real_lensfun -- --ignored --nocapture`.
+/// The real database, when a copy is at `SHOTSEER_LENSFUN_DIR` (the component's folder, or a
+/// checkout's `data/db`): `SHOTSEER_LENSFUN_DIR=… cargo test --lib real_lensfun -- --ignored --nocapture`.
 #[test]
 #[ignore]
 fn real_lensfun_database() {
-    let Some(dir) = std::env::var_os("SIFTSHOT_LENSFUN_DIR") else { return };
+    let Some(dir) = std::env::var_os("SHOTSEER_LENSFUN_DIR") else { return };
     let t = std::time::Instant::now();
     let db = lensfun::Db::load(Path::new(&dir));
     eprintln!("lensfun: {} lenses, {} cameras, loaded in {:.0} ms", db.lenses.len(), db.cameras.len(), t.elapsed().as_secs_f64() * 1e3);
@@ -893,7 +893,7 @@ fn lcp_parses_both_xmp_forms() {
     assert!(lcp::parse(&fisheye_only).is_err());
 }
 
-/// The conversion into Siftshot's radial model puts a point where Adobe's formula, applied in
+/// The conversion into Shotseer's radial model puts a point where Adobe's formula, applied in
 /// pixels on a 6000 × 4000 frame, says the recorded point is; red and blue and the vignetting gain too.
 #[test]
 fn lcp_model_matches_adobes_formula() {
@@ -913,7 +913,7 @@ fn lcp_model_matches_adobes_formula() {
         let red = 1.0003; // its RadialDistortParams are 0: only the scale
         let (ug, vg) = (u0 + xg * fpx, v0 + yg * fpx);
         let (ur, vr) = (u0 + xg * red * fpx, v0 + yg * red * fpx);
-        // Siftshot's model.
+        // Shotseer's model.
         let rr = (u - u0).hypot(v - v0) / half_diag;
         let m = r.dist.as_ref().unwrap().at(rr);
         let (sg, tg) = (u0 + (u - u0) * m[1], v0 + (v - v0) * m[1]);
@@ -1051,12 +1051,12 @@ fn lcp_profile_comes_first_and_respects_the_camera() {
 }
 
 /// The real Viltrox profiles against the camera's own data, when given:
-/// `SIFTSHOT_LCP_DIR=<folder of .lcp> SIFTSHOT_LCP_PHOTO=<ARW> cargo test --lib real_lcp -- --ignored --nocapture`.
+/// `SHOTSEER_LCP_DIR=<folder of .lcp> SHOTSEER_LCP_PHOTO=<ARW> cargo test --lib real_lcp -- --ignored --nocapture`.
 /// Reads both, writes nothing.
 #[test]
 #[ignore]
 fn real_lcp_against_sony_data() {
-    let (Some(dir), Some(photo)) = (std::env::var_os("SIFTSHOT_LCP_DIR"), std::env::var_os("SIFTSHOT_LCP_PHOTO")) else { return };
+    let (Some(dir), Some(photo)) = (std::env::var_os("SHOTSEER_LCP_DIR"), std::env::var_os("SHOTSEER_LCP_PHOTO")) else { return };
     let profiles: Vec<lcp::Profile> = lcp::load_dir(Path::new(&dir)).into_iter().flat_map(|s| s.profiles).collect();
     assert!(!profiles.is_empty());
     let f = exif::read_with_corrections(Path::new(&photo)).unwrap();
@@ -1082,7 +1082,7 @@ fn real_lcp_against_sony_data() {
         }
     }
 }
-/// ADR 0023: an ARW developed from its sensor data by siftshot takes every correction Sony's
+/// ADR 0023: an ARW developed from its sensor data by shotseer takes every correction Sony's
 /// parameters hold, while the camera's own picture of it takes only what Lens Comp. had off.
 #[test]
 fn a_raw_develop_of_an_arw_takes_every_sony_correction() {
@@ -1099,7 +1099,7 @@ fn a_raw_develop_of_an_arw_takes_every_sony_correction() {
     assert!(r.dist.is_some() && r.vig.is_some());
 }
 
-/// A Fujifilm RAF (its header, then the camera's JPEG with the EXIF): Siftshot's TIFF reader can't open it,
+/// A Fujifilm RAF (its header, then the camera's JPEG with the EXIF): Shotseer's TIFF reader can't open it,
 /// craft-metadata reads it, for the shot's metadata and for the lens's identity.
 #[test]
 fn a_raf_is_read_through_craft_metadata() {

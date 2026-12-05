@@ -1,7 +1,7 @@
 //! Paired phones, the pairing window and the key that signs media addresses, in one small file
 //! beside the settings (`mobile-devices.json`, 0600), changed under an OS file lock and written whole,
 //! like the tether phones' store (`tether::phone::Phones`). The app and the CLI share it: a phone
-//! revoked from `siftshot mobile revoke` is refused by the running app on its next request.
+//! revoked from `shotseer mobile revoke` is refused by the running app on its next request.
 //!
 //! - **Pairing**: [`Devices::open_pairing`] makes a one-time code (10 Crockford base32 characters,
 //!   50 bits) that works for [`PAIR_WINDOW`] and is burned after [`PAIR_TRIES`] wrong tries. The QR
@@ -24,7 +24,7 @@ pub const PAIR_WINDOW: Duration = Duration::from_secs(10 * 60);
 pub const PAIR_TRIES: u32 = 5;
 /// The file beside the settings.
 const STORE_FILE: &str = "mobile-devices.json";
-const TOKEN_CONTEXT: &str = "siftshot phone library device token v1";
+const TOKEN_CONTEXT: &str = "shotseer phone library device token v1";
 /// Crockford's base32: no I, L, O or U, so a typed code can't be misread.
 const CODE_LETTERS: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
@@ -187,7 +187,7 @@ pub struct Devices {
 }
 
 impl Devices {
-    /// Beside the settings in use (`SIFTSHOT_CONFIG` under test).
+    /// Beside the settings in use (`SHOTSEER_CONFIG` under test).
     pub fn beside_settings() -> Devices {
         Devices::beside(&crate::config::Settings::path())
     }

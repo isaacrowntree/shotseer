@@ -1,12 +1,12 @@
 [package]
-name = "siftshot-e2e"
+name = "shotseer-e2e"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
 publish = false
-description = "UI end-to-end tests: drive the real Siftshot app with real input (Windows: tauri-driver; macOS: test bridge + CGEvent; Linux: tauri-driver in a container)."
+description = "UI end-to-end tests: drive the real Shotseer app with real input (Windows: tauri-driver; macOS: test bridge + CGEvent; Linux: tauri-driver in a container)."
 
 [lints]
 workspace = true
@@ -20,9 +20,9 @@ tokio = { version = "1.54.1", features = ["full"] }
 
 [dev-dependencies]
 chrono = "0.4.45"
-# The local download site for component steps (siftshot::testkit::downloads): never the network.
-siftshot = { path = ".." }
-# siftshot brings rustls with ring, fantoccini with aws-lc-rs: the test picks one (ring) itself.
+# The local download site for component steps (shotseer::testkit::downloads): never the network.
+shotseer = { path = ".." }
+# shotseer brings rustls with ring, fantoccini with aws-lc-rs: the test picks one (ring) itself.
 rustls = { version = "0.23.46", default-features = false, features = ["ring"] }
 
 [target."cfg(target_os = \"macos\")".dependencies]

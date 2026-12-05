@@ -1,12 +1,12 @@
 //! The USB camera stack on its own: lists cameras as they connect and prints every event they send
-//! (`siftshot::tether::usb`). With a folder, also downloads each new file there.
+//! (`shotseer::tether::usb`). With a folder, also downloads each new file there.
 //!
 //!   cargo run --release --example usbcams -- [seconds=60] [download-dir]
 //!
 //! Windows: Windows Portable Devices. macOS: ImageCaptureCore (the main thread runs the run loop).
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 
-use siftshot::tether::usb::{self, UsbEvent};
+use shotseer::tether::usb::{self, UsbEvent};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 

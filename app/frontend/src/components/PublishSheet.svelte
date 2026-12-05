@@ -17,7 +17,7 @@
   let loading = $state(true);
   let problem = $state<string | null>(null);
   // stream UICLUB: the bracket (free text; the ones sent to this gallery before offered, the last one
-  // chosen), replacing changed photos (on when the gallery already has photos from Siftshot), and the
+  // chosen), replacing changed photos (on when the gallery already has photos from Shotseer), and the
   // summary before sending (new / replace / unchanged, as `upload --dry-run`).
   let brackets = $state<Record<string, string[]>>({});
   let bracket = $state("");
@@ -40,7 +40,7 @@
   let send = $state<SendAs>("original");
   let share = $state<Share>({ capture_time: true, keywords: true, names: false, quality: true, faces: true, captions: true, ai: true });
   let jobs = $state<PublishJobInfo[]>([]);
-  // stream WATERMARK: your watermarks that are on (Settings › Watermarks), on the JPEGs Siftshot renders.
+  // stream WATERMARK: your watermarks that are on (Settings › Watermarks), on the JPEGs Shotseer renders.
   let marksOn = $state<string[]>([]);
   let useMarks = $state(false);
   let running = $state(false);
@@ -73,7 +73,7 @@
         if (planFor !== key) return;
         plan = p;
         if (!running) announce(planWords(p));
-        if (!replaceTouched && p.from_siftshot !== r) replace = p.from_siftshot;
+        if (!replaceTouched && p.from_shotseer !== r) replace = p.from_shotseer;
       }).catch((e) => { if (planFor === key) { plan = null; problem = problemText(e, "read the gallery"); } }).finally(() => { if (planFor === key) planning = false; });
     }, 350);
     return () => clearTimeout(t);
@@ -207,7 +207,7 @@
           </p>
           <p class="muted">Waiting for approval…</p>
         {:else}
-          <p>Sign in to let Siftshot upload to the Nexxara galleries you can upload to. Siftshot gets a token that only uploads; it's kept in this computer's keychain, and you can revoke it in your Nexxara profile under Connected apps.</p>
+          <p>Sign in to let Shotseer upload to the Nexxara galleries you can upload to. Shotseer gets a token that only uploads; it's kept in this computer's keychain, and you can revoke it in your Nexxara profile under Connected apps.</p>
           <button class="btn primary" type="button" id="publish-signin" onclick={signIn}>Sign in to Nexxara</button>
           <p class="muted small">{server}</p>
         {/if}
@@ -238,7 +238,7 @@
         <select id="publish-dest" bind:value={dest} disabled={running}>
           {#each groups as [g, ds] (g)}<optgroup label={g}>{#each ds as d (d.id)}<option value={d.id}>{d.name}{d.date ? ` (${d.date})` : ""}</option>{/each}</optgroup>{/each}
         </select>
-        {#if chosen?.protected}<p class="muted small" id="publish-protected">This gallery has a password: Nexxara won't run its AI on it, so what Siftshot sends is all it gets.</p>{/if}
+        {#if chosen?.protected}<p class="muted small" id="publish-protected">This gallery has a password: Nexxara won't run its AI on it, so what Shotseer sends is all it gets.</p>{/if}
       {:else}
         <p class="muted" id="publish-no-dest">There's no gallery you can upload to. Ask the event's organiser for access in Nexxara.</p>
       {/if}
@@ -255,7 +255,7 @@
           </select></label>
         {#if marksOn.length}
           <label><input type="checkbox" id="publish-watermarks" bind:checked={useMarks} /> Your watermarks ({marksOn.join(", ")})</label>
-          {#if useMarks && send === "original"}<p class="muted small" id="publish-watermarks-original">They go on the JPEGs Siftshot makes; an original goes as it is. Choose a JPEG with your edits to put them on every photo.</p>{/if}
+          {#if useMarks && send === "original"}<p class="muted small" id="publish-watermarks-original">They go on the JPEGs Shotseer makes; an original goes as it is. Choose a JPEG with your edits to put them on every photo.</p>{/if}
         {/if}
       </fieldset>
 
@@ -264,26 +264,26 @@
         <label for="publish-bracket">Bracket <span class="muted small">(a group in the gallery, such as "First dance"; empty: Nexxara groups them)</span></label>
         <input id="publish-bracket" type="text" list="publish-brackets" maxlength="200" bind:value={bracket} placeholder="None" onkeydown={(e) => e.stopPropagation()} />
         <datalist id="publish-brackets">{#each known as b (b)}<option value={b}></option>{/each}</datalist>
-        {#if known.length}<p class="muted small" id="publish-bracket-known">Sent to this gallery before: {known.join(", ")}. (Nexxara doesn't list a gallery's brackets to apps, so only Siftshot's own are offered.)</p>{/if}
+        {#if known.length}<p class="muted small" id="publish-bracket-known">Sent to this gallery before: {known.join(", ")}. (Nexxara doesn't list a gallery's brackets to apps, so only Shotseer's own are offered.)</p>{/if}
         <label class="switch"><input type="checkbox" id="publish-replace" bind:checked={replace} onchange={() => (replaceTouched = true)} /> Replace photos already in the gallery that changed <span class="muted small">(re-edited since they were sent: the gallery keeps their place, brackets and favourites)</span></label>
         <!-- Not the global `.summary` grid: it put each text run on its own row (a stray "." on a line). -->
         <p class="plan num" id="publish-plan">
           {#if planning && !plan}Reading the gallery…{:else if plan}
             <b>{plan.new} new</b>{planWords(plan).slice(`${plan.new} new`.length)}
-            <span class="muted small">The gallery has {plural(plan.gallery_photos, "photo")}{plan.from_siftshot ? ", some from Siftshot" : ""}.</span>
+            <span class="muted small">The gallery has {plural(plan.gallery_photos, "photo")}{plan.from_shotseer ? ", some from Shotseer" : ""}.</span>
           {/if}
         </p>
       </fieldset>
 
       <fieldset disabled={running}>
-        <legend>What Siftshot tells Nexxara</legend>
+        <legend>What Shotseer tells Nexxara</legend>
         <label><input type="checkbox" id="publish-share-time" bind:checked={share.capture_time} /> When each photo was taken</label>
         <label><input type="checkbox" id="publish-share-keywords" bind:checked={share.keywords} /> Keywords</label>
         <label><input type="checkbox" id="publish-share-captions" bind:checked={share.captions} /> Titles and captions</label>
         <label><input type="checkbox" id="publish-share-quality" bind:checked={share.quality} /> Quality scores</label>
         <label><input type="checkbox" id="publish-share-faces" bind:checked={share.faces} /> Faces (how many, and where)</label>
         <label><input type="checkbox" id="publish-share-names" bind:checked={share.names} /> People's names <span class="muted small">only with their agreement: the gallery's viewers may see them</span></label>
-        <label><input type="checkbox" id="publish-share-ai" bind:checked={share.ai} /> Let Nexxara's AI describe what Siftshot doesn't send</label>
+        <label><input type="checkbox" id="publish-share-ai" bind:checked={share.ai} /> Let Nexxara's AI describe what Shotseer doesn't send</label>
       </fieldset>
 
       {#if running}

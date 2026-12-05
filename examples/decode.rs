@@ -3,7 +3,7 @@
 fn main() {
     for a in std::env::args().skip(1) {
         let t = std::time::Instant::now();
-        let r = siftshot::preview::decode(std::path::Path::new(&a), 400);
+        let r = shotseer::preview::decode(std::path::Path::new(&a), 400);
         println!("{a}: {:?} in {:?}", r.map(|i| i.dimensions()), t.elapsed());
     }
 }

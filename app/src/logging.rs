@@ -1,12 +1,12 @@
 //! Where errors go, and getting them to the developer (stream ONBOARD, J12-04/05).
 //!
 //! * A log file on every OS (stderr: every `tracing` event, `eprintln!` and panic message), 4 MB with one rotated copy:
-//!   macOS `~/Library/Logs/Siftshot` (Console.app lists it), Windows `%LOCALAPPDATA%\siftshot\logs`,
-//!   Linux `~/.local/state/siftshot/logs`. `SIFTSHOT_LOG_DIR` overrides; a test instance logs beside
+//!   macOS `~/Library/Logs/Shotseer` (Console.app lists it), Windows `%LOCALAPPDATA%\shotseer\logs`,
+//!   Linux `~/.local/state/shotseer/logs`. `SHOTSEER_LOG_DIR` overrides; a test instance logs beside
 //!   its scratch settings.
 //! * A panic writes a crash report next to the log; the next start offers to report it.
 //! * *Report a Problem…*: a GitHub issue prefilled with the version, OS and the end of the log, shown
-//!   to the user to read and edit first, opened in their browser. Nothing is ever sent by Siftshot.
+//!   to the user to read and edit first, opened in their browser. Nothing is ever sent by Shotseer.
 
 use crate::prelude::*;
 
@@ -24,36 +24,36 @@ macro_rules! logging_commands {
 }
 pub(crate) use logging_commands;
 
-/// Biggest the log grows before it's rotated (one old copy kept: `Siftshot.1.log`).
+/// Biggest the log grows before it's rotated (one old copy kept: `Shotseer.1.log`).
 pub(crate) const LOG_MAX: u64 = 4 << 20;
 /// Crash reports kept (oldest removed first).
 const CRASHES_KEPT: usize = 5;
 
 pub(crate) fn log_dir() -> Option<PathBuf> {
-    if let Some(d) = std::env::var_os("SIFTSHOT_LOG_DIR") {
+    if let Some(d) = std::env::var_os("SHOTSEER_LOG_DIR") {
         return Some(PathBuf::from(d));
     }
-    if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() {
+    if std::env::var_os("SHOTSEER_TEST_INSTANCE").is_some() {
         return Settings::path().parent().map(|p| p.join("logs"));
     }
     #[cfg(target_os = "macos")]
-    return dirs::home_dir().map(|h| h.join("Library/Logs/Siftshot"));
+    return dirs::home_dir().map(|h| h.join("Library/Logs/Shotseer"));
     #[cfg(windows)]
-    return dirs::data_local_dir().map(|d| d.join("siftshot").join("logs"));
+    return dirs::data_local_dir().map(|d| d.join("shotseer").join("logs"));
     #[cfg(not(any(windows, target_os = "macos")))]
-    return dirs::state_dir().or_else(dirs::data_local_dir).map(|d| d.join("siftshot").join("logs"));
+    return dirs::state_dir().or_else(dirs::data_local_dir).map(|d| d.join("shotseer").join("logs"));
 }
 
 pub(crate) fn log_file() -> Option<PathBuf> {
-    log_dir().map(|d| d.join("Siftshot.log"))
+    log_dir().map(|d| d.join("Shotseer.log"))
 }
 
-/// Open `<dir>/Siftshot.log` for appending, first moving a full one to `Siftshot.1.log`.
+/// Open `<dir>/Shotseer.log` for appending, first moving a full one to `Shotseer.1.log`.
 pub(crate) fn open_log(dir: &Path) -> std::io::Result<std::fs::File> {
     std::fs::create_dir_all(dir)?;
-    let log = dir.join("Siftshot.log");
+    let log = dir.join("Shotseer.log");
     if std::fs::metadata(&log).is_ok_and(|m| m.len() > LOG_MAX) {
-        std::fs::rename(&log, dir.join("Siftshot.1.log"))?;
+        std::fs::rename(&log, dir.join("Shotseer.1.log"))?;
     }
     std::fs::OpenOptions::new().create(true).append(true).open(log)
 }
@@ -67,14 +67,14 @@ pub(crate) fn start_log() {
     if !redirect_stderr(f) {
         return;
     }
-    tracing::info!("--- Siftshot {} started {} on {}", env!("CARGO_PKG_VERSION"), chrono::Local::now().to_rfc3339(), os_description());
+    tracing::info!("--- Shotseer {} started {} on {}", env!("CARGO_PKG_VERSION"), chrono::Local::now().to_rfc3339(), os_description());
 }
 
 /// The library's and the app's `tracing` events go to stderr (so into the log file once [`start_log`] has
-/// redirected it), one line each with the time and level. `SIFTSHOT_LOG=debug|info|warn|error|off`
+/// redirected it), one line each with the time and level. `SHOTSEER_LOG=debug|info|warn|error|off`
 /// chooses how much (info by default).
 fn init_tracing() {
-    let level = std::env::var("SIFTSHOT_LOG").ok().and_then(|l| l.parse().ok()).unwrap_or(tracing_subscriber::filter::LevelFilter::INFO);
+    let level = std::env::var("SHOTSEER_LOG").ok().and_then(|l| l.parse().ok()).unwrap_or(tracing_subscriber::filter::LevelFilter::INFO);
     let _ = tracing::subscriber::set_global_default(log_lines(std::io::stderr, level));
 }
 
@@ -148,9 +148,9 @@ pub(crate) fn write_crash_report(dir: &Path, what: &str) -> std::io::Result<Path
     std::fs::create_dir_all(dir)?;
     let now = chrono::Local::now();
     let p = dir.join(format!("crash-{}.txt", now.format("%Y%m%d-%H%M%S%.3f")));
-    let tail = log_tail(&dir.join("Siftshot.log"), 40);
+    let tail = log_tail(&dir.join("Shotseer.log"), 40);
     let body = format!(
-        "Siftshot {} crash report\nTime: {}\nOS: {}\n\n{what}\n\n--- last log lines ---\n{tail}\n",
+        "Shotseer {} crash report\nTime: {}\nOS: {}\n\n{what}\n\n--- last log lines ---\n{tail}\n",
         env!("CARGO_PKG_VERSION"),
         now.to_rfc3339(),
         os_description()
@@ -292,9 +292,9 @@ pub(crate) async fn problem_report() -> ProblemReport {
                 std::fs::read_to_string(&c).unwrap_or_default()
             );
         }
-        let components = siftshot::components::ALL
+        let components = shotseer::components::ALL
             .iter()
-            .filter_map(|id| siftshot::components::installed(id).map(|i| format!("{id}: {}", i.version)))
+            .filter_map(|id| shotseer::components::installed(id).map(|i| format!("{id}: {}", i.version)))
             .collect::<Vec<_>>()
             .join("\n");
         ProblemReport {
@@ -345,7 +345,7 @@ pub(crate) fn issue_url(what: &str, version: &str, os: &str, logs: &str) -> Stri
 pub(crate) fn open_problem_report(app: AppHandle, what: String, logs: String) -> Res<()> {
     let url = issue_url(&what, env!("CARGO_PKG_VERSION"), &os_description(), &logs);
     crash_seen();
-    if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() {
+    if std::env::var_os("SHOTSEER_TEST_INSTANCE").is_some() {
         // The UI test checks the address without a browser opening (no network in tests).
         if let Some(d) = log_dir() {
             let _ = std::fs::create_dir_all(&d);
@@ -361,7 +361,7 @@ pub(crate) fn open_problem_report(app: AppHandle, what: String, logs: String) ->
 #[specta::specta]
 pub(crate) async fn show_logs(app: AppHandle) -> Res<()> {
     tauri::async_runtime::spawn_blocking(move || {
-        let f = log_file().ok_or("Siftshot has no log folder on this computer.")?;
+        let f = log_file().ok_or("Shotseer has no log folder on this computer.")?;
         if !f.exists() {
             std::fs::create_dir_all(f.parent().unwrap_or(Path::new("."))).map_err(err)?;
             std::fs::OpenOptions::new().create(true).append(true).open(&f).map_err(err)?;
@@ -372,13 +372,13 @@ pub(crate) async fn show_logs(app: AppHandle) -> Res<()> {
     .map_err(err)?
 }
 
-/// Settings › Show data folder (J12-18): Siftshot's own data on this computer (downloaded
+/// Settings › Show data folder (J12-18): Shotseer's own data on this computer (downloaded
 /// components, caches, logs), never the photos. The README lists what each folder holds.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn show_data_folder(app: AppHandle) -> Res<()> {
     tauri::async_runtime::spawn_blocking(move || {
-        let d = siftshot::components::root();
+        let d = shotseer::components::root();
         let d = d.parent().map(Path::to_path_buf).unwrap_or(d);
         std::fs::create_dir_all(&d).map_err(err)?;
         app.opener().open_path(d.display().to_string(), None::<&str>).map_err(err)
@@ -405,12 +405,12 @@ mod tests {
         let buf = Buf::default();
         let w = buf.clone();
         tracing::subscriber::with_default(super::log_lines(move || w.clone(), tracing_subscriber::filter::LevelFilter::INFO), || {
-            tracing::warn!("siftshot: local network: browse");
+            tracing::warn!("shotseer: local network: browse");
             tracing::debug!("not at info");
         });
         let out = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
         assert_eq!(out.lines().count(), 1, "{out}");
-        assert!(out.contains(" WARN siftshot: local network: browse"), "{out}");
+        assert!(out.contains(" WARN shotseer: local network: browse"), "{out}");
         assert!(!out.contains('\u{1b}'), "no colour codes in a log file: {out}");
     }
 
@@ -421,28 +421,28 @@ mod tests {
     fn log_rotates_when_full() {
         let d = tempfile::tempdir().unwrap();
         let dir = d.path();
-        std::fs::write(dir.join("Siftshot.log"), vec![b'x'; (LOG_MAX + 1) as usize]).unwrap();
+        std::fs::write(dir.join("Shotseer.log"), vec![b'x'; (LOG_MAX + 1) as usize]).unwrap();
         open_log(dir).unwrap().write_all(b"new\n").unwrap();
-        assert_eq!(std::fs::read(dir.join("Siftshot.log")).unwrap(), b"new\n");
-        assert_eq!(std::fs::metadata(dir.join("Siftshot.1.log")).unwrap().len(), LOG_MAX + 1);
+        assert_eq!(std::fs::read(dir.join("Shotseer.log")).unwrap(), b"new\n");
+        assert_eq!(std::fs::metadata(dir.join("Shotseer.1.log")).unwrap().len(), LOG_MAX + 1);
         open_log(dir).unwrap().write_all(b"more\n").unwrap();
-        assert_eq!(std::fs::read(dir.join("Siftshot.log")).unwrap(), b"new\nmore\n");
+        assert_eq!(std::fs::read(dir.join("Shotseer.log")).unwrap(), b"new\nmore\n");
     }
 
     /// J12-04: every OS has a log folder of its own (Windows had none).
     #[test]
     fn every_os_has_a_log_folder() {
-        if std::env::var_os("SIFTSHOT_LOG_DIR").is_some() || std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() {
+        if std::env::var_os("SHOTSEER_LOG_DIR").is_some() || std::env::var_os("SHOTSEER_TEST_INSTANCE").is_some() {
             return; // overridden in this environment
         }
         let d = log_dir().expect("a log folder");
         let s = d.display().to_string();
         if cfg!(windows) {
-            assert!(s.ends_with(r"siftshot\logs"), "{s}");
+            assert!(s.ends_with(r"shotseer\logs"), "{s}");
         } else if cfg!(target_os = "macos") {
-            assert!(s.ends_with("Library/Logs/Siftshot"), "{s}");
+            assert!(s.ends_with("Library/Logs/Shotseer"), "{s}");
         } else {
-            assert!(s.ends_with("siftshot/logs"), "{s}");
+            assert!(s.ends_with("shotseer/logs"), "{s}");
         }
     }
 
@@ -450,7 +450,7 @@ mod tests {
     #[test]
     fn crash_reports_are_written_offered_once_and_pruned() {
         let d = tempfile::tempdir().unwrap();
-        std::fs::write(d.path().join("Siftshot.log"), "line one\nimport started\n").unwrap();
+        std::fs::write(d.path().join("Shotseer.log"), "line one\nimport started\n").unwrap();
         assert_eq!(unseen_crash_in(d.path()), None);
         let p = write_crash_report(d.path(), "Panic in thread 'main' at src/x.rs:1: boom").unwrap();
         let body = std::fs::read_to_string(&p).unwrap();
@@ -476,7 +476,7 @@ mod tests {
     fn the_issue_is_prefilled_and_fits() {
         let logs = (0..5000).map(|i| format!("log line {i}")).collect::<Vec<_>>().join("\n");
         let u = issue_url("The import stopped\nat 40%", "0.1.5", "macOS 15.3", &logs);
-        assert!(u.starts_with("https://github.com/isaacrowntree/siftshot/issues/new?template=bug_report.yml"), "{u}");
+        assert!(u.starts_with("https://github.com/isaacrowntree/shotseer/issues/new?template=bug_report.yml"), "{u}");
         assert!(u.contains("&version=0%2E1%2E5") && u.contains("&os-version=macOS%2015%2E3") && u.contains("&what=The%20import"));
         assert!(u.len() <= URL_MAX);
         assert!(u.contains("log%20line%204999"), "the newest lines are kept");

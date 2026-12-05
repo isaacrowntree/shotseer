@@ -1,4 +1,4 @@
-//! Lens detection and correction for the UI (`siftshot::lens`, ADR 0016).
+//! Lens detection and correction for the UI (`shotseer::lens`, ADR 0016).
 
 use crate::prelude::*;
 
@@ -15,11 +15,11 @@ macro_rules! lens_commands {
 }
 pub(crate) use lens_commands;
 
-/// The photo's lens and what siftshot does about it: the info panel's lens line.
+/// The photo's lens and what shotseer does about it: the info panel's lens line.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn lens_report(path: String) -> Option<siftshot::lens::Report> {
-    tauri::async_runtime::spawn_blocking(move || local_path(&path).and_then(|p| siftshot::lens::report(&p))).await.ok().flatten()
+pub(crate) async fn lens_report(path: String) -> Option<shotseer::lens::Report> {
+    tauri::async_runtime::spawn_blocking(move || local_path(&path).and_then(|p| shotseer::lens::report(&p))).await.ok().flatten()
 }
 
 /// The correction table for the WebGL preview (`lib/glens.ts`), laid out on the picture the
@@ -30,14 +30,14 @@ pub(crate) async fn lens_correction(
     path: String,
     width: u32,
     height: u32,
-    profile: Option<siftshot::develop::Profile>,
-) -> Option<siftshot::lens::model::Correction> {
+    profile: Option<shotseer::develop::Profile>,
+) -> Option<shotseer::lens::model::Correction> {
     tauri::async_runtime::spawn_blocking(move || {
         let p = local_path(&path)?;
         // "Camera JPEG" (ADR 0028) shows the camera's picture, corrected as one.
-        let developed = siftshot::rawdev::develops(&p) && profile != Some(siftshot::develop::Profile::CameraJpeg);
+        let developed = shotseer::rawdev::develops(&p) && profile != Some(shotseer::develop::Profile::CameraJpeg);
         (width > 0 && height > 0)
-            .then(|| siftshot::lens::correction(&p, width as f64 / height as f64, width.max(height), developed))
+            .then(|| shotseer::lens::correction(&p, width as f64 / height as f64, width.max(height), developed))
             .flatten()
     })
     .await
@@ -48,8 +48,8 @@ pub(crate) async fn lens_correction(
 /// Every lens a library (or folder) was shot with, most used first.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn library_lenses(root: String) -> Vec<siftshot::lens::LensUse> {
-    tauri::async_runtime::spawn_blocking(move || local_path(&root).map(|p| siftshot::lens::library_lenses(&p)).unwrap_or_default())
+pub(crate) async fn library_lenses(root: String) -> Vec<shotseer::lens::LensUse> {
+    tauri::async_runtime::spawn_blocking(move || local_path(&root).map(|p| shotseer::lens::library_lenses(&p)).unwrap_or_default())
         .await
         .unwrap_or_default()
 }
@@ -61,9 +61,9 @@ pub(crate) async fn library_lenses(root: String) -> Vec<siftshot::lens::LensUse>
 #[specta::specta]
 pub(crate) async fn person_matte(
     path: String,
-    people: Vec<siftshot::develop::people::PersonRole>,
-) -> Option<siftshot::develop::matte::Wire> {
-    tauri::async_runtime::spawn_blocking(move || local_path(&path).and_then(|p| siftshot::develop::matte::wire(&p, &people)))
+    people: Vec<shotseer::develop::people::PersonRole>,
+) -> Option<shotseer::develop::matte::Wire> {
+    tauri::async_runtime::spawn_blocking(move || local_path(&path).and_then(|p| shotseer::develop::matte::wire(&p, &people)))
         .await
         .ok()
         .flatten()

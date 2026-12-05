@@ -22,7 +22,7 @@ macro_rules! media_commands {
     };
 }
 pub(crate) use media_commands;
-use siftshot::video::{self, Pipeline, VideoInfo};
+use shotseer::video::{self, Pipeline, VideoInfo};
 use std::collections::HashSet;
 use std::io::Read;
 use std::process::{Child, ChildStdout};
@@ -98,7 +98,7 @@ fn allowed(p: &str) -> Option<PathBuf> {
     if being_ejected(&path) {
         return None;
     }
-    matches!(siftshot::media::classify(&path), Some(siftshot::media::Kind::Video)).then_some(path).filter(|p| p.is_file())
+    matches!(shotseer::media::classify(&path), Some(shotseer::media::Kind::Video)).then_some(path).filter(|p| p.is_file())
 }
 
 fn handle(req: tiny_http::Request) {
@@ -329,7 +329,7 @@ fn info_for(path: &Path) -> anyhow::Result<VideoInfo> {
 }
 
 fn storyboard_for(path: &Path) -> anyhow::Result<video::Storyboard> {
-    let cache = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("siftshot").join("storyboards");
+    let cache = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("shotseer").join("storyboards");
     video::storyboard(path, &info_for(path)?, &cache)
 }
 

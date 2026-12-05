@@ -1,11 +1,11 @@
 //! Tethered shooting without controlling the camera: the camera's own FTP transfer sends each
 //! shot as it's taken (Sony: MENU → Network → Transfer/Remote → FTP Transfer Func.; Nikon, Canon
-//! and others likewise; over Wi-Fi, wired LAN or USB), siftshot receives it and files it like a card
+//! and others likewise; over Wi-Fi, wired LAN or USB), shotseer receives it and files it like a card
 //! import. A camera on USB ([`usb`]) and a phone running Shutterdrop ([`phone`]) are the other
 //! sources (one at a time, `TetherSettings::source`); all three land in the same staging folder.
 //!
 //! The FTP server is [libunftp](https://github.com/bolcom/libunftp) (Apache-2.0), see [`serve_on`]:
-//! uploads arrive in `<library>/.siftshot/tether/.incoming` and move into the staging folder only
+//! uploads arrive in `<library>/.shotseer/tether/.incoming` and move into the staging folder only
 //! once complete, so the importer never sees half a file. When uploads pause for a moment, the
 //! [`Importer`] runs the normal import plan in move mode: dated folders (and segments), checksums,
 //! the ledger (so importing the card afterwards skips these shots), RAW+JPEG rules.
@@ -254,7 +254,7 @@ impl Importer {
                     on_batch(b);
                 }
             };
-            // Anything left from last time (siftshot closed mid-shoot) goes in first.
+            // Anything left from last time (shotseer closed mid-shoot) goes in first.
             if has_files(&staging) {
                 run(&on_batch);
             }
@@ -631,7 +631,7 @@ pub fn bind(addr: SocketAddr) -> Result<std::net::TcpListener> {
     }
 }
 
-/// [`serve_on`] with a listener that's already bound: siftshot accepts each camera connection and
+/// [`serve_on`] with a listener that's already bound: shotseer accepts each camera connection and
 /// hands it to libunftp. (The wrong-password lockout lives in [`Control`], so it holds across a
 /// camera's reconnections.) Returns when `control` is stopped.
 pub fn serve_bound(
@@ -682,7 +682,7 @@ pub fn serve_bound_with(
             Box::new(move || CameraFs(unftp_sbe_fs::Filesystem::new(root.clone()).expect("the incoming folder exists"), stall, p2.clone())),
             Arc::new(ConnAuth(auth.clone(), presence.clone())),
         )
-        .greeting("siftshot ready")
+        .greeting("shotseer ready")
         .idle_session_timeout(IDLE.as_secs())
         // Passive only: libunftp's active mode would connect wherever a client's PORT says.
         .active_passive_mode(libunftp::options::ActivePassiveMode::PassiveOnly)
@@ -724,13 +724,13 @@ pub fn serve_bound_with(
                             });
                         }
                         Err(e) => {
-                            tracing::warn!("siftshot: FTP server: {e}");
+                            tracing::warn!("shotseer: FTP server: {e}");
                             presence.closed();
                         }
                     }
                 }
                 // A connection that failed before it was accepted: keep serving the others.
-                Err(e) => tracing::warn!("siftshot: FTP accept: {e}"),
+                Err(e) => tracing::warn!("shotseer: FTP accept: {e}"),
             }
         }
     });

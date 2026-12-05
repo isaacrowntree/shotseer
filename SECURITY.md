@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Please report security issues **privately** through GitHub Security Advisories:
-[Report a vulnerability](https://github.com/isaacrowntree/siftshot/security/advisories/new).
+[Report a vulnerability](https://github.com/isaacrowntree/shotseer/security/advisories/new).
 
 Don't open a public issue for anything security-sensitive. You can expect a first reply within a week. If that
 link doesn't offer a form, open an issue asking for a private contact, without any details of the problem.
@@ -14,9 +14,9 @@ Only the latest release gets security fixes. There is no support commitment befo
 
 ## Threat model
 
-siftshot runs on your own computers, over your own photos.
+shotseer runs on your own computers, over your own photos.
 
-- **Cards and files are untrusted input.** RAW, JPEG, DNG, JPEG XL and MP4 headers are parsed by siftshot's own
+- **Cards and files are untrusted input.** RAW, JPEG, DNG, JPEG XL and MP4 headers are parsed by shotseer's own
   bounded parsers (every size, offset and tag count is checked); video frames are decoded by ffmpeg.
 - **Sync** (main library ⇄ travel computer) listens on port 47821 on the local network. Pairing is SPAKE2 over a
   6-digit code (5 tries per code); afterwards every request and answer is signed with the shared secret (device,
@@ -30,6 +30,6 @@ siftshot runs on your own computers, over your own photos.
   shooting on a network you trust.
 - **Components are downloaded** (ffmpeg, ONNX Runtime, SigLIP 2 and face models) from their publishers (GitHub,
   PyPI, Hugging Face, osxexperts.net) and checked against the SHA-256 they publish before use.
-- **Lightroom.** siftshot reads and, for `merge` and `exports-reorg`, writes a Lightroom Classic catalog (after
+- **Lightroom.** shotseer reads and, for `merge` and `exports-reorg`, writes a Lightroom Classic catalog (after
   backing it up). XMP sidecars are merged, never replaced, and written atomically.
-- **`siftshot://` links and "Open in Siftshot"** accept only local paths, never network shares.
+- **`shotseer://` links and "Open in Shotseer"** accept only local paths, never network shares.

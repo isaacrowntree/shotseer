@@ -3,7 +3,7 @@
 use crate::*;
 use schemars::JsonSchema;
 use serde::Serialize;
-use siftshot::dust;
+use shotseer::dust;
 use std::path::Path;
 
 #[derive(Serialize, JsonSchema)]
@@ -34,7 +34,7 @@ fn days(dir: &Path) -> Vec<PathBuf> {
         .max_depth(2)
         .sort_by_file_name()
         .into_iter()
-        .filter_entry(|e| !siftshot::library::skip_app_dir(e))
+        .filter_entry(|e| !shotseer::library::skip_app_dir(e))
         .flatten()
     {
         if e.file_type().is_dir() && !dust::photos_in(e.path()).is_empty() {

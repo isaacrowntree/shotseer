@@ -126,7 +126,7 @@ fn failed(root: &Path, e: String) -> DoneDto {
 
 /// What to say when a card wouldn't eject after a clean import. On a Mac, pulling a mounted card
 /// gives "Disk Not Ejected Properly" and can leave it needing repair, so the user ejects it in
-/// Finder; Windows' quick removal makes a card Siftshot only read from safe to pull out.
+/// Finder; Windows' quick removal makes a card Shotseer only read from safe to pull out.
 pub(crate) fn eject_note(macos: bool, holder: Option<&str>, verified: bool) -> String {
     let done = if verified { "Everything is copied and verified" } else { "Everything is copied" };
     if macos {
@@ -137,16 +137,16 @@ pub(crate) fn eject_note(macos: bool, holder: Option<&str>, verified: bool) -> S
         format!("The card couldn't be ejected because {who}. {done}. Eject it in your file manager before you take it out.")
     } else {
         let who = holder.map(|h| format!("{h} still has it open")).unwrap_or_else(|| "another program still has it open".into());
-        format!("Windows couldn't eject the card because {who}. {done}, and Siftshot only reads cards, so it's safe to pull out.")
+        format!("Windows couldn't eject the card because {who}. {done}, and Shotseer only reads cards, so it's safe to pull out.")
     }
 }
 
-/// Test hook for the UI test (only under `SIFTSHOT_TEST_INSTANCE`): while the file named by
-/// `SIFTSHOT_TEST_IMPORT_PAUSE` exists, each file that lands waits the milliseconds written in it,
+/// Test hook for the UI test (only under `SHOTSEER_TEST_INSTANCE`): while the file named by
+/// `SHOTSEER_TEST_IMPORT_PAUSE` exists, each file that lands waits the milliseconds written in it,
 /// so a step can leave the page, cancel or watch progress mid-import, deterministically.
 fn test_pause() -> Option<plan::Landed> {
-    std::env::var_os("SIFTSHOT_TEST_INSTANCE")?;
-    let file = PathBuf::from(std::env::var_os("SIFTSHOT_TEST_IMPORT_PAUSE")?);
+    std::env::var_os("SHOTSEER_TEST_INSTANCE")?;
+    let file = PathBuf::from(std::env::var_os("SHOTSEER_TEST_IMPORT_PAUSE")?);
     Some(Box::new(move |_| {
         if let Some(ms) = std::fs::read_to_string(&file).ok().and_then(|s| s.trim().parse::<u64>().ok()) {
             std::thread::sleep(Duration::from_millis(ms.min(60_000)));
@@ -230,14 +230,14 @@ pub(crate) fn start_import(
     if let Some(want) = card_id.filter(|w| !w.is_empty())
         && card_info(&root).id != want
     {
-        return Err("A different card is in the reader now. Siftshot opens it on its own page; import from there.".into());
+        return Err("A different card is in the reader now. Shotseer opens it on its own page; import from there.".into());
     }
     // Claim the one import/merge slot atomically (two clicks, or an import racing a merge).
     let progress = Arc::new(Progress { landed: test_pause(), ..Default::default() });
     {
         let mut slot = state.progress.lock().unwrap_or_else(|p| p.into_inner());
         if QUITTING.load(Ordering::SeqCst) {
-            return Err("Siftshot is quitting.".into());
+            return Err("Shotseer is quitting.".into());
         }
         if slot.is_some() {
             return Err("An import or merge is already running.".into());
@@ -360,7 +360,7 @@ pub(crate) fn start_import(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn save_import_log(app: AppHandle, text: String) -> Res<Option<String>> {
-    let picked = app.dialog().file().set_title("Save import log").set_file_name("Siftshot import log.txt").blocking_save_file();
+    let picked = app.dialog().file().set_title("Save import log").set_file_name("Shotseer import log.txt").blocking_save_file();
     leave_cards(); // the dialog may have changed our working directory
     let Some(path) = picked.and_then(|p| p.into_path().ok()) else { return Ok(None) };
     std::fs::write(&path, text).map_err(err)?;
@@ -435,7 +435,7 @@ mod tests {
     fn windows_keeps_safe_to_pull_out() {
         assert_eq!(
             eject_note(false, None, true),
-            "Windows couldn't eject the card because another program still has it open. Everything is copied and verified, and Siftshot only reads cards, so it's safe to pull out."
+            "Windows couldn't eject the card because another program still has it open. Everything is copied and verified, and Shotseer only reads cards, so it's safe to pull out."
         );
     }
 }

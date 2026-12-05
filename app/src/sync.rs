@@ -22,14 +22,14 @@ pub(crate) use sync_commands;
 
 // ---------- main library ⇄ travel machine ----------
 
-/// May Siftshot use the local network (Bonjour, the sync server, finding peers) for `what`? Always, except
-/// in a UI test (`SIFTSHOT_TEST_INSTANCE`) that hasn't asked for it with `SIFTSHOT_TEST_NETWORK=1`: macOS
+/// May Shotseer use the local network (Bonjour, the sync server, finding peers) for `what`? Always, except
+/// in a UI test (`SHOTSEER_TEST_INSTANCE`) that hasn't asked for it with `SHOTSEER_TEST_NETWORK=1`: macOS
 /// asks the user before an app touches the local network, and a test must never trigger that. Every use is
-/// logged as `siftshot: local network: <what>` so the UI test can assert there was none.
+/// logged as `shotseer: local network: <what>` so the UI test can assert there was none.
 pub(crate) fn local_network(what: &str) -> bool {
-    let allowed = std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_none() || std::env::var_os("SIFTSHOT_TEST_NETWORK").is_some();
+    let allowed = std::env::var_os("SHOTSEER_TEST_INSTANCE").is_none() || std::env::var_os("SHOTSEER_TEST_NETWORK").is_some();
     if allowed {
-        tracing::info!("siftshot: local network: {what}");
+        tracing::info!("shotseer: local network: {what}");
     }
     allowed
 }
@@ -39,15 +39,15 @@ pub(crate) fn local_network(what: &str) -> bool {
 pub(crate) async fn sync_status() -> Res<SyncStatus> {
     tauri::async_runtime::spawn_blocking(|| {
         let s = Settings::load();
-        let me = siftshot::config::device_id();
-        let travel = s.sync.role == siftshot::config::Role::Travel;
-        let main = s.sync.role == siftshot::config::Role::Main;
-        let (pending_files, pending_bytes) = if travel && !s.sync.peers.is_empty() { siftshot::sync::pending(&s) } else { (0, 0) };
+        let me = shotseer::config::device_id();
+        let travel = s.sync.role == shotseer::config::Role::Travel;
+        let main = s.sync.role == shotseer::config::Role::Main;
+        let (pending_files, pending_bytes) = if travel && !s.sync.peers.is_empty() { shotseer::sync::pending(&s) } else { (0, 0) };
         let folders = [("photos", &s.photos.dest), ("videos", &s.videos.dest)]
             .into_iter()
             .filter_map(|(st, d)| {
                 let d = d.as_ref()?;
-                Some(SyncFolder { stream: st.into(), path: d.display().to_string(), present: siftshot::sync::usable_root(d) })
+                Some(SyncFolder { stream: st.into(), path: d.display().to_string(), present: shotseer::sync::usable_root(d) })
             })
             .collect();
         SyncStatus {
@@ -55,13 +55,13 @@ pub(crate) async fn sync_status() -> Res<SyncStatus> {
             name: s.sync.device_name.clone(),
             peers: s.sync.peers.iter().map(|p| SyncPeer { id: p.id.clone(), name: p.name.clone(), addr: p.addr.clone() }).collect(),
             found: if local_network("Bonjour browse") {
-                siftshot::sync::discover(2).into_iter().filter(|f| f.id != me).collect()
+                shotseer::sync::discover(2).into_iter().filter(|f| f.id != me).collect()
             } else {
                 vec![]
             },
             keep: s.sync.keep,
             keep_days: s.sync.keep_days,
-            last: travel.then(siftshot::sync::load_last).flatten().map(|r| SyncDone::from_report(&r, s.sync.keep_days)),
+            last: travel.then(shotseer::sync::load_last).flatten().map(|r| SyncDone::from_report(&r, s.sync.keep_days)),
             pending_files,
             pending_bytes,
             addresses: if main && local_network("this computer's address") { local_addresses() } else { vec![] },
@@ -75,7 +75,7 @@ pub(crate) async fn sync_status() -> Res<SyncStatus> {
 /// This computer's address on the local network, as a travel machine would type it. A UDP
 /// "connect" sends nothing; it only asks the OS which interface it would use.
 fn local_addresses() -> Vec<String> {
-    let port = siftshot::sync::port();
+    let port = shotseer::sync::port();
     std::net::UdpSocket::bind("0.0.0.0:0")
         .and_then(|u| {
             u.connect("192.0.2.1:9")?; // TEST-NET-1: never routed anywhere real
@@ -92,7 +92,7 @@ pub(crate) fn apply_role(app: &AppHandle) {
     let s = Settings::load();
     let state = app.state::<AppState>();
     let mut mdns = state.mdns.lock().unwrap_or_else(|p| p.into_inner());
-    if s.sync.role != siftshot::config::Role::Main {
+    if s.sync.role != shotseer::config::Role::Main {
         *mdns = None; // stop advertising; the server refuses requests while not main
         return;
     }
@@ -110,15 +110,15 @@ pub(crate) fn apply_role(app: &AppHandle) {
     let (pair, app2) = (state.pair.clone(), app.clone());
     std::thread::spawn(move || {
         let app3 = app2.clone();
-        let events = Arc::new(move |e: siftshot::sync::ServerEvent| {
-            if matches!(e, siftshot::sync::ServerEvent::Received { existed: false, .. }) {
+        let events = Arc::new(move |e: shotseer::sync::ServerEvent| {
+            if matches!(e, shotseer::sync::ServerEvent::Received { existed: false, .. }) {
                 spawn_indexer(app3.clone());
             }
             let _ = SyncServerEvent(e).emit(&app3);
         });
         let app4 = app2.clone();
         // Advertise only once the port is ours, so travel machines never find a library that isn't listening.
-        let r = siftshot::sync::serve(pair, events, move || match siftshot::sync::advertise(&Settings::load()) {
+        let r = shotseer::sync::serve(pair, events, move || match shotseer::sync::advertise(&Settings::load()) {
             Ok(d) => *app4.state::<AppState>().mdns.lock().unwrap_or_else(|p| p.into_inner()) = Some(mdns_sd_handle::Handle(d)),
             Err(e) => {
                 let _ = SyncErrorEvent(format!("Couldn't announce on the network: {e:#}")).emit(&app4);
@@ -137,9 +137,9 @@ pub(crate) fn apply_role(app: &AppHandle) {
 #[specta::specta]
 pub(crate) fn set_sync(
     app: AppHandle,
-    role: siftshot::config::Role,
+    role: shotseer::config::Role,
     name: Option<String>,
-    keep: Option<siftshot::config::Keep>,
+    keep: Option<shotseer::config::Keep>,
     keep_days: Option<u32>,
 ) -> Res<()> {
     let mut s = Settings::load();
@@ -154,8 +154,8 @@ pub(crate) fn set_sync(
         s.sync.keep = k;
     }
     s.save().map_err(err)?;
-    if role == siftshot::config::Role::Main {
-        siftshot::sync::mark_main_libraries(&s).map_err(err)?;
+    if role == shotseer::config::Role::Main {
+        shotseer::sync::mark_main_libraries(&s).map_err(err)?;
     }
     apply_role(&app);
     Ok(())
@@ -184,7 +184,7 @@ pub(crate) fn sync_forget(id: String) -> Res<()> {
     s.sync.peers.retain(|p| p.id != id);
     s.save().map_err(err)?;
     if s.sync.peers.is_empty() {
-        siftshot::sync::clear_last();
+        shotseer::sync::clear_last();
     }
     Ok(())
 }
@@ -196,7 +196,7 @@ pub(crate) async fn pair_with(addr: String, code: String) -> Res<String> {
     if !local_network("pair with the main library") {
         return Err("The local network is off in this test run.".into());
     }
-    tauri::async_runtime::spawn_blocking(move || siftshot::sync::pair(&addr, &code).map(|p| p.name).map_err(err)).await.map_err(err)?
+    tauri::async_runtime::spawn_blocking(move || shotseer::sync::pair(&addr, &code).map(|p| p.name).map_err(err)).await.map_err(err)?
 }
 
 /// Travel machine: send everything new to the main library (progress events, then sync-done).
@@ -225,11 +225,11 @@ pub(crate) fn sync_push(app: AppHandle, state: State<AppState>) -> Res<()> {
         let Some(peer) = s.sync.peers.first().cloned() else {
             return done(blank(String::new(), "Not paired with a main library yet.".into()));
         };
-        let Some(addr) = local_network("find the main library").then(|| siftshot::sync::locate(&peer)).flatten() else {
+        let Some(addr) = local_network("find the main library").then(|| shotseer::sync::locate(&peer)).flatten() else {
             return done(blank(peer.name.clone(), format!("Can't reach {} right now.", peer.name)));
         };
         let mut last = std::time::Instant::now();
-        let r = siftshot::sync::push(
+        let r = shotseer::sync::push(
             &addr,
             &peer,
             &s,
@@ -251,8 +251,8 @@ pub(crate) fn sync_push(app: AppHandle, state: State<AppState>) -> Res<()> {
         match r {
             Ok(rep) => {
                 // Kept on disk: the freeing choice survives a restart.
-                if let Err(e) = siftshot::sync::save_last(&rep) {
-                    tracing::warn!("siftshot: couldn't keep the sync report: {e:#}");
+                if let Err(e) = shotseer::sync::save_last(&rep) {
+                    tracing::warn!("shotseer: couldn't keep the sync report: {e:#}");
                 }
                 done(SyncDone::from_report(&rep, s.sync.keep_days));
             }
@@ -272,26 +272,26 @@ pub(crate) fn sync_cancel(state: State<AppState>) {
 /// (the choice is saved for next time). The kept report then lists only what's still here.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn sync_free(keep: siftshot::config::Keep) -> Res<siftshot::sync::Freed> {
+pub(crate) async fn sync_free(keep: shotseer::config::Keep) -> Res<shotseer::sync::Freed> {
     tauri::async_runtime::spawn_blocking(move || {
         let mut s = Settings::load();
         s.sync.keep = keep;
         s.save().map_err(err)?;
-        if keep == siftshot::config::Keep::All {
-            return Ok(siftshot::sync::Freed::default());
+        if keep == shotseer::config::Keep::All {
+            return Ok(shotseer::sync::Freed::default());
         }
-        let rep = siftshot::sync::load_last().ok_or("Send to the main library first: there's nothing it has confirmed yet.")?;
+        let rep = shotseer::sync::load_last().ok_or("Send to the main library first: there's nothing it has confirmed yet.")?;
         let peer = s.sync.peers.first().cloned().ok_or("Not paired with a main library.")?;
         // The main library must be here to confirm, file by file, that it has each one right now.
-        let addr = local_network("find the main library").then(|| siftshot::sync::locate(&peer)).flatten().ok_or_else(|| {
+        let addr = local_network("find the main library").then(|| shotseer::sync::locate(&peer)).flatten().ok_or_else(|| {
             Problem::said(format!("Can't reach {} right now, so nothing was deleted. Free space when it's on this network.", peer.name))
         })?;
-        let r = siftshot::sync::free(&addr, &peer, &rep, keep, s.sync.keep_days).map_err(err)?;
-        let left = siftshot::sync::after_free(&rep);
+        let r = shotseer::sync::free(&addr, &peer, &rep, keep, s.sync.keep_days).map_err(err)?;
+        let left = shotseer::sync::after_free(&rep);
         if left.sent.is_empty() {
-            siftshot::sync::clear_last();
+            shotseer::sync::clear_last();
         } else {
-            siftshot::sync::save_last(&left).map_err(err)?;
+            shotseer::sync::save_last(&left).map_err(err)?;
         }
         Ok(r)
     })
@@ -301,17 +301,17 @@ pub(crate) async fn sync_free(keep: siftshot::config::Keep) -> Res<siftshot::syn
 
 /// Travel machine: every few minutes, see whether the main library is on this network.
 pub(crate) fn spawn_home_watch(app: AppHandle) {
-    if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() {
+    if std::env::var_os("SHOTSEER_TEST_INSTANCE").is_some() {
         return;
     }
     std::thread::spawn(move || {
         let mut was_home = false;
         loop {
             let s = Settings::load();
-            if s.sync.role == siftshot::config::Role::Travel
+            if s.sync.role == shotseer::config::Role::Travel
                 && let Some(peer) = s.sync.peers.first()
             {
-                let home = siftshot::sync::locate(peer).is_some();
+                let home = shotseer::sync::locate(peer).is_some();
                 if home && !was_home {
                     let _ = MainFoundEvent(peer.name.clone()).emit(&app);
                 }

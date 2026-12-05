@@ -29,34 +29,34 @@ One suite of named steps, one driver abstraction (`e2e/src/lib.rs`, `Session`), 
 | run by | `cargo xtask e2e` | `cargo xtask e2e` | `cargo xtask e2e --linux` (OrbStack/Docker container, Xvfb) |
 
 - **The bridge** (`app/src/e2e_bridge.rs`) exists only with the cargo feature `e2e`, which `cargo xtask e2e` turns
-  on for macOS and nothing else does. It starts only under `SIFTSHOT_TEST_INSTANCE` with a random token of at
+  on for macOS and nothing else does. It starts only under `SHOTSEER_TEST_INSTANCE` with a random token of at
   least 32 characters from the test, listens on 127.0.0.1 on a random port, and requires the token and a
   127.0.0.1 `Host` on every request. It evaluates JavaScript in the page (`eval` plus an answer the page posts
   back), takes screenshots with WKWebView's `takeSnapshot` (no screen-recording permission), and reports the
   window's position. It never sends input. `cargo xtask package` refuses any binary containing the bridge's
   marker string (tested in xtask).
-- **Input on macOS** is real. Keys are CGEvents posted with `CGEventPostToPid` to Siftshot's process, so AppKit
+- **Input on macOS** is real. Keys are CGEvents posted with `CGEventPostToPid` to Shotseer's process, so AppKit
   handles them like typing (menu key equivalents such as ⌘Z first, then the key window), and a keystroke can
   never land in another app if the owner switches windows during a run. Clicks are AppKit mouse events the
   bridge hands to `NSApp.sendEvent`, the path a click takes after the window server, so WebKit treats them as a
   person's (trusted events; it focuses, or doesn't, as it decides). Mouse CGEvents posted to a process are
   dropped by AppKit (tested), and system-wide ones would move the owner's pointer and click whatever is on
-  top, so they are only an opt-in (`SIFTSHOT_E2E_MAC_INPUT=hid`) for an idle Mac. Posting key events needs the
+  top, so they are only an opt-in (`SHOTSEER_E2E_MAC_INPUT=hid`) for an idle Mac. Posting key events needs the
   Accessibility permission for the app the test runs from; the test checks `AXIsProcessTrusted` and names that
   app when it's missing. We never work around TCC.
-- **The macOS app runs as its own bundle**, `Siftshot-e2e.app` (`io.github.siftshot.e2e`, never the real app's
+- **The macOS app runs as its own bundle**, `Shotseer-e2e.app` (`io.github.shotseer.e2e`, never the real app's
   id), opened through LaunchServices (`open -n --env …`): macOS lets only an app opened that way, or by the user,
   become the active app, and keys go to the active app's window. It's signed with the same local identity as
-  `package` (`~/.siftshot-signing`), so any privacy grant sticks across test builds. The Mac must be unlocked and
+  `package` (`~/.shotseer-signing`), so any privacy grant sticks across test builds. The Mac must be unlocked and
   left alone during a run; the test says so when the window can't become active. The test stops the app it
   opened (TERM, wait, KILL) however it ends, and first stops stale instances of that bundle path only.
-- **No local network under test**: with `SIFTSHOT_TEST_INSTANCE`, Bonjour, the sync server and finding or pairing
-  with peers are off (unless `SIFTSHOT_TEST_NETWORK=1`) and the tether receiver listens on loopback, so a run never
-  raises macOS's Local Network prompt. The app logs every use (`siftshot: local network: …`) and the macOS route
+- **No local network under test**: with `SHOTSEER_TEST_INSTANCE`, Bonjour, the sync server and finding or pairing
+  with peers are off (unless `SHOTSEER_TEST_NETWORK=1`) and the tether receiver listens on loopback, so a run never
+  raises macOS's Local Network prompt. The app logs every use (`shotseer: local network: …`) and the macOS route
   fails if its log has one.
 - **Isolation**: every route writes only under its fixture folder (`run/`: settings, libraries, screenshots, and
-  on macOS/Linux `HOME` for the data and cache folders), runs the app with `SIFTSHOT_TEST_INSTANCE=1`, sees only
-  the test card (`SIFTSHOT_CARD_ROOTS`), and unmounts only the card it mounted. `cargo xtask e2e` holds a lock
+  on macOS/Linux `HOME` for the data and cache folders), runs the app with `SHOTSEER_TEST_INSTANCE=1`, sees only
+  the test card (`SHOTSEER_CARD_ROOTS`), and unmounts only the card it mounted. `cargo xtask e2e` holds a lock
   per fixture folder, so runs from parallel worktrees queue instead of colliding.
 - **Known bugs** are steps under `xfail!(ctx, "R13", step, recover)`: they must fail until the fix lands. A marked
   step that passes fails the run, so the fixing stream removes the mark in the same change.

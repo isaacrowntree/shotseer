@@ -10,20 +10,20 @@ fn main() {
     let (dir, out) = (Path::new(&a[1]), Path::new(&a[2]));
     std::fs::create_dir_all(out).unwrap();
     let t = Instant::now();
-    let d = siftshot::dust::day(dir, None, false).unwrap();
+    let d = shotseer::dust::day(dir, None, false).unwrap();
     eprintln!("detect {:.2}s", t.elapsed().as_secs_f32());
     println!("{}", serde_json::to_string(&vec![&d]).unwrap());
     let specks: Vec<_> = d.bodies.iter().flat_map(|b| b.specks.clone()).collect();
-    let photos = siftshot::dust::photos_in(dir);
+    let photos = shotseer::dust::photos_in(dir);
     let t = Instant::now();
     let n: Vec<(usize, usize)> = photos
         .par_iter()
         .with_max_len(1)
         .map(|p| {
-            let spots = siftshot::dust::fix::photo_spots(p, &specks).unwrap_or_default();
+            let spots = shotseer::dust::fix::photo_spots(p, &specks).unwrap_or_default();
             let healed = spots.iter().filter(|s| s.heal.is_some()).count();
-            let e = siftshot::develop::Edit { spots: spots.clone(), ..Default::default() };
-            let img = siftshot::develop::render(p, &e, 16384).unwrap();
+            let e = shotseer::develop::Edit { spots: spots.clone(), ..Default::default() };
+            let img = shotseer::develop::render(p, &e, 16384).unwrap();
             img.save(out.join(p.file_stem().unwrap()).with_extension("png")).unwrap(); // lossless: only the removal differs
             (spots.len(), healed)
         })

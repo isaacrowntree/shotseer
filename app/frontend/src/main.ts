@@ -5,12 +5,12 @@ import { platform } from "./lib/format";
 import { mark, perfStart } from "./lib/perf";
 
 // Frontend errors are collected for the UI tests (and shown at the bottom of the window).
-const w = window as unknown as { __siftshotErrors: string[] };
-w.__siftshotErrors = [];
-addEventListener("error", (e) => w.__siftshotErrors.push(String(e.message)));
-addEventListener("unhandledrejection", (e) => w.__siftshotErrors.push(String(e.reason)));
+const w = window as unknown as { __shotseerErrors: string[] };
+w.__shotseerErrors = [];
+addEventListener("error", (e) => w.__shotseerErrors.push(String(e.message)));
+addEventListener("unhandledrejection", (e) => w.__shotseerErrors.push(String(e.reason)));
 document.documentElement.classList.add(platform);
 
-perfStart(); // SIFTSHOT_PERF trace and scenario (no-op otherwise)
+perfStart(); // SHOTSEER_PERF trace and scenario (no-op otherwise)
 mount(App, { target: document.getElementById("app")! });
 mark("app_mounted");

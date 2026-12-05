@@ -1,4 +1,4 @@
-// Siftshot desktop app: tray + one window (import view, library browser, settings).
+// Shotseer desktop app: tray + one window (import view, library browser, settings).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod ai;
@@ -36,30 +36,30 @@ mod updates;
 
 use prelude::*;
 
-/// Started as `siftshot` (lowercase) means the CLI was wanted: on a case-insensitive disk (macOS,
-/// Windows) a build's `target/release/siftshot` and this app's `Siftshot` are one file, so building
+/// Started as `shotseer` (lowercase) means the CLI was wanted: on a case-insensitive disk (macOS,
+/// Windows) a build's `target/release/shotseer` and this app's `Shotseer` are one file, so building
 /// the app replaces the CLI there, and running it would open the app (and start tethering) instead
-/// of answering. The installed app is always started as `Siftshot`. Hand over to the CLI the build
-/// sets aside (`target/siftshot-cli`, see xtask) when it's there; else say what happened.
+/// of answering. The installed app is always started as `Shotseer`. Hand over to the CLI the build
+/// sets aside (`target/shotseer-cli`, see xtask) when it's there; else say what happened.
 fn cli_by_mistake() {
     let Some(arg0) = std::env::args_os().next() else { return };
     let p = std::path::PathBuf::from(&arg0);
     let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    if stem != "siftshot" {
+    if stem != "shotseer" {
         return;
     }
     let exe = std::env::current_exe().unwrap_or(p);
-    let aside = exe.parent().and_then(|d| d.parent()).map(|t| t.join(if cfg!(windows) { "siftshot-cli.exe" } else { "siftshot-cli" }));
+    let aside = exe.parent().and_then(|d| d.parent()).map(|t| t.join(if cfg!(windows) { "shotseer-cli.exe" } else { "shotseer-cli" }));
     if let Some(cli) = aside.filter(|c| c.is_file()) {
         let status = std::process::Command::new(&cli).args(std::env::args_os().skip(1)).status();
         match status {
             Ok(s) => std::process::exit(s.code().unwrap_or(1)),
-            Err(e) => eprintln!("siftshot: couldn't run {}: {e}", cli.display()),
+            Err(e) => eprintln!("shotseer: couldn't run {}: {e}", cli.display()),
         }
     } else {
         eprintln!(
-            "siftshot: this is the Siftshot app, not the CLI: on this disk the two share a file name, and building the \
-             app replaced the CLI. Run `cargo build --release --bin siftshot` again, or use target/siftshot-cli after \
+            "shotseer: this is the Shotseer app, not the CLI: on this disk the two share a file name, and building the \
+             app replaced the CLI. Run `cargo build --release --bin shotseer` again, or use target/shotseer-cli after \
              `cargo xtask mac-install`."
         );
     }
@@ -76,12 +76,12 @@ pub(crate) struct AppState {
     /// dropped when that card leaves or another card takes its place.
     pub(crate) scans: Mutex<HashMap<PathBuf, CardScan>>,
     pub(crate) progress: Mutex<Option<Arc<Progress>>>,
-    pub(crate) merge_plan: Mutex<Option<(siftshot::merge::MergePlan, siftshot::merge::MergeOptions, Option<PathBuf>)>>,
-    /// A file/folder asked to be opened (Explorer menu, siftshot:// link) before the UI was ready.
+    pub(crate) merge_plan: Mutex<Option<(shotseer::merge::MergePlan, shotseer::merge::MergeOptions, Option<PathBuf>)>>,
+    /// A file/folder asked to be opened (Explorer menu, shotseer:// link) before the UI was ready.
     pub(crate) pending_open: Mutex<Option<open::OpenRequest>>,
-    pub(crate) cull_cache: Mutex<Option<siftshot::cull::Cache>>,
+    pub(crate) cull_cache: Mutex<Option<shotseer::cull::Cache>>,
     /// Main library: the pairing code window and the Bonjour advertisement (kept alive while main).
-    pub(crate) pair: Arc<Mutex<siftshot::sync::PairWindow>>,
+    pub(crate) pair: Arc<Mutex<shotseer::sync::PairWindow>>,
     pub(crate) mdns: Mutex<Option<mdns_sd_handle::Handle>>,
     pub(crate) sync_cancel: Arc<std::sync::atomic::AtomicBool>,
     /// The camera FTP receiver (tethered shooting).
@@ -100,7 +100,7 @@ pub(crate) mod mdns_sd_handle {
 
 /// Every command's result: a failure is a [`Problem`] (ADR 0030), worded by the UI's messages table.
 pub(crate) type Res<T> = Result<T, Problem>;
-pub(crate) use siftshot::problem::{Problem, ProblemKind};
+pub(crate) use shotseer::problem::{Problem, ProblemKind};
 /// Any error as a [`Problem`]: classified by its kind, the raw chain kept for Details.
 pub(crate) fn err<E: Into<anyhow::Error>>(e: E) -> Problem {
     Problem::of(&e.into())
@@ -140,22 +140,22 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
         .events(events::all())
         // Tables defined once in Rust (stream D): the develop panel's sliders, the process versions
         // gldevelop.ts mirrors, the export presets and the copy dialog's tools.
-        .constant("SLIDERS", siftshot::develop::SLIDERS)
-        .constant("PROCESSES", siftshot::develop::PROCESSES)
-        .constant("PROCESS", siftshot::develop::PROCESS)
-        .constant("EXPORT_PRESETS", siftshot::develop::export::PRESETS)
-        .constant("COPY_TOOLS", siftshot::develop::history::COPY_TOOLS)
-        // The file formats Siftshot knows, by extension (media::FORMATS).
-        .constant("MEDIA_FORMATS", siftshot::media::FORMATS)
+        .constant("SLIDERS", shotseer::develop::SLIDERS)
+        .constant("PROCESSES", shotseer::develop::PROCESSES)
+        .constant("PROCESS", shotseer::develop::PROCESS)
+        .constant("EXPORT_PRESETS", shotseer::develop::export::PRESETS)
+        .constant("COPY_TOOLS", shotseer::develop::history::COPY_TOOLS)
+        // The file formats Shotseer knows, by extension (media::FORMATS).
+        .constant("MEDIA_FORMATS", shotseer::media::FORMATS)
         // Sizes and counts are far below 2^53; they've always been plain numbers in the UI.
         .dangerously_cast_bigints_to_number()
-        // Floats as `number`: siftshot never sends NaN or infinity (serde_json would make them null).
+        // Floats as `number`: shotseer never sends NaN or infinity (serde_json would make them null).
         .semantic_types(specta_typescript::semantic::Configuration::empty().enable_lossless_floats())
 }
 
 fn main() {
     cli_by_mistake();
-    perf::init(); // SIFTSHOT_PERF trace (no-op when unset)
+    perf::init(); // SHOTSEER_PERF trace (no-op when unset)
     // Velopack's install / update / uninstall hooks run (and exit) here, before anything else.
     update::velopack_hooks(unregister_explorer_menu, cli_on_path);
     if std::env::args().any(|a| a == "--update-now") {
@@ -178,13 +178,13 @@ fn main() {
     let specta = specta();
 
     let mut builder = tauri::Builder::default();
-    // One Siftshot at a time, except under test (SIFTSHOT_TEST_INSTANCE), so UI tests never touch the user's running app.
-    if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_none() {
+    // One Shotseer at a time, except under test (SHOTSEER_TEST_INSTANCE), so UI tests never touch the user's running app.
+    if std::env::var_os("SHOTSEER_TEST_INSTANCE").is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            // A second launch (Explorer menu, link) hands its arguments to the running Siftshot.
-            // siftshot:// links also reach the deep-link plugin's on_open_url (single-instance's
+            // A second launch (Explorer menu, link) hands its arguments to the running Shotseer.
+            // shotseer:// links also reach the deep-link plugin's on_open_url (single-instance's
             // deep-link feature), which handles them: skip them here so a link opens once.
-            let is_link = |a: &String| a.trim().trim_matches('"').get(..9).is_some_and(|s| s.eq_ignore_ascii_case("siftshot:"));
+            let is_link = |a: &String| a.trim().trim_matches('"').get(..9).is_some_and(|s| s.eq_ignore_ascii_case("shotseer:"));
             let had_link = args.iter().skip(1).any(is_link);
             let args: Vec<String> = args.into_iter().skip(1).filter(|a| !is_link(a)).collect();
             // Checking a path touches the disk (a sleeping drive takes seconds): off the main thread.
@@ -204,7 +204,7 @@ fn main() {
     if let Some(p) = perf::plugin() {
         builder = builder.plugin(p);
     }
-    // Siftshot can't run without its window: a failure here panics into the crash report (logging.rs).
+    // Shotseer can't run without its window: a failure here panics into the crash report (logging.rs).
     #[expect(clippy::expect_used, reason = "nothing to fall back to: the crash handler reports it")]
     builder
         .plugin(tauri_plugin_deep_link::init())
@@ -235,7 +235,7 @@ fn main() {
             e2e_bridge::start(app.handle());
             // Only a real install registers itself with the OS (a dev build or a test run must never
             // repoint the user's links, menus or login item at itself).
-            let real = update::installed() && std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_none();
+            let real = update::installed() && std::env::var_os("SHOTSEER_TEST_INSTANCE").is_none();
             // Keep "Start with Windows" pointing at this install (the installer's path, kept across updates).
             #[cfg(not(target_os = "macos"))]
             if real {
@@ -273,9 +273,9 @@ fn main() {
                 .icon(tray_icon)
                 .icon_as_template(cfg!(target_os = "macos"))
                 .tooltip(if update::pending() == Default::default() {
-                    "Siftshot: waiting for a camera card"
+                    "Shotseer: waiting for a camera card"
                 } else {
-                    "Siftshot: updates available"
+                    "Shotseer: updates available"
                 })
                 .menu(&menu)
                 // macOS: a menu bar extra opens its menu on click. Windows: click opens the window, right-click the menu.
@@ -334,7 +334,7 @@ fn main() {
             Ok(())
         })
         .on_window_event(|w, e| {
-            // Closing the window keeps siftshot in the tray, watching for cards.
+            // Closing the window keeps shotseer in the tray, watching for cards.
             if let WindowEvent::CloseRequested { api, .. } = e {
                 api.prevent_close();
                 // The first time, the window stays and says so (stream ONBOARD, J1-07).
@@ -346,16 +346,16 @@ fn main() {
             }
         })
         .build(perf::context(tauri::generate_context!()))
-        .expect("error while building siftshot")
+        .expect("error while building shotseer")
         .run(move |_app, _event| {
             // Quitting mid-import lets the file being copied finish (no half file, a correct ledger):
-            // Siftshot's own Quit and app.exit arrive as ExitRequested (held while it finishes);
+            // Shotseer's own Quit and app.exit arrive as ExitRequested (held while it finishes);
             // macOS's terminate (⌘Q, Dock › Quit, logout, restart) and Windows' session end arrive
             // only as Exit, just before the process ends, so that one waits right there.
             match &_event {
                 tauri::RunEvent::ExitRequested { api, .. } => on_exit_requested(_app, api),
                 tauri::RunEvent::Exit => {
-                    mobile::stop_for_exit(); // cloudflared ends with Siftshot
+                    mobile::stop_for_exit(); // cloudflared ends with Shotseer
                     finish_for_exit(_app)
                 }
                 _ => {}
@@ -373,7 +373,7 @@ fn main() {
                 show_main(_app);
             }
             // macOS delivers Finder "Open With" and double-clicks as Opened events, not arguments.
-            // Only file:// here: siftshot:// links arrive as Opened too, and the deep-link plugin
+            // Only file:// here: shotseer:// links arrive as Opened too, and the deep-link plugin
             // already hands those to on_open_url.
             // As on Windows' command line: checked off the main thread (a sleeping drive takes seconds).
             #[cfg(target_os = "macos")]

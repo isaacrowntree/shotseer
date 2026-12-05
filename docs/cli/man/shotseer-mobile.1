@@ -1,0 +1,35 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-mobile 1  "mobile " 
+.SH NAME
+shotseer\-mobile \- The phone library: the library on a phone on the same network, to browse and share (Settings ▸ Phone)
+.SH SYNOPSIS
+\fBshotseer mobile\fR [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+The phone library: the library on a phone on the same network, to browse and share (Settings ▸ Phone)
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH SUBCOMMANDS
+.TP
+shotseer\-mobile\-status(1)
+On or off, its address, the certificate, what the app reports and the paired phones
+.TP
+shotseer\-mobile\-on(1)
+Serve the library to paired phones (the app does, while it\*(Aqs open)
+.TP
+shotseer\-mobile\-off(1)
+Stop serving it (paired phones stay paired)
+.TP
+shotseer\-mobile\-pair(1)
+Show a pairing QR code and code (once, for 10 minutes)
+.TP
+shotseer\-mobile\-qr(1)
+The QR code: the pairing address while a code is shown, else the library\*(Aqs address
+.TP
+shotseer\-mobile\-forget(1)
+Forget this computer: switch the phone library off, remove its tunnel and names at Cloudflare (through the DNS broker), revoke every paired phone, delete its keychain entries, certificate and ACME accounts, and make a new address for next time. Asks first
+.TP
+shotseer\-mobile\-revoke(1)
+Revoke a paired phone (by name or id), or every one with \-\-all. Asks first

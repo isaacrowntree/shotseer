@@ -1,15 +1,15 @@
 //! Publishing (ADR 0021 §3): picks or a selection go to a web destination, Nexxara first
 //! ([`nexxara`]), behind one [`Publisher`] trait so other destinations can follow.
 //!
-//! - Sign-in is a device code: Siftshot shows a code and opens the destination's page, the user
-//!   approves there while signed in, and Siftshot receives a revocable token that only uploads. The
+//! - Sign-in is a device code: Shotseer shows a code and opens the destination's page, the user
+//!   approves there while signed in, and Shotseer receives a revocable token that only uploads. The
 //!   token lives in the OS keychain ([`secrets`]).
 //! - A publish is a [`Job`] saved beside the settings (`publish-jobs/<id>.json`) after every batch,
 //!   so an interrupted one resumes: what's done is skipped, the rest goes again, and the
 //!   destination's idempotency key (the content hash) keeps a re-sent photo from being added twice.
 //! - What's sent is chosen per job ([`SendAs`]: the original, or a JPEG rendered with the photo's
 //!   edit into a temporary folder) with the metadata the user ticked ([`Share`]), read from
-//!   Siftshot's own stores ([`gather`]). Local files are only ever read.
+//!   Shotseer's own stores ([`gather`]). Local files are only ever read.
 //! - Every request retries with backoff on network errors, 429 and 5xx ([`retry`]); a job can be
 //!   cancelled between and during files; each file ends with its own result.
 
@@ -49,23 +49,23 @@ impl Cancel {
     }
 }
 
-/// What the user enters on the destination's page to let Siftshot in.
+/// What the user enters on the destination's page to let Shotseer in.
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 pub struct DeviceCode {
     pub user_code: String,
-    /// The page to approve on, and the same with the code filled in (what Siftshot opens).
+    /// The page to approve on, and the same with the code filled in (what Shotseer opens).
     pub verification_uri: String,
     pub verification_uri_complete: String,
     pub expires_in: u32,
     /// Seconds between checks (the destination may ask for slower).
     pub interval: u32,
-    /// Secret: only Siftshot exchanges it for the token.
+    /// Secret: only Shotseer exchanges it for the token.
     #[serde(skip_serializing, default)]
     #[specta(skip)]
     pub device_code: String,
 }
 
-/// Who Siftshot is signed in as at a destination.
+/// Who Shotseer is signed in as at a destination.
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 pub struct Account {
     pub publisher: String,
@@ -168,7 +168,7 @@ pub struct RemotePhoto {
     pub id: String,
     /// "DSC01019.jpg" (a RAW goes as a JPEG of the same name).
     pub file_name: String,
-    /// `blake3:<hex>` when the uploader gave one (Siftshot always does).
+    /// `blake3:<hex>` when the uploader gave one (Shotseer always does).
     pub content_hash: Option<String>,
     pub file_size: Option<u64>,
     /// When it was added (ISO), to tell an original from a later copy with the same name.
@@ -224,7 +224,7 @@ pub struct Share {
     pub faces: bool,
     /// Titles and captions from the photo's IPTC.
     pub captions: bool,
-    /// Let the destination's AI fill in whatever Siftshot didn't send.
+    /// Let the destination's AI fill in whatever Shotseer didn't send.
     pub ai: bool,
 }
 
@@ -394,7 +394,7 @@ pub struct Job {
     /// called by the cull), kept so a pick after a restart mid-shoot still sends them.
     #[serde(default)]
     pub held: Vec<String>,
-    /// Laid on every JPEG Siftshot renders for this job (the user's watermarks that are on, when
+    /// Laid on every JPEG Shotseer renders for this job (the user's watermarks that are on, when
     /// ticked); an original that goes as it is never has them.
     #[serde(default)]
     pub watermarks: Vec<crate::develop::export::Watermark>,
@@ -632,19 +632,19 @@ pub trait Publisher: Send + Sync {
     ) -> Result<Vec<Outcome>>;
     /// The companies the user may create galleries in (contract v1.1).
     fn companies(&self) -> Result<Vec<Company>> {
-        Err(anyhow!("{} can't create galleries from Siftshot", self.name()))
+        Err(anyhow!("{} can't create galleries from Shotseer", self.name()))
     }
     /// Create a gallery, or give back the one with the same names (contract v1.1).
     fn create_edition(&self, _new: &NewEdition) -> Result<CreatedEdition> {
-        Err(anyhow!("{} can't create galleries from Siftshot", self.name()))
+        Err(anyhow!("{} can't create galleries from Shotseer", self.name()))
     }
     /// Set a gallery's own watermark (contract v1.1).
     fn set_edition_watermark(&self, _edition: &str, _mark: &EditionWatermark) -> Result<WatermarkSet> {
-        Err(anyhow!("{} can't take a gallery watermark from Siftshot", self.name()))
+        Err(anyhow!("{} can't take a gallery watermark from Shotseer", self.name()))
     }
     /// The photos already in a gallery (contract v1.2), to match local photos to for replacing.
     fn edition_photos(&self, _edition: &str) -> Result<Vec<RemotePhoto>> {
-        Err(anyhow!("{} can't list a gallery's photos for Siftshot", self.name()))
+        Err(anyhow!("{} can't list a gallery's photos for Shotseer", self.name()))
     }
     /// How many photos go in one `send`.
     fn batch_size(&self) -> usize {
@@ -730,7 +730,7 @@ pub fn run_with(
     let mut results: Vec<FileResult> = vec![];
     let mut problem = None;
     let mut cancelled = false;
-    let scratch = std::env::temp_dir().join(format!("siftshot-publish-{}-{}", std::process::id(), job.id));
+    let scratch = std::env::temp_dir().join(format!("shotseer-publish-{}-{}", std::process::id(), job.id));
     let _ = save_job(jobs, job);
     let pending: Vec<usize> = (0..job.items.len()).filter(|&i| job.items[i].state == State::Pending).collect();
     'batches: for chunk in pending.chunks(p.batch_size().max(1)) {
@@ -901,11 +901,11 @@ fn file_name(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// The name a sign-in is listed under at the destination: "Siftshot on <computer>".
+/// The name a sign-in is listed under at the destination: "Shotseer on <computer>".
 pub fn client_name() -> String {
     let host = crate::config::Settings::load().sync.device_name;
     let host = host.trim();
-    if host.is_empty() { "Siftshot".into() } else { format!("Siftshot on {host}") }
+    if host.is_empty() { "Shotseer".into() } else { format!("Shotseer on {host}") }
 }
 
 /// The publisher for `id` at `server`, keeping secrets in `store`; `poll` checks a sign-in for
@@ -919,7 +919,7 @@ pub fn publisher(id: &str, server: &str, store: Box<dyn SecretStore>, poll: Opti
                 None => n,
             }))
         }
-        _ => Err(anyhow!("Siftshot can't publish to {id:?} (known: nexxara)")),
+        _ => Err(anyhow!("Shotseer can't publish to {id:?} (known: nexxara)")),
     }
 }
 

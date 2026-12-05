@@ -26,9 +26,9 @@ pub(crate) use macos::*;
 #[cfg(windows)]
 pub(crate) use windows::*;
 
-/// The install's folder for the command line (`<install>\bin\siftshot.exe` on Windows; xtask's
-/// `WIN_CLI_DIR`). Only it goes on PATH: the install folder itself holds `Siftshot.exe`, which
-/// Windows would run for `siftshot` (J14-01).
+/// The install's folder for the command line (`<install>\bin\shotseer.exe` on Windows; xtask's
+/// `WIN_CLI_DIR`). Only it goes on PATH: the install folder itself holds `Shotseer.exe`, which
+/// Windows would run for `shotseer` (J14-01).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) const CLI_DIR: &str = "bin";
 
@@ -59,7 +59,7 @@ pub(crate) fn leave_cards() {
 }
 
 /// The card being ejected right now: thumbnails and the media server leave it alone meanwhile,
-/// so Siftshot itself never holds a file open on it.
+/// so Shotseer itself never holds a file open on it.
 static EJECTING_ROOT: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// Is `p` on the card that's being ejected?
@@ -160,10 +160,10 @@ pub(crate) fn set_login_item(app: &AppHandle, on: bool) -> Result<bool, String> 
 mod tests {
     #[test]
     fn only_the_cli_folder_goes_on_path_and_the_app_folder_comes_off() {
-        let app = r"C:\Users\a\AppData\Local\SiftshotApp\current";
-        let cur = r"C:\Windows;C:\USERS\A\APPDATA\LOCAL\SIFTSHOTAPP\CURRENT\;%USERPROFILE%\bin";
+        let app = r"C:\Users\a\AppData\Local\ShotseerApp\current";
+        let cur = r"C:\Windows;C:\USERS\A\APPDATA\LOCAL\SHOTSEERAPP\CURRENT\;%USERPROFILE%\bin";
         let added = super::path_with_cli(cur, app, true);
-        assert_eq!(added, r"C:\Windows;%USERPROFILE%\bin;C:\Users\a\AppData\Local\SiftshotApp\current\bin");
+        assert_eq!(added, r"C:\Windows;%USERPROFILE%\bin;C:\Users\a\AppData\Local\ShotseerApp\current\bin");
         assert_eq!(super::path_with_cli(&added, app, true), added, "idempotent");
         assert_eq!(super::path_with_cli(&added, app, false), r"C:\Windows;%USERPROFILE%\bin");
     }

@@ -6,12 +6,12 @@
 
 {#if pwa.install}
   <section class="install" aria-labelledby="install-title">
-    <h2 id="install-title">Add Siftshot to your Home Screen</h2>
+    <h2 id="install-title">Add Shotseer to your Home Screen</h2>
     {#if pwa.install === "prompt"}
       <p>It opens full screen, like an app.</p>
       <button class="primary" onclick={promptInstall}>Install</button>
     {:else if pwa.install === "ios"}
-      <p>Tap <strong>Share</strong> <span aria-hidden="true">(the square with an arrow)</span>, then <strong>Add to Home Screen</strong>. It opens full screen, like an app. If it asks for a pairing code the first time, show a new one in Siftshot › Settings › Phone on the computer.</p>
+      <p>Tap <strong>Share</strong> <span aria-hidden="true">(the square with an arrow)</span>, then <strong>Add to Home Screen</strong>. It opens full screen, like an app. If it asks for a pairing code the first time, show a new one in Shotseer › Settings › Phone on the computer.</p>
     {:else}
       <p>This app's built-in browser can't add it. Open this page in {pwa.install === "in-app-ios" ? "Safari" : "Chrome"} first.</p>
     {/if}

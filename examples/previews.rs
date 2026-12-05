@@ -9,14 +9,14 @@ fn main() {
     let files: Vec<std::path::PathBuf> = days
         .iter()
         .flat_map(|d| std::fs::read_dir(d).unwrap().flatten().map(|e| e.path()))
-        .filter(|p| matches!(siftshot::media::classify(p), Some(siftshot::media::Kind::Raw)))
+        .filter(|p| matches!(shotseer::media::classify(p), Some(shotseer::media::Kind::Raw)))
         .collect();
     let done = std::sync::atomic::AtomicUsize::new(0);
     files.par_iter().for_each(|p| {
         let day = p.parent().unwrap().file_name().unwrap().to_string_lossy().to_string();
         let dst = out.join(&day).join(format!("{}.jpg", p.file_stem().unwrap().to_string_lossy()));
         if !dst.exists()
-            && let Some(img) = siftshot::preview::decode(p, std::env::var("PREVIEW_PX").ok().and_then(|v| v.parse().ok()).unwrap_or(512))
+            && let Some(img) = shotseer::preview::decode(p, std::env::var("PREVIEW_PX").ok().and_then(|v| v.parse().ok()).unwrap_or(512))
         {
             std::fs::create_dir_all(dst.parent().unwrap()).ok();
             img.save(&dst).ok();

@@ -1,0 +1,28 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-lightroom-import 1  "import " 
+.SH NAME
+shotseer\-lightroom\-import \- Read a Lightroom Classic catalog (.lrcat) and give its photos\*(Aq marks, keywords, captions and collections to the same photos in a Shotseer library. Photos are found where they are (or by their folders under the library); none is moved or copied. A mark changed in Shotseer after Lightroom\*(Aqs last change to that photo is kept, and said so. The catalog is opened read\-only; while Lightroom has it open, a copy is read
+.SH SYNOPSIS
+\fBshotseer lightroom import\fR [\fB\-\-into\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-y\fR|\fB\-\-yes\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fICATALOG\fR> 
+.SH DESCRIPTION
+Read a Lightroom Classic catalog (.lrcat) and give its photos\*(Aq marks, keywords, captions and collections to the same photos in a Shotseer library. Photos are found where they are (or by their folders under the library); none is moved or copied. A mark changed in Shotseer after Lightroom\*(Aqs last change to that photo is kept, and said so. The catalog is opened read\-only; while Lightroom has it open, a copy is read
+.SH OPTIONS
+.TP
+\fB\-\-into\fR \fI<LIBRARY>\fR
+The library the photos are in (default: the photo library in Settings)
+.TP
+\fB\-n\fR, \fB\-\-dry\-run\fR
+Report what would change; change nothing
+.TP
+\fB\-y\fR, \fB\-\-yes\fR
+Don\*(Aqt ask "are you sure?"
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fICATALOG\fR>
+The catalog (.lrcat)

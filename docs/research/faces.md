@@ -49,7 +49,7 @@ blendshape scale; face sharpness is the shared eye + nose region; small main fac
 1/2-scale second look. Per photo it also runs `VNCalculateImageAestheticsScoresRequest` (macOS 15+:
 `overallScore`, `isUtility`) and `VNGenerateImageFeaturePrintRequest` (stored as 768 signed bytes),
 both stored in the cull cache as `Signals::scene`. The chain everywhere is Vision → ONNX models → off;
-`SIFTSHOT_FACES=vision|onnx|off` forces a step (tested in `faces::tests::engine_chain_can_be_forced`).
+`SHOTSEER_FACES=vision|onnx|off` forces a step (tested in `faces::tests::engine_chain_can_be_forced`).
 A failed Vision request (the Neural Engine can refuse work while other apps use it: "no ANE resources
 (transient; retry)", seen during these measurements) is retried twice after 50 and 200 ms, then run on
 the CPU only (`usesCPUOnly`; tested to find faces); if that fails too the photo's faces and scene scores
@@ -73,7 +73,7 @@ are left unmeasured with a log line, and measured again on the next cull, never 
 ### Vision vs ONNX on CEW (2026-11-27, M3 Pro)
 
 `cargo run --release --example faceeval -- eyes <CEW>/dataset_B_FacialImages --engine vision|onnx`
-(ONNX on the Mac: `SIFTSHOT_MODELS=<dir with libonnxruntime.dylib from PyPI's onnxruntime 1.32 macOS
+(ONNX on the Mac: `SHOTSEER_MODELS=<dir with libonnxruntime.dylib from PyPI's onnxruntime 1.32 macOS
 arm64 wheel + the three .onnx files>`).
 
 | | Vision | ONNX (YuNet + mesh + blendshapes) |
@@ -134,7 +134,7 @@ What changed (profiled by summing each Vision stage's time over threads):
    "soft face" verdict; eyes are still judged.
 2. One CGImage and one request handler per photo for every request; tiles are Vision
    regions of interest (no pixel copies) and all nine run in one `performRequests`.
-3. Vision calls are capped at the performance cores (`SIFTSHOT_VISION_THREADS` overrides): measured
+3. Vision calls are capped at the performance cores (`SHOTSEER_VISION_THREADS` overrides): measured
    no faster or slower than uncapped (Vision queues on the Neural Engine either way), kept to leave
    CPU cores for decoding.
 After this, the nine tile passes are ~75% of Vision's time and the scene scores ~0 of the wall time
@@ -171,7 +171,7 @@ uv run --no-project --with scipy --with xlrd python -I docs/research/taste/iqa.p
 cargo run --release --example faceeval -- signals koniq.tsv koniq_vision.tsv --engine vision
 uv run --no-project python -I docs/research/taste/iqa.py stats koniq.tsv koniq_vision.tsv
 # likewise bid | livec | aadb | gfiqa; GFIQA with ONNX too (models in a scratch folder, not the
-# user's components): SIFTSHOT_COMPONENTS=<empty dir> SIFTSHOT_MODELS=<runtime + face models> … --engine onnx
+# user's components): SHOTSEER_COMPONENTS=<empty dir> SHOTSEER_MODELS=<runtime + face models> … --engine onnx
 ```
 
 Spearman correlation with the human score (pairwise: share of image pairs differing by more than
@@ -226,7 +226,7 @@ the whole set, 0.731 → 0.729, as missed faces lost the term.)
   its sign, not how far it may override sharpness within a burst; a heavier weight waits for
   burst agreement on real exports (`faceeval bursts`, which prints 0.15 and 0.3).
 - **`w_face_quality` stays 0.** On a dataset built for face quality, Vision's capture quality is the
-  weakest face signal (Spearman 0.41, vs 0.56 for siftshot's face sharpness and 0.79 for whole-picture
+  weakest face signal (Spearman 0.41, vs 0.56 for shotseer's face sharpness and 0.79 for whole-picture
   aesthetics); added to the shipped score it gains about one point (0.731 → 0.742 over the set,
   pairs +0.6), under the ≥ 2-point bar, with a regression weight a twelfth of aesthetics'. A photo
   whose face isn't found also loses the term, which inside a burst costs that frame as much as the
@@ -289,7 +289,7 @@ crops the fixture portrait to the face (Vision: 0.642) and fails at the old cuto
 
 ## Culling: gaps and plan (Nov 2026)
 
-What photographers get from automatic culling elsewhere, checked against siftshot. Sources: Lightroom
+What photographers get from automatic culling elsewhere, checked against shotseer. Sources: Lightroom
 Classic Assisted Culling ([help](https://helpx.adobe.com/lightroom-classic/help/assisted-culling.html),
 [feedback thread with Adobe's changelog](https://community.adobe.com/questions-675/p-assisted-culling-feedback-thread-lrc-1627467)),
 Aftershoot ([culling](https://aftershoot.com/culling/), [preferences](https://support.aftershoot.com/en/articles/6508163-setting-your-culling-preferences-in-aftershoot),
@@ -306,11 +306,11 @@ Vendor speed and accuracy claims are theirs, not measured here.
 What users ask for most, from those threads and reviews: eye checks they can trust (soft eyes passing
 and sharp ones rejected is the top Lightroom complaint), no false "eyes closed" on kisses, laughs and
 looking down, a target number of keepers, duplicates across the whole shoot, per-face detail in group
-shots, reasons for every verdict, and AI that suggests rather than writes ratings. siftshot's rule that
+shots, reasons for every verdict, and AI that suggests rather than writes ratings. shotseer's rule that
 automatic verdicts never act as marks (ui-decisions D3) matches Lightroom and Narrative; Aftershoot,
 FilterPixel and Imagen write stars/labels themselves.
 
-| Need | Others | siftshot now | Gap → plan | Done when |
+| Need | Others | shotseer now | Gap → plan | Done when |
 |---|---|---|---|---|
 | Eyes closed | all of them; Imagen/FilterPixel claim to spare kisses | blendshapes (Win/Linux), **Vision eye contours (Mac, new)**; more-open eye decides; profiles not judged | looking down read as a blink → **head pitch, both engines (new)**; laughing squint / kiss still flagged | CEW precision/recall per engine (below); false-reject rate of exported frames on real shoots (`faceeval bursts`) |
 | Focus on the eyes | Lightroom eye-sharpness score; Narrative per-face focus | face sharpness (brows to lip, same region on both engines) vs the same subject in the burst; single shots not judged (`face_vs_frame` off) | single-shot "soft face" needs calibration on real data; a per-face sharpness number for the UI | soft-face false rejects ≤ 1% of exports on 10+ real days |
@@ -323,7 +323,7 @@ FilterPixel and Imagen write stars/labels themselves.
 | Composition / crop | Imagen, Aftershoot edits | none | Vision saliency for a crop suggestion; low priority | |
 | Quality sort | all | verdict score, taste model; **Vision aesthetics stored (new, Mac)**, off in ranking until measured | turn on per evidence (`faceeval bursts` variants) | ≥ +2 points burst agreement on real exports |
 | Reasons | Lightroom, Narrative | reasons on every verdict | per-face reasons for the close-up panel (Stream E) | |
-| Learns your style | Aftershoot, FilterPixel | taste model; **retrains itself when picks/flags/embeddings change (new)** | | held-out top-k precision reported by `siftshot index` |
+| Learns your style | Aftershoot, FilterPixel | taste model; **retrains itself when picks/flags/embeddings change (new)** | | held-out top-k precision reported by `shotseer index` |
 | Target count | Aftershoot, Imagen "cull to target" | **learned share of a day you keep (new)** instead of 15% | a user-set target in the UI (Stream E) | |
 | Speed at 3,000+ shots | Aftershoot "minutes", Narrative ~11k in 35 min | measured below (Mac) / ADR 0006 (Windows CPU) | faces on the GPU on Windows (DirectML/CUDA via the same runtime) | 1,000 shots < 30 s cold, both OSes |
 
@@ -334,23 +334,23 @@ if wanted (pitch ≥ 20° on a main face), a target-count control, and a scene (
 ## Next
 
 - **Burst evaluation not rerun.** Reuse `taste/evaluate.py`'s protocol on the current `exports.tsv`
-  (paths have moved since `picks.json`): run `siftshot cull --json` per day with and without face
+  (paths have moved since `picks.json`): run `shotseer cull --json` per day with and without face
   models (`--no-faces`) and compare agreement with exported frames on mixed bursts (baseline 45.5%).
   Also measure how often *exported* frames get "eyes closed" / "soft face" (a false-reject rate, as the
   blur rule was tuned: 9.8% → 0.5%). Tune `eyes_closed`, `face_vs_stack`, `w_eyes`, `w_face` there.
 - **Contact sheets for precision across many days** (scratch scripts used here: a per-section HTML sheet
   of face crops with the numbers, and a montage). Only one day was judged.
 - **Commands for a real library** (read-only; caches in a scratch folder, never in the library):
-  1. Export record: `siftshot picks <library> <exports dir>` (writes `<library>/.siftshot/exports.tsv`).
+  1. Export record: `shotseer picks <library> <exports dir>` (writes `<library>/.shotseer/exports.tsv`).
   2. Burst agreement + false rejects, Mac (Vision):
      `cargo run --release --example faceeval -- bursts <library> --cache ~/scratch/cull-eval.json`
      prints, per rule (shipped without faces, with faces, + aesthetics 0.15/0.3, + face quality, both,
      heavier face weights): mixed bursts, agreement with the exported frame, and the share of exported
      frames flagged blurry / eyes closed / soft face, plus the share of a day you keep. Add
-     `--engine onnx` (with `SIFTSHOT_MODELS`) for the ONNX engine on the same Mac, or run the same
+     `--engine onnx` (with `SHOTSEER_MODELS`) for the ONNX engine on the same Mac, or run the same
      example on Windows. Turn on `w_aesthetic` / `w_face_quality` only for a gain of ≥ 2 points with
      no rise in false rejects.
-  3. Engine agreement on real faces: `SIFTSHOT_MODELS=<dir> cargo run --release --example faceeval -- agree <day folder> 300`.
+  3. Engine agreement on real faces: `SHOTSEER_MODELS=<dir> cargo run --release --example faceeval -- agree <day folder> 300`.
   4. Speed idle: `faceeval speed` (synthetic) and `cargo run --release --example faces -- <day folder> 60`.
 - Speed on Windows natively (the timings above are WSL/Linux, same CPU); faces on the GPU there
   (DirectML/CUDA through the same runtime) to reach < 15 ms per shot.

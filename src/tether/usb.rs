@@ -1,6 +1,6 @@
 //! Receiving shots over USB from any camera that speaks PTP, without controlling it and without
-//! replacing drivers: the operating system's own camera stack tells siftshot when the camera adds a
-//! file (a new shot) and siftshot downloads it into the same staging folder the FTP receiver uses,
+//! replacing drivers: the operating system's own camera stack tells shotseer when the camera adds a
+//! file (a new shot) and shotseer downloads it into the same staging folder the FTP receiver uses,
 //! so the same [`super::Importer`] files it (segments, RAW+JPEG rules, the ledger).
 //!
 //! - Windows: Windows Portable Devices (`windows.rs`): `WPD_EVENT_OBJECT_ADDED`, read through
@@ -166,7 +166,7 @@ impl UsbReceiver {
 /// Apple's vendor id: iPhones, iPads and iPods present themselves as PTP cameras.
 pub const APPLE_USB_VENDOR: u32 = 0x05AC;
 
-/// Devices siftshot never opens (M17): iPhones, iPads and iPods look like cameras to both camera
+/// Devices shotseer never opens (M17): iPhones, iPads and iPods look like cameras to both camera
 /// stacks, but they belong to Photos / Image Capture / the Photos app, and holding them open blocks
 /// those. Decided from what the platform reports: the USB vendor id, the maker, the product kind
 /// (macOS: "iPhone", "iPad", "iPod", "Camera") or the name.

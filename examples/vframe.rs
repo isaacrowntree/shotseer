@@ -3,11 +3,11 @@
 fn main() {
     let mut a = std::env::args().skip(1);
     let out = std::path::PathBuf::from(a.next().expect("out dir"));
-    println!("ffmpeg: {:?}", siftshot::video::ffmpeg());
+    println!("ffmpeg: {:?}", shotseer::video::ffmpeg());
     for f in a {
         let p = std::path::Path::new(&f);
         let t = std::time::Instant::now();
-        let img = siftshot::preview::decode(p, 1280);
+        let img = shotseer::preview::decode(p, 1280);
         println!("{}: {:?} in {:?}", p.file_name().unwrap().to_string_lossy(), img.as_ref().map(|i| i.dimensions()), t.elapsed());
         if let Some(i) = img {
             i.save(out.join(format!("{}.png", p.file_stem().unwrap().to_string_lossy()))).unwrap();

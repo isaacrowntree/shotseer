@@ -32,9 +32,9 @@ pub(crate) struct Copied {
 #[specta::specta]
 pub(crate) async fn copy_image(path: String) -> Res<Copied> {
     tauri::async_runtime::spawn_blocking(move || {
-        let img = siftshot::share::picture(Path::new(&path)).map_err(err)?;
+        let img = shotseer::share::picture(Path::new(&path)).map_err(err)?;
         let (width, height) = img.dimensions();
-        let buf = siftshot::preview::encode_jpeg(&img, 92).ok_or("Couldn't encode the picture")?;
+        let buf = shotseer::preview::encode_jpeg(&img, 92).ok_or("Couldn't encode the picture")?;
         use base64::Engine as _;
         Ok(Copied { width, height, url: format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(buf)) })
     })
@@ -64,7 +64,7 @@ pub(crate) fn share_files(app: AppHandle, files: Vec<String>) -> Res<()> {
         };
         let (tx, rx) = std::sync::mpsc::channel();
         w.run_on_main_thread(move || {
-            let _ = tx.send(siftshot::share_windows::share(hwnd, &title, &files).map_err(|e| e.to_string()));
+            let _ = tx.send(shotseer::share_windows::share(hwnd, &title, &files).map_err(|e| e.to_string()));
         })
         .map_err(err)?;
         return match rx.recv() {
@@ -81,17 +81,17 @@ pub(crate) fn share_files(app: AppHandle, files: Vec<String>) -> Res<()> {
 }
 
 /// Stream G2: drag photos and clips out of the window: their files as they are, or (Alt/⌥) the
-/// pictures as they look (`siftshot::share::DragAs`). Called from the page's `dragstart` while the
+/// pictures as they look (`shotseer::share::DragAs`). Called from the page's `dragstart` while the
 /// mouse is held; the native drag starts on the main thread. Returns how many files it carries.
 /// Where the platform can't start one, the error says what to use instead.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn drag_out(window: tauri::WebviewWindow, paths: Vec<String>, how: siftshot::share::DragAs) -> Res<usize> {
+pub(crate) async fn drag_out(window: tauri::WebviewWindow, paths: Vec<String>, how: shotseer::share::DragAs) -> Res<usize> {
     let (files, icon) = tauri::async_runtime::spawn_blocking(move || -> Res<(Vec<PathBuf>, Vec<u8>)> {
         let shots: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).filter(|p| p.is_file()).collect();
         let files = match how {
-            siftshot::share::DragAs::Originals => siftshot::share::drag_files(&shots),
-            siftshot::share::DragAs::Edited => siftshot::share::drag_edited(&shots, &drag_dir()).map_err(err)?,
+            shotseer::share::DragAs::Originals => shotseer::share::drag_files(&shots),
+            shotseer::share::DragAs::Edited => shotseer::share::drag_edited(&shots, &drag_dir()).map_err(err)?,
         };
         if files.is_empty() {
             return Err("Nothing to drag: the files aren't there any more".into());
@@ -126,8 +126,8 @@ pub(crate) async fn drag_out(window: tauri::WebviewWindow, paths: Vec<String>, h
         .map_err(err)?;
     match rx.recv() {
         Ok(Ok(())) => Ok(n),
-        Ok(Err(e)) => Err(Problem::said(format!("Couldn't drag out of Siftshot here ({e}): use Copy path or {} instead", reveal_words()))),
-        Err(_) => Err("Couldn't drag out of Siftshot here".into()),
+        Ok(Err(e)) => Err(Problem::said(format!("Couldn't drag out of Shotseer here ({e}): use Copy path or {} instead", reveal_words()))),
+        Err(_) => Err("Couldn't drag out of Shotseer here".into()),
     }
 }
 
@@ -141,17 +141,17 @@ fn reveal_words() -> &'static str {
     }
 }
 
-/// UI test hook (only under `SIFTSHOT_TEST_INSTANCE`): `SIFTSHOT_TEST_DRAG=<file>` gets the dragged
+/// UI test hook (only under `SHOTSEER_TEST_INSTANCE`): `SHOTSEER_TEST_DRAG=<file>` gets the dragged
 /// files' paths, one per line, and no OS drag starts.
 fn drag_test_file() -> Option<PathBuf> {
-    std::env::var_os("SIFTSHOT_TEST_INSTANCE")?;
-    std::env::var_os("SIFTSHOT_TEST_DRAG").map(PathBuf::from)
+    std::env::var_os("SHOTSEER_TEST_INSTANCE")?;
+    std::env::var_os("SHOTSEER_TEST_DRAG").map(PathBuf::from)
 }
 
 /// Where pictures made for a drag go: a temp folder per drag (the receiving app may read them
 /// after the drop); folders from earlier days are removed.
 fn drag_dir() -> PathBuf {
-    let root = std::env::temp_dir().join("siftshot-drag");
+    let root = std::env::temp_dir().join("shotseer-drag");
     let day = Duration::from_secs(24 * 3600);
     for e in std::fs::read_dir(&root).into_iter().flatten().flatten() {
         if e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > day) {
@@ -165,7 +165,7 @@ fn drag_dir() -> PathBuf {
 fn drag_icon(shots: &[PathBuf]) -> Vec<u8> {
     shots
         .first()
-        .and_then(|p| siftshot::preview::decode(p, 160))
+        .and_then(|p| shotseer::preview::decode(p, 160))
         .and_then(|img| {
             let mut out = std::io::Cursor::new(vec![]);
             img.write_to(&mut out, image::ImageFormat::Png).ok()?;

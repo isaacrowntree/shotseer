@@ -143,7 +143,7 @@ pub fn encode(
 }
 
 /// The conformance sample: a studio-like frame (grey backdrop with a vignette, a cast shadow and a
-/// dark figure), EXIF Make "SiftshotCheck" and a tiny ICC profile.
+/// dark figure), EXIF Make "ShotseerCheck" and a tiny ICC profile.
 pub fn sample() -> anyhow::Result<Vec<u8>> {
     let (w, h) = (640u16, 800u16);
     let mut rgb = Vec::with_capacity(w as usize * h as usize * 3);
@@ -167,7 +167,7 @@ pub fn sample() -> anyhow::Result<Vec<u8>> {
             rgb.extend(px.iter().map(|c: &f32| c.clamp(0.0, 255.0) as u8));
         }
     }
-    encode(&rgb, w, h, 92, Some(&exif_with_make("SiftshotCheck")), Some(&tiny_icc()), None)
+    encode(&rgb, w, h, 92, Some(&exif_with_make("ShotseerCheck")), Some(&tiny_icc()), None)
 }
 
 #[cfg(test)]
@@ -177,7 +177,7 @@ mod tests {
     #[test]
     fn sample_carries_its_metadata() {
         let s = sample().expect("sample");
-        assert_eq!(exif(&s).and_then(|e| exif_make(&e)).as_deref(), Some("SiftshotCheck"));
+        assert_eq!(exif(&s).and_then(|e| exif_make(&e)).as_deref(), Some("ShotseerCheck"));
         assert_eq!(icc(&s), Some(tiny_icc()));
         assert!(xmp(&s).is_none());
         assert!(image::load_from_memory(&s).is_ok());

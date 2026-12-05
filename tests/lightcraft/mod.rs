@@ -15,7 +15,7 @@
 //! - `crates/catalog/src/{model,keywords}.rs`: `Flag::parse`, `ColorLabel::parse`, `keywords::{to_file, from_file}`.
 //!
 //! LightCraft: Copyright (c) 2026 ArtCraft Team and the LightCraft contributors, MIT OR Apache-2.0
-//! (the same licence as Siftshot; THIRD_PARTY_NOTICES.md, "LightCraft XMP handoff (tests only)").
+//! (the same licence as Shotseer; THIRD_PARTY_NOTICES.md, "LightCraft XMP handoff (tests only)").
 //! Keep this in step with LightCraft: when it moves, bump [`LIGHTCRAFT_REV`], the craft-libs rev in
 //! Cargo.toml to the one it pins, and re-copy what changed above.
 
@@ -221,7 +221,7 @@ pub fn read(xmp: &str) -> Result<Read, lightcraft_metadata::XmpError> {
     Ok(out)
 }
 
-/// crs.rs `has_adjustments`, with its bookkeeping list cut to the fields a Siftshot or Lightroom packet has.
+/// crs.rs `has_adjustments`, with its bookkeeping list cut to the fields a Shotseer or Lightroom packet has.
 fn has_adjustments(props: &BTreeMap<String, Vec<String>>) -> bool {
     const NON_ADJUSTMENT: &[&str] = &[
         "crs:Version",

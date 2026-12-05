@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Updates & components (one name everywhere): Siftshot itself and its optional downloads (ffmpeg,
+  // Updates & components (one name everywhere): Shotseer itself and its optional downloads (ffmpeg,
   // the AI runtime and model, face models, lens profiles), fetched at their latest versions.
   // stream ONBOARD (J12-01/03/11/14/17): closable while installing (progress carries on in the sidebar),
   // Cancel, Try again, plain sentences with the raw detail behind "Details", Reinstall / Remove per row.
@@ -37,7 +37,7 @@
 <dialog id="components" class="sheet" bind:this={dlg} oncancel={(e) => { e.preventDefault(); close(); }}>
   <header>
     <h1>Updates & components</h1>
-    <p>Siftshot and the optional parts it downloads, each at its latest version: ffmpeg for video, the AI behind search, tags and your taste, face checks and lens profiles. It checks once a day and never installs anything without asking.</p>
+    <p>Shotseer and the optional parts it downloads, each at its latest version: ffmpeg for video, the AI behind search, tags and your taste, face checks and lens profiles. It checks once a day and never installs anything without asking.</p>
   </header>
   <div class="body">
     {#if c.checking && !c.rows}
@@ -45,14 +45,14 @@
     {/if}
     {#if offline}
       <div class="banner" role="status" id="components-offline">
-        <b>You're offline, or the download sites can't be reached.</b> Siftshot works without these: import, culling, stars and Lightroom sidecars all do. Connect, then Try again.
+        <b>You're offline, or the download sites can't be reached.</b> Shotseer works without these: import, culling, stars and Lightroom sidecars all do. Connect, then Try again.
       </div>
     {/if}
     {#if c.app}
       {@const a = c.app}
       <section class="row" data-component="app">
         <div class="head">
-          <h2>Siftshot</h2>
+          <h2>Shotseer</h2>
           <span class="state" class:update={a.status === "available" || a.status === "pending"} class:error={a.status === "check-failed"} id="app-status">{appLabel[a.status] ?? a.status}</span>
         </div>
         <dl>
@@ -68,7 +68,7 @@
         {:else if a.status === "available"}
           <button class="btn primary small" type="button" id="app-update" onclick={() => app.comp.updateApp()} disabled={c.installing}>Update and restart</button>
         {:else if a.status === "pending"}
-          <button class="btn primary small" type="button" onclick={() => commands.restartApp().catch((e) => say.fail("restart Siftshot", e))}>Restart now</button>
+          <button class="btn primary small" type="button" onclick={() => commands.restartApp().catch((e) => say.fail("restart Shotseer", e))}>Restart now</button>
         {/if}
       </section>
     {/if}
@@ -110,7 +110,7 @@
     {#if c.cancelled}<p class="ok" role="status">Cancelled. Nothing changed: what was installed still works.</p>{/if}
     {#if c.error && !c.problems.length}<p class="err" role="alert">{c.error}</p>{/if}
     {#if c.done && !c.restart && !c.cancelled && !todo.length}<p class="ok" role="status">Everything is installed and up to date.</p>{/if}
-    {#if c.restart}<p class="ok" role="status">Installed. Restart Siftshot to switch to the new version.</p>{/if}
+    {#if c.restart}<p class="ok" role="status">Installed. Restart Shotseer to switch to the new version.</p>{/if}
     {#if c.installing}<p class="hint">You can close this and keep working: the download carries on, shown at the foot of the sidebar.</p>{/if}
   </div>
   <footer>
@@ -122,7 +122,7 @@
     <span class="spacer"></span>
     <button class="btn" type="button" id="components-close" onclick={close}>{todo.length && !c.done && !c.installing ? "Later" : "Close"}</button>
     {#if c.restart}
-      <button class="btn primary" type="button" onclick={() => commands.restartApp().catch((e) => say.fail("restart Siftshot", e))}>Restart Siftshot</button>
+      <button class="btn primary" type="button" onclick={() => commands.restartApp().catch((e) => say.fail("restart Shotseer", e))}>Restart Shotseer</button>
     {:else if todo.length && !c.installing}
       <button class="btn primary" type="button" id="components-install" onclick={() => app.comp.install()} disabled={c.checking}>
         {`${todo.some((r) => r.action === "install") ? "Install all" : "Update all"} (${gb(bytes)})`}

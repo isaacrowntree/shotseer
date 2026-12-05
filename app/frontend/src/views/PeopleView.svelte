@@ -65,7 +65,7 @@
     const id = person;
     app.confirm = {
       title: `Forget ${label(id)}?`,
-      body: "Their name, their faces and everything Siftshot knows about them are deleted from this library. Your photos aren't touched.",
+      body: "Their name, their faces and everything Shotseer knows about them are deleted from this library. Your photos aren't touched.",
       items: [], go: "Forget",
       onGo: () => act(commands.personForget(id), undefined, "forget this person").then(() => app.navigate({ kind: "people" })),
     };
@@ -83,7 +83,7 @@
 {:else if !people.status.enabled}
   <div class="empty" id="people-off">
     <h2>People</h2>
-    <p>Siftshot can recognise the people in your photos so you can see every shot of someone, or only your picks with them.
+    <p>Shotseer can recognise the people in your photos so you can see every shot of someone, or only your picks with them.
       It all happens on this computer; faces and names never leave it.</p>
     <button class="btn primary" type="button" id="people-turn-on" onclick={() => (app.settingsOpen = "people")}>Turn on in Settings…</button>
   </div>
@@ -143,7 +143,7 @@
   {#if people.status.note}<p class="note" id="people-note">{people.status.note}
     {#if !people.status.running}<button class="btn" type="button" onclick={() => app.comp.show()}>Install components</button>{/if}</p>{/if}
   {#if !list.length}
-    <div class="empty"><h2>No people yet</h2><p>{busy ? "Siftshot is looking through your photos; people appear here as they're found." : "People appear here once someone is in at least two photos."}</p></div>
+    <div class="empty"><h2>No people yet</h2><p>{busy ? "Shotseer is looking through your photos; people appear here as they're found." : "People appear here once someone is in at least two photos."}</p></div>
   {:else}
     <p class="hint">Click someone to see their photos. {os.mod}-click to pick several, then merge them if they're the same person.</p>
     <div class="grid" id="people-grid">

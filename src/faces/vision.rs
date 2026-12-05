@@ -142,7 +142,7 @@ fn with_retries(mut run: impl FnMut(bool) -> Result<(), String>, sleep: impl Fn(
                 attempt += 1;
             }
             Next::CpuOnly => {
-                tracing::warn!("siftshot: Vision request failed ({msg}); trying on the CPU");
+                tracing::warn!("shotseer: Vision request failed ({msg}); trying on the CPU");
                 (cpu, attempt) = (true, 1);
             }
             Next::GiveUp => anyhow::bail!("Vision: {msg}"),
@@ -200,11 +200,11 @@ const TILE: f32 = 0.4;
 pub const MIN_SCORE: f32 = 0.6;
 
 /// How many Vision calls run at once. Vision queues work on the Neural Engine / GPU; more callers
-/// than that only contend. `SIFTSHOT_VISION_THREADS` overrides (0: no cap), default
+/// than that only contend. `SHOTSEER_VISION_THREADS` overrides (0: no cap), default
 /// [`default_slots`].
 fn slots() -> usize {
     static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *N.get_or_init(|| std::env::var("SIFTSHOT_VISION_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or_else(default_slots))
+    *N.get_or_init(|| std::env::var("SHOTSEER_VISION_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or_else(default_slots))
 }
 
 /// The performance cores (Apple Silicon), else every core.

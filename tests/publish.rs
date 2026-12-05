@@ -1,15 +1,15 @@
 //! Publishing to Nexxara (stream PUBLISH, ADR 0021 §3) against the in-process fake Nexxara
 //! (`publish::fake`): loopback only, no network. Sign-in by device code, the galleries a user may
-//! upload to, uploads with Siftshot's metadata, resume after an interrupted upload and after a
+//! upload to, uploads with Shotseer's metadata, resume after an interrupted upload and after a
 //! cancel, idempotency by content hash, retries, the errors that end a job, and local files never
 //! changed. Every test owns its library, secrets file, jobs folder and fake.
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
 
-use siftshot::publish::fake::{COMPANY, EDITION, FakeNexxara, OTHER_COMPANY, OTHER_EDITION};
-use siftshot::publish::gather::Context;
-use siftshot::publish::nexxara::Nexxara;
-use siftshot::publish::secrets::FileStore;
-use siftshot::publish::{
+use shotseer::publish::fake::{COMPANY, EDITION, FakeNexxara, OTHER_COMPANY, OTHER_EDITION};
+use shotseer::publish::gather::Context;
+use shotseer::publish::nexxara::Nexxara;
+use shotseer::publish::secrets::FileStore;
+use shotseer::publish::{
     self, Backoff, Bracket, Cancel, Destination, EditionWatermark, Job, NewEdition, Publisher, SecretStore, SendAs, Share, State,
 };
 use std::path::{Path, PathBuf};
@@ -45,7 +45,7 @@ fn world(photos: usize) -> World {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("Photos");
     let day = root.join("2026").join("2026-11-08");
-    std::fs::create_dir_all(root.join(".siftshot")).unwrap();
+    std::fs::create_dir_all(root.join(".shotseer")).unwrap();
     std::fs::create_dir_all(&day).unwrap();
     for i in 0..photos {
         jpeg(
@@ -59,11 +59,11 @@ fn world(photos: usize) -> World {
     }
     let rel = |i: usize| format!("2026/2026-11-08/DSC{:05}.JPG", 100 + i);
     let keywords = serde_json::json!({ rel(0): ["Places|Town Hall", "ceremony", "Ceremony"] });
-    std::fs::write(root.join(".siftshot").join("keywords.json"), keywords.to_string()).unwrap();
+    std::fs::write(root.join(".shotseer").join("keywords.json"), keywords.to_string()).unwrap();
     let iptc = serde_json::json!({ rel(0): { "title": "First kiss", "caption": "Anna and Ben at the Town Hall" } });
-    std::fs::write(root.join(".siftshot").join("iptc.json"), iptc.to_string()).unwrap();
+    std::fs::write(root.join(".shotseer").join("iptc.json"), iptc.to_string()).unwrap();
     let flags: serde_json::Map<String, serde_json::Value> = (0..photos).filter(|i| i % 2 == 0).map(|i| (rel(i), "pick".into())).collect();
-    std::fs::write(root.join(".siftshot").join("flags.json"), serde_json::Value::Object(flags).to_string()).unwrap();
+    std::fs::write(root.join(".shotseer").join("flags.json"), serde_json::Value::Object(flags).to_string()).unwrap();
     let secrets = dir.path().join("secrets.json");
     let jobs = dir.path().join("jobs");
     let cull = dir.path().join("cull.json");
@@ -82,7 +82,7 @@ impl World {
     /// Sign in through the device flow, approving on the fake as the user would.
     fn sign_in(&self) -> Nexxara {
         let n = self.nexxara();
-        let code = n.begin_sign_in("Siftshot on test").unwrap();
+        let code = n.begin_sign_in("Shotseer on test").unwrap();
         assert!(self.fake.approve(&code.user_code, true));
         n.finish_sign_in(&code, &Cancel::new()).unwrap();
         n
@@ -95,7 +95,7 @@ impl World {
     }
 }
 
-/// Every file under `root` (with `.siftshot`) and its bytes and modification time.
+/// Every file under `root` (with `.shotseer`) and its bytes and modification time.
 fn snapshot(root: &Path) -> Vec<(PathBuf, Vec<u8>, std::time::SystemTime)> {
     let mut v: Vec<_> = walkdir::WalkDir::new(root)
         .into_iter()
@@ -112,9 +112,9 @@ fn sign_in_by_device_code_keeps_the_token_and_lists_only_galleries_the_user_may_
     let w = world(0);
     let n = w.nexxara();
     assert!(n.account().unwrap().is_none());
-    let code = n.begin_sign_in("Siftshot on test").unwrap();
+    let code = n.begin_sign_in("Shotseer on test").unwrap();
     assert!(code.verification_uri_complete.ends_with(&format!("?code={}", code.user_code)));
-    // Approved a moment later, while Siftshot waits.
+    // Approved a moment later, while Shotseer waits.
     let user_code = code.user_code.clone();
     let fake_url = w.fake.url.clone();
     std::thread::scope(|s| {
@@ -220,9 +220,9 @@ fn people_names_go_only_when_shared_and_faces_come_with_their_boxes() {
     let w = world(1);
     let photo = w.photos()[0].clone();
     {
-        let st = siftshot::people::Store::open(&w.root).unwrap();
+        let st = shotseer::people::Store::open(&w.root).unwrap();
         let face =
-            |x: f32| siftshot::people::store::NewFace { rect: [x, 0.2, 0.1, 0.15], eye_px: 40.0, score: 0.9, crop: vec![], vec: vec![] };
+            |x: f32| shotseer::people::store::NewFace { rect: [x, 0.2, 0.1, 0.15], eye_px: 40.0, score: 0.9, crop: vec![], vec: vec![] };
         let ids = st.put_photo(&photo, "test", "sface", vec![face(0.1), face(0.6)]).unwrap();
         let anna = st.new_person().unwrap();
         st.rename(anna, Some("Anna Smith")).unwrap();
@@ -247,13 +247,13 @@ fn people_names_go_only_when_shared_and_faces_come_with_their_boxes() {
     let w2 = world(1);
     let photo2 = w2.photos()[0].clone();
     {
-        let st = siftshot::people::Store::open(&w2.root).unwrap();
+        let st = shotseer::people::Store::open(&w2.root).unwrap();
         let ids = st
             .put_photo(
                 &photo2,
                 "test",
                 "sface",
-                vec![siftshot::people::store::NewFace { rect: [0.1, 0.1, 0.1, 0.1], eye_px: 40.0, score: 0.9, crop: vec![], vec: vec![] }],
+                vec![shotseer::people::store::NewFace { rect: [0.1, 0.1, 0.1, 0.1], eye_px: 40.0, score: 0.9, crop: vec![], vec: vec![] }],
             )
             .unwrap();
         let p = st.new_person().unwrap();
@@ -431,13 +431,13 @@ fn a_web_size_render_goes_in_place_of_the_original_and_leaves_no_temporary_file(
 /// never has it.
 #[test]
 fn a_ticked_watermark_goes_on_the_rendered_jpeg_only() {
-    use siftshot::develop::export::{Corner, watermark::SavedWatermark};
+    use shotseer::develop::export::{Corner, watermark::SavedWatermark};
     let w = world(0);
     let grey = image::RgbImage::from_pixel(600, 400, image::Rgb([128, 128, 128]));
     grey.save_with_format(w.day.join("GREY.JPG"), image::ImageFormat::Jpeg).unwrap();
     let logo = w.root.parent().unwrap().join("logo.png");
     image::RgbaImage::from_pixel(60, 20, image::Rgba([255, 0, 0, 255])).save(&logo).unwrap();
-    let kept = siftshot::develop::export::watermark::store_picture(&logo, &w.root.parent().unwrap().join("watermarks")).unwrap();
+    let kept = shotseer::develop::export::watermark::store_picture(&logo, &w.root.parent().unwrap().join("watermarks")).unwrap();
     let mark = vec![
         SavedWatermark { image: kept.display().to_string(), corner: Corner::BottomLeft, size: 0.2, opacity: 1.0, ..Default::default() }
             .watermark(),
@@ -519,7 +519,7 @@ fn png_bytes() -> Vec<u8> {
 }
 
 /// Contract v1.1: a gallery's watermark goes as PNG/JPEG/WebP with its corner and opacity; an SVG
-/// is refused by Nexxara, so Siftshot draws it as a PNG first; another company's gallery refuses.
+/// is refused by Nexxara, so Shotseer draws it as a PNG first; another company's gallery refuses.
 #[test]
 fn gallery_watermark_is_set_and_an_svg_goes_as_a_png() {
     let w = world(0);
@@ -543,7 +543,7 @@ fn gallery_watermark_is_set_and_an_svg_goes_as_a_png() {
     let raw = EditionWatermark { bytes: svg.to_vec(), mime: "image/svg+xml".into(), file_name: "logo.svg".into(), ..mark.clone() };
     let e = n.set_edition_watermark(EDITION, &raw).unwrap_err();
     assert!(e.to_string().contains("SVG"), "{e}");
-    let drawn = siftshot::develop::export::watermark::svg_to_png(svg, 800).unwrap();
+    let drawn = shotseer::develop::export::watermark::svg_to_png(svg, 800).unwrap();
     let img = image::load_from_memory(&drawn).unwrap();
     assert_eq!((img.width(), img.height()), (800, 400), "drawn at the asked width, its shape kept");
     let set =
@@ -613,17 +613,17 @@ fn a_gallerys_photos_are_listed_with_their_names_and_keys() {
 
 /// Contract v1.2: a re-edited photo takes over its gallery photo (same id, bracket kept, old
 /// object gone); unchanged ones are skipped; the record of what each photo became is kept, and a
-/// photo sent before Siftshot kept records is matched by its name.
+/// photo sent before Shotseer kept records is matched by its name.
 #[test]
 fn a_changed_photo_replaces_its_gallery_photo_and_an_unchanged_one_is_skipped() {
-    use siftshot::publish::records;
-    use siftshot::publish::replace::{self, Action, Local, MatchedBy};
+    use shotseer::publish::records;
+    use shotseer::publish::replace::{self, Action, Local, MatchedBy};
     let w = world(3);
     let n = w.sign_in();
     let photos = w.photos();
     let dance = Bracket::named("First Dance").unwrap();
     let map: std::collections::HashMap<PathBuf, Bracket> = [(photos[0].clone(), dance.clone())].into_iter().collect();
-    // Two photos went through Siftshot; the third was in the gallery already, from elsewhere.
+    // Two photos went through Shotseer; the third was in the gallery already, from elsewhere.
     let mut job = Job::new("nexxara", &w.fake.url, w.day1(&n), SendAs::Original, Share::default(), &photos[..2]).with_brackets(&map);
     assert_eq!(w.run(&n, &mut job, &Cancel::new(), &mut |_| {}).sent, 2);
     let third = w.fake.seed_photo(EDITION, "dsc00102.jpg", "blake3:from-the-web", serde_json::json!({}));

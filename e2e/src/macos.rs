@@ -75,9 +75,9 @@ fn responsible_app() -> String {
     "the terminal app you run cargo from".into()
 }
 
-/// How input reaches the app. `App` (default): keys are CGEvents posted to Siftshot's process only (nothing
+/// How input reaches the app. `App` (default): keys are CGEvents posted to Shotseer's process only (nothing
 /// typed can land in another app if focus moves during the run) and clicks are AppKit events sent through the
-/// app (see [`Mac::mouse`]). `Hid` (`SIFTSHOT_E2E_MAC_INPUT=hid`): both posted system-wide, as from the
+/// app (see [`Mac::mouse`]). `Hid` (`SHOTSEER_E2E_MAC_INPUT=hid`): both posted system-wide, as from the
 /// keyboard and trackpad; it moves the real pointer, so only on an idle Mac.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Route {
@@ -112,14 +112,14 @@ impl Mac {
             }
             assert!(
                 start.elapsed() < Duration::from_secs(60),
-                "Siftshot's test bridge didn't start within 60 s (built with `--features e2e`? `cargo xtask e2e` does that). Its log:\n{}",
+                "Shotseer's test bridge didn't start within 60 s (built with `--features e2e`? `cargo xtask e2e` does that). Its log:\n{}",
                 std::fs::read_to_string(log).unwrap_or_default()
             );
             tokio::time::sleep(Duration::from_millis(200)).await;
         };
         let agent: ureq::Agent =
             ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(90))).build().into();
-        let route = if std::env::var("SIFTSHOT_E2E_MAC_INPUT").as_deref() == Ok("hid") { Route::Hid } else { Route::App };
+        let route = if std::env::var("SHOTSEER_E2E_MAC_INPUT").as_deref() == Ok("hid") { Route::Hid } else { Route::App };
         let mut m = Mac { agent, base: format!("http://127.0.0.1:{port}"), token, pid: 0, route, bundle: bundle.to_string() };
         let w: Value = serde_json::from_slice(&m.get("/window")).expect("window info");
         m.pid = w["pid"].as_i64().expect("the app's pid") as i32;
@@ -135,7 +135,7 @@ impl Mac {
         let mut r = self
             .agent
             .get(&format!("{}{path}", self.base))
-            .header("x-siftshot-token", &self.token)
+            .header("x-shotseer-token", &self.token)
             .call()
             .unwrap_or_else(|e| panic!("bridge GET {path}: {e}"));
         assert!(r.status().is_success(), "bridge GET {path}: {} {}", r.status(), r.body_mut().read_to_string().unwrap_or_default());
@@ -146,7 +146,7 @@ impl Mac {
         let mut r = self
             .agent
             .post(&format!("{}{path}", self.base))
-            .header("x-siftshot-token", &self.token)
+            .header("x-shotseer-token", &self.token)
             .header("content-type", "text/plain")
             .send(body)
             .unwrap_or_else(|e| panic!("bridge POST {path}: {e}"));
@@ -189,7 +189,7 @@ impl Mac {
                     );
                 }
                 panic!(
-                    "Siftshot's window never became the active window ({front} stayed in front): leave the Mac be while the UI test runs. {w}"
+                    "Shotseer's window never became the active window ({front} stayed in front): leave the Mac be while the UI test runs. {w}"
                 );
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
@@ -226,7 +226,7 @@ impl Mac {
         CGEventSource::new(CGEventSourceStateID::HIDSystemState).expect("CGEventSource")
     }
 
-    /// Key events: to Siftshot's process only (default), or system-wide (`Hid`).
+    /// Key events: to Shotseer's process only (default), or system-wide (`Hid`).
     fn post_event(&self, e: &CGEvent) {
         match self.route {
             Route::App => e.post_to_pid(self.pid),
@@ -501,11 +501,11 @@ fn front_app() -> String {
 
 /// The test bundle's own web data and caches (WKWebView keeps them under the real home, by bundle id, not
 /// the run's HOME): emptied before each run so nothing a page remembers (the export sheet's watermark,
-/// Edit on or off, the zoom level) carries over from the run before. Only `io.github.siftshot.e2e`'s,
+/// Edit on or off, the zoom level) carries over from the run before. Only `io.github.shotseer.e2e`'s,
 /// never the real app's.
 pub fn clear_test_web_data() {
     let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) else { return };
-    for d in ["Library/WebKit/io.github.siftshot.e2e", "Library/Caches/io.github.siftshot.e2e"] {
+    for d in ["Library/WebKit/io.github.shotseer.e2e", "Library/Caches/io.github.shotseer.e2e"] {
         let p = home.join(d);
         if p.is_dir() {
             std::fs::remove_dir_all(&p).unwrap_or_else(|e| panic!("clear {}: {e}", p.display()));
@@ -514,12 +514,12 @@ pub fn clear_test_web_data() {
 }
 
 /// Stop the test app instances under `dir` (the test bundle and the bare binary older runs used): only
-/// processes whose executable is there, never /Applications/Siftshot.app or anything else. Waits for them.
+/// processes whose executable is there, never /Applications/Shotseer.app or anything else. Waits for them.
 pub fn stop_test_apps(dir: &Path) {
     let ours: Vec<i32> = {
         let Ok(o) = std::process::Command::new("/bin/ps").args(["-axo", "pid=,comm="]).output() else { return };
-        let bundle = format!("{}/", dir.join("Siftshot-e2e.app").display());
-        let bare = dir.join("Siftshot").display().to_string();
+        let bundle = format!("{}/", dir.join("Shotseer-e2e.app").display());
+        let bare = dir.join("Shotseer").display().to_string();
         String::from_utf8_lossy(&o.stdout)
             .lines()
             .filter_map(|l| {

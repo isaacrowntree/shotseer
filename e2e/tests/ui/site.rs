@@ -1,15 +1,15 @@
 //! The website's screenshots (site/img, CLAUDE.md › Website): clean views of the fixture in the dark theme,
-//! transient bars and toasts hidden. Opt-in: only with `SIFTSHOT_E2E_SITE=1`, as `site-*.png` in the run's
+//! transient bars and toasts hidden. Opt-in: only with `SHOTSEER_E2E_SITE=1`, as `site-*.png` in the run's
 //! shots folder. They leave marks behind, so a site run names its steps. `cargo xtask site-shots` runs them on
 //! a fixture card of real photographs (e2e/site-photos.json) and converts the shots; by hand, on the synthetic one:
-//!   SIFTSHOT_E2E_SITE=1 SIFTSHOT_E2E_STEPS=first_run,site_import,import_preview,import_run,site_day,site_compare,site_edit,site_export,site_search,site_tether \
+//!   SHOTSEER_E2E_SITE=1 SHOTSEER_E2E_STEPS=first_run,site_import,import_preview,import_run,site_day,site_compare,site_edit,site_export,site_search,site_tether \
 //!     cargo xtask e2e --linux
 
 use super::*;
 
 /// Before the card is imported (the import view with everything new).
 pub(super) async fn before_import(mut c: &mut Ctx) {
-    if std::env::var_os("SIFTSHOT_E2E_SITE").is_none() {
+    if std::env::var_os("SHOTSEER_E2E_SITE").is_none() {
         return;
     }
     step!(c, site_import);
@@ -17,7 +17,7 @@ pub(super) async fn before_import(mut c: &mut Ctx) {
 
 /// After the import: the library, a burst compared, Edit, Export, search.
 pub(super) async fn steps(mut c: &mut Ctx) {
-    if std::env::var_os("SIFTSHOT_E2E_SITE").is_none() {
+    if std::env::var_os("SHOTSEER_E2E_SITE").is_none() {
         return;
     }
     step!(c, site_day);
@@ -131,11 +131,11 @@ async fn site_tether(c: &mut Ctx) {
     }
     s.wait_js("document.querySelector('#tether-last')?.textContent.startsWith('Last shot')", 60, TRUE).await;
     let photos = s.run().join("Photos");
-    // Filed into the library (uploads wait in .siftshot/tether first).
+    // Filed into the library (uploads wait in .shotseer/tether first).
     let filed = || {
         walk_files(&photos)
             .iter()
-            .filter(|p| !p.components().any(|c| c.as_os_str() == ".siftshot"))
+            .filter(|p| !p.components().any(|c| c.as_os_str() == ".shotseer"))
             .filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("DSC099")))
             .count()
     };

@@ -279,7 +279,7 @@ fn save_frame_writes_the_frame_beside_the_clip_with_its_time() {
     assert!(diff > 1000, "the frame at 5 s isn't the one at 2.5 s: {diff} pixels differ");
 }
 
-/// Your watermarks are Siftshot's own copies: a PNG logo is copied byte for byte (its transparency
+/// Your watermarks are Shotseer's own copies: a PNG logo is copied byte for byte (its transparency
 /// kept) under its BLAKE3 name, a JPEG becomes a PNG, an SVG is kept as SVG, anything else is
 /// refused, and storing the same picture twice keeps one copy.
 #[test]

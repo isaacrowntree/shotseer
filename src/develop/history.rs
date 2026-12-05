@@ -1,7 +1,7 @@
 //! A photo's edit history (step back through its edits; no named snapshots, ADR 0019), what each
 //! change was in words ("Exposure +0.70", "Crop"), and copying chosen tools from one edit to others.
 //!
-//! The history lives in `.siftshot/edit-history.json` (library-relative path → steps, newest last,
+//! The history lives in `.shotseer/edit-history.json` (library-relative path → steps, newest last,
 //! at most [`MAX_STEPS`]), a registered per-photo store (ADR 0020) that follows renames and moves but
 //! doesn't travel: the edit itself travels; how this computer got there is local.
 

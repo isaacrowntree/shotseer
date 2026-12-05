@@ -1,11 +1,11 @@
 //! Which photo a tool made from which, with the tool, its version and parameters:
-//! `<library>/.siftshot/tool-outputs.tsv` (output, original, tool, version, params JSON, time, and for
+//! `<library>/.shotseer/tool-outputs.tsv` (output, original, tool, version, params JSON, time, and for
 //! an output made from several inputs (a timeline of clips) the other originals as a JSON list).
 //! Outputs needn't be photos: a clip, a timeline or a .cube is recorded against its originals too.
 //! A per-photo store (ADR 0020, `photo_state::ToolOutputs`): both paths follow renames, Tidy and
 //! photos moved in Finder/Explorer. Until stacks exist, the library shows an output right after its
 //! original with the tool's name on it. The tool also writes the same facts into the output's own
-//! XMP (`xmp:CreatorTool`, `siftshot:Tool`), so they travel with the file.
+//! XMP (`xmp:CreatorTool`, `shotseer:Tool`), so they travel with the file.
 
 use crate::library::STATE_DIR;
 use crate::relpath::RelPath;

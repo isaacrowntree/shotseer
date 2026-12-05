@@ -3,7 +3,7 @@
 //! Highlight Priority loop, on display values: mirrored in [`Vignette::apply`] and the Edit view's
 //! preview, `gpu/shaders/develop.wgsl` `vignette`); the shape is Lightroom's, not craft-develop's (whose
 //! falloff ends at 82% of the way to the edge at the defaults, so edges and corners darken alike): the
-//! falloff runs to the corners, an edge's middle about half, the centre untouched (see [`Vignette::new`]). Siftshot's sliders are centred on zero:
+//! falloff runs to the corners, an edge's middle about half, the centre untouched (see [`Vignette::new`]). Shotseer's sliders are centred on zero:
 //! Midpoint and Feather −100…100 are Lightroom's 0…100 around its default 50. Amount zero changes
 //! nothing, so the tool needs no process version.
 
@@ -87,7 +87,7 @@ impl Vignette {
     }
 }
 
-/// Siftshot's −100…100 (0: Lightroom's default) as Lightroom's 0…100 (50).
+/// Shotseer's −100…100 (0: Lightroom's default) as Lightroom's 0…100 (50).
 fn lightroom(v: f32) -> f32 {
     50.0 + v.clamp(-100.0, 100.0) / 2.0
 }

@@ -426,7 +426,7 @@ pub struct Edit {
     #[serde(default, skip_serializing_if = "is_zero")]
     #[specta(optional)]
     pub vignette_highlights: f32,
-    /// A merged set's sliders (`rawdev::merge::Params`, −100…100, 0 Siftshot's default): an HDR set's
+    /// A merged set's sliders (`rawdev::merge::Params`, −100…100, 0 Shotseer's default): an HDR set's
     /// Highlights (how much of its range is rolled in) and Shadows, an NR set's Smoothness, and how
     /// strictly either leaves out what moved (Ghosting). They act on the merge, before the develop.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -816,11 +816,11 @@ pub fn tone_with(img: &mut RgbImage, e: &Edit, p: &Process) {
 /// How a render's floats become 8-bit codes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quantise {
-    /// The nearest code: what Siftshot shows (thumbnails, the Edit view's CPU preview).
+    /// The nearest code: what Shotseer shows (thumbnails, the Edit view's CPU preview).
     Round,
     /// Triangular-PDF dither of ±1 code (±0.5/255 TPDF) before rounding, seeded by the pixel's position
-    /// so the same edit gives the same bytes: files that leave Siftshot (exports, Publish, Copy picture,
-    /// `siftshot render`), where smooth dark gradients (the club look's −2.3 EV falloff) would band in
+    /// so the same edit gives the same bytes: files that leave Shotseer (exports, Publish, Copy picture,
+    /// `shotseer render`), where smooth dark gradients (the club look's −2.3 EV falloff) would band in
     /// 8-bit JPEG and again when a site recompresses them. Invisible: about 0.4 of a code per pixel.
     Dither,
 }
@@ -1093,7 +1093,7 @@ pub fn spots(img: &mut RgbImage, e: &Edit, orientation: u16) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Base {
     /// The best there is: the raw's sensor data developed (`rawdev`, when switched on and readable),
-    /// else the camera's picture. Exports, Publish, Copy picture, the Edit view, `siftshot render`.
+    /// else the camera's picture. Exports, Publish, Copy picture, the Edit view, `shotseer render`.
     Best,
     /// The camera's picture (a RAW's JPEG twin or embedded JPEG): fast, for edited thumbnails.
     Camera,
@@ -1122,7 +1122,7 @@ impl Base {
 /// 1:1) is passed over.
 /// Bumped whenever the develop maths change what a saved edit renders to (not for new tools, which
 /// change the edit): publishing keys renders by it, so `upload --replace` re-sends what now looks
-/// different. 2: Sheen only against a dark backdrop. 3: renders that leave Siftshot are sized before
+/// different. 2: Sheen only against a dark backdrop. 3: renders that leave Shotseer are sized before
 /// they're developed and dithered ([`Quantise::Dither`]). 4: a raw's coloured lights the camera
 /// clipped keep their colour (`rawdev::fit::Model::apply`, ADR 0023). 5: a `people` lift is whole, with
 /// no edge the photo doesn't have, and adapts to how bright each person already is (`people::selected`,
@@ -1149,7 +1149,7 @@ pub fn pixels_for(path: &Path, base: Base) -> std::borrow::Cow<'_, Path> {
 }
 
 /// Decoded pixels a render starts from: as stored, with their EXIF orientation, and whether they
-/// are siftshot's raw develop (the lens correction differs: `lens::correction`).
+/// are shotseer's raw develop (the lens correction differs: `lens::correction`).
 #[derive(Debug, Clone)]
 pub struct Decoded {
     pub image: RgbImage,
@@ -1249,8 +1249,8 @@ pub const FULL: u32 = 16384;
 /// Render an edit at an export size: the source is decoded large enough that the **cropped** frame
 /// still has the size's pixels (a 2048 px export of a 50% crop decodes ~4096 px), then the cropped
 /// frame is resized to the size (Lanczos3; never enlarged) and developed. Sizes act on the cropped
-/// output, never the source (J5-01). Exports, Publish's rendered JPEGs, Copy picture and `siftshot
-/// render` come through here: dithered ([`Quantise::Dither`]), as files that leave Siftshot.
+/// output, never the source (J5-01). Exports, Publish's rendered JPEGs, Copy picture and `shotseer
+/// render` come through here: dithered ([`Quantise::Dither`]), as files that leave Shotseer.
 pub fn render_sized(path: &Path, e: &Edit, size: &export::Size) -> Option<RgbImage> {
     render_sized_as(path, e, size, Base::Best, Quantise::Dither)
 }
@@ -1351,7 +1351,7 @@ pub fn edit_in(edits: &HashMap<String, Edit>, root: &Path, file: &Path) -> Optio
 /// changed, in words ("Exposure +0.70 EV"), for undo labels.
 pub fn save_edit(file: &Path, e: &Edit) -> Result<String> {
     let e = &e.sanitize();
-    let root = crate::library::root_of(file).context("not in a siftshot library")?;
+    let root = crate::library::root_of(file).context("not in a shotseer library")?;
     let key = edit_key(file);
     let rel = key.strip_prefix(&root)?.to_string_lossy().replace('\\', "/");
     let mut all = load_edits(&root);
@@ -1416,8 +1416,8 @@ pub fn edit_for(file: &Path) -> Edit {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum EditSource {
-    /// Siftshot's own saved edit.
-    Siftshot,
+    /// Shotseer's own saved edit.
+    Shotseer,
     /// Lightroom's develop settings read back from the sidecar (ADR 0019): not saved until the user edits.
     Lightroom,
     None,
@@ -1425,12 +1425,12 @@ pub enum EditSource {
 
 /// The develop panel's starting point: the shot's saved edit, else (ADR 0019) Lightroom's basic tone,
 /// white balance and crop read back from its sidecar (`xmp::lightroom_edit_for`). Reads only: Lightroom's
-/// values become Siftshot's edit (and go back to the sidecar) only when the user changes something.
+/// values become Shotseer's edit (and go back to the sidecar) only when the user changes something.
 /// With what Lightroom set that couldn't be carried, in words.
 pub fn initial_edit(file: &Path) -> (Edit, EditSource, Vec<String>) {
     let root = crate::library::root_of(file);
     if let Some(e) = root.as_ref().and_then(|root| edit_in(&load_edits(root), root, file)) {
-        return (keepout::migrate_for(&edit_key(file), e), EditSource::Siftshot, vec![]);
+        return (keepout::migrate_for(&edit_key(file), e), EditSource::Shotseer, vec![]);
     }
     match crate::xmp::lightroom_edit_for(&edit_key(file)) {
         Some(l) => (l.edit, EditSource::Lightroom, l.not_carried),
@@ -1439,7 +1439,7 @@ pub fn initial_edit(file: &Path) -> (Edit, EditSource, Vec<String>) {
 }
 
 /// The edit a photo is shown, copied, shared, published and exported with: one rule everywhere
-/// (exports, Publish, Copy picture, thumbnails, the develop panel). Siftshot's saved edit, else
+/// (exports, Publish, Copy picture, thumbnails, the develop panel). Shotseer's saved edit, else
 /// Lightroom's develop settings read back from the sidecar (ADR 0019; approximate: see
 /// [`initial_edit`]'s list of what couldn't be carried), else none.
 pub fn effective_edit(file: &Path) -> Edit {
@@ -1447,7 +1447,7 @@ pub fn effective_edit(file: &Path) -> Edit {
 }
 
 /// What Lightroom set that a render of `file` leaves out, in one sentence for an export's result
-/// ("Lightroom's edit (approximate): white balance (5200 K, tint 4): …"); None when Siftshot's own
+/// ("Lightroom's edit (approximate): white balance (5200 K, tint 4): …"); None when Shotseer's own
 /// edit (or no edit) is used, or Lightroom's carried over whole.
 pub fn approximate_note(source: EditSource, not_carried: &[String]) -> Option<String> {
     (source == EditSource::Lightroom && !not_carried.is_empty())
@@ -1473,8 +1473,8 @@ pub fn stamp(e: &Edit) -> Option<String> {
 }
 
 /// The [`stamp`] of a photo's effective edit, cheaply enough for every tile of a grid (no decoding):
-/// Siftshot's edit (from a loaded `edits` map) by its own stamp; else, when the shot's sidecar holds
-/// Lightroom develop settings Siftshot reads back, a stamp of that sidecar's text (any change to it
+/// Shotseer's edit (from a loaded `edits` map) by its own stamp; else, when the shot's sidecar holds
+/// Lightroom develop settings Shotseer reads back, a stamp of that sidecar's text (any change to it
 /// moves the stamp, so a Lightroom edit made since is drawn again). `names`: the photo's folder
 /// listing when the caller has it (a day's grid lists each folder once).
 pub fn effective_stamp(edits: &HashMap<String, Edit>, root: &Path, file: &Path, names: Option<&[String]>) -> Option<String> {
@@ -1492,7 +1492,7 @@ pub fn effective_stamp(edits: &HashMap<String, Edit>, root: &Path, file: &Path, 
     };
     let crate::xmp::Target::Sidecar(sidecar, _) = crate::xmp::target_in(&key, names) else { return None };
     let xml = std::fs::read_to_string(sidecar).ok()?;
-    // Cheap first: a sidecar without develop settings (most of Siftshot's own) isn't parsed.
+    // Cheap first: a sidecar without develop settings (most of Shotseer's own) isn't parsed.
     if !xml.contains("crs:") && !xml.contains("camera-raw-settings") {
         return None;
     }
@@ -1797,9 +1797,9 @@ mod tests {
         assert_ne!(stamp(&e), stamp(&Edit::default()));
     }
 
-    /// One rule for every render: with no Siftshot edit, Lightroom's develop settings read back from
+    /// One rule for every render: with no Shotseer edit, Lightroom's develop settings read back from
     /// the sidecar are the edit an export, Copy picture and the thumbnails use (a Lightroom-only photo
-    /// used to export unedited); Siftshot's own edit, once made, wins; the grid's stamp is the one the
+    /// used to export unedited); Shotseer's own edit, once made, wins; the grid's stamp is the one the
     /// thumbnail server checks, and moves when Lightroom's settings change.
     #[test]
     fn lightroom_read_back_is_the_edit_every_render_uses() {
@@ -1838,14 +1838,14 @@ mod tests {
         crate::browse::fill_marks(&mut shots);
         let s1 = effective_stamp_of(&raw).expect("Lightroom's edit has a stamp");
         assert_eq!(shots[0].edit_stamp.as_deref(), Some(s1.as_str()));
-        assert!(!shots[0].edited, "Edited is Siftshot's own edit (J5-09)");
+        assert!(!shots[0].edited, "Edited is Shotseer's own edit (J5-09)");
         std::fs::write(day.join("DSC00611.xmp"), lr.replacen("crs:Exposure2012=\"0.00\"", "crs:Exposure2012=\"+0.50\"", 1)).unwrap();
         let s2 = effective_stamp_of(&raw).unwrap();
         assert_ne!(s1, s2, "a Lightroom edit made since is drawn again");
         // Lightroom's untouched settings (as Lightroom writes for every photo): no edit, no stamp.
         std::fs::write(day.join("DSC00611.xmp"), lr).unwrap();
         assert_eq!((effective_stamp_of(&raw), initial_edit(&raw).1), (None, EditSource::None));
-        // Siftshot's own edit wins, and is what the stamp follows.
+        // Shotseer's own edit wins, and is what the stamp follows.
         std::fs::write(day.join("DSC00611.xmp"), &sidecar).unwrap();
         let mine = Edit { exposure: -1.0, ..Default::default() };
         save_edit(&raw, &mine).unwrap();
@@ -1854,7 +1854,7 @@ mod tests {
         assert!(mean(&crate::share::picture(&raw).unwrap()) < 90.0);
         // What couldn't be carried is said with Lightroom's edit only.
         assert!(approximate_note(EditSource::Lightroom, &["white balance (5200 K)".into()]).unwrap().contains("approximate"));
-        assert_eq!(approximate_note(EditSource::Siftshot, &["x".into()]), None);
+        assert_eq!(approximate_note(EditSource::Shotseer, &["x".into()]), None);
     }
 }
 

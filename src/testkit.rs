@@ -1,6 +1,6 @@
 //! Synthetic camera cards for tests and the UI test fixture (`examples/fixture_card.rs`).
 //!
-//! Files have the real structures siftshot reads: TIFF-based RAWs with EXIF (Make, Model,
+//! Files have the real structures shotseer reads: TIFF-based RAWs with EXIF (Make, Model,
 //! DateTimeOriginal) and, for [`Card::photo`], an embedded full-size JPEG preview like a Sony ARW;
 //! camera JPEGs with an EXIF APP1; Sony clips with `M01.XML` sidecars and THMBNL thumbnails.
 //! [`Card::shot`] makes tiny structural files (fast); [`Card::photo`] and [`Card::video`] make
@@ -395,7 +395,7 @@ impl Card {
     }
 
     fn video_with(&self, name: &str, created: &str, seed: u64, sony_422: bool, filter: &str) -> &Self {
-        let tmp = std::env::temp_dir().join(format!("siftshot-testkit-{}-{name}.mp4", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("shotseer-testkit-{}-{name}.mp4", std::process::id()));
         let codec: &[&str] = if sony_422 {
             &["-c:v", "libx265", "-pix_fmt", "yuv422p10le", "-x265-params", "log-level=error"]
         } else {
@@ -446,7 +446,7 @@ impl Card {
     }
 }
 
-/// A local download site for component tests (`SIFTSHOT_TEST_COMPONENTS`): plain HTTP/1.1 on
+/// A local download site for component tests (`SHOTSEER_TEST_COMPONENTS`): plain HTTP/1.1 on
 /// 127.0.0.1, files served fast, slowly, or stalling midway. Never the internet.
 pub mod downloads {
     use serde_json::{Value, json};
@@ -536,7 +536,7 @@ pub mod downloads {
         }
     }
 
-    /// Write the feed file `SIFTSHOT_TEST_COMPONENTS` names.
+    /// Write the feed file `SHOTSEER_TEST_COMPONENTS` names.
     pub fn write_feed(path: &Path, rows: &[Value]) {
         std::fs::write(path, Value::Array(rows.to_vec()).to_string()).unwrap();
     }

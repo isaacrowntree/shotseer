@@ -1,0 +1,35 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-profile-learn 1  "learn " 
+.SH NAME
+shotseer\-profile\-learn \- Learn from this library\*(Aqs picks (on) or keep the profile as it is (off)
+.SH SYNOPSIS
+\fBshotseer profile learn\fR [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-\-json\fR] [\fB\-\-library\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fION\fR> 
+.SH DESCRIPTION
+Learn from this library\*(Aqs picks (on) or keep the profile as it is (off)
+.SH OPTIONS
+.TP
+\fB\-n\fR, \fB\-\-dry\-run\fR
+Say what would change; change nothing
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-\-library\fR \fI<LIBRARY>\fR
+The library (default: the photo library in Settings)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fION\fR>
+on or off
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+on
+.IP \(bu 2
+off
+.RE

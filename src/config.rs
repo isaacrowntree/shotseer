@@ -43,7 +43,7 @@ pub struct Settings {
     pub eject: bool,
     /// Where exports live (beside the library). Default: <library>/../Exports.
     pub exports: Option<PathBuf>,
-    /// Lightroom Classic catalog to keep in sync when siftshot moves files (Settings › Lightroom).
+    /// Lightroom Classic catalog to keep in sync when shotseer moves files (Settings › Lightroom).
     pub lightroom: Option<PathBuf>,
     /// The user chose "None": never touch a Lightroom catalog, even one found on this computer.
     pub lightroom_none: bool,
@@ -67,7 +67,7 @@ pub struct Settings {
     pub publish: PublishSettings,
     /// The map (ADR 0022): OpenStreetMap tiles under the photos, or the offline outline only.
     pub map: MapSettings,
-    /// Your watermarks (Settings › Watermarks, `siftshot watermark`): set once; those that are on go on
+    /// Your watermarks (Settings › Watermarks, `shotseer watermark`): set once; those that are on go on
     /// every export and publish (several to a photo: a logo bottom left, an event's bottom right).
     pub watermarks: Vec<crate::develop::export::watermark::SavedWatermark>,
     /// Exports, Publish and the Edit view develop raw photos from their sensor data (`rawdev`, ADR
@@ -146,7 +146,7 @@ impl Default for PublishSettings {
 pub struct PeopleSettings {
     /// Recognise faces and group them into people. Off by default.
     pub enabled: bool,
-    /// The answer to "Do you use siftshot for paid or commercial work?" (None: not asked yet).
+    /// The answer to "Do you use shotseer for paid or commercial work?" (None: not asked yet).
     /// No → ArcFace (whose weights are licensed for non-commercial research use); Yes → SFace.
     pub commercial: Option<bool>,
     /// The InsightFace licence summary the user saw and accepted with their answer (its version),
@@ -168,7 +168,7 @@ pub enum TetherSource {
     #[default]
     Ftp,
     /// A camera plugged in over USB (Windows Portable Devices, ImageCaptureCore: `tether::usb`).
-    /// While chosen, siftshot holds every camera plugged in open (M17), which keeps Lightroom's or
+    /// While chosen, shotseer holds every camera plugged in open (M17), which keeps Lightroom's or
     /// Capture One's tethering, Photos and Image Capture from it.
     Usb,
     /// A phone running Shutterdrop (iOS, Android), paired once with a code (`tether::phone`).
@@ -180,7 +180,7 @@ pub enum TetherSource {
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(default)]
 pub struct TetherSettings {
-    /// Run the receiver whenever siftshot is running.
+    /// Run the receiver whenever shotseer is running.
     pub enabled: bool,
     /// Where shots come from.
     pub source: TetherSource,
@@ -213,13 +213,13 @@ impl Default for TetherSettings {
     }
 }
 
-/// What siftshot writes into the XMP sidecars Lightroom Classic reads (ADR 0005).
+/// What shotseer writes into the XMP sidecars Lightroom Classic reads (ADR 0005).
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(default)]
 pub struct XmpSettings {
     /// Write your flags (pick/reject) and edits into each raw photo's `.xmp` sidecar as you make them.
     pub sidecars: bool,
-    /// Also write the AI tags, as keywords under `siftshot` (off by default: they're suggestions).
+    /// Also write the AI tags, as keywords under `shotseer` (off by default: they're suggestions).
     pub ai_tags: bool,
     /// A new sidecar for a photo the Lightroom catalog already has (J6-02): Lightroom's Read
     /// Metadata from Files would then replace work that lives only in its catalog.
@@ -230,7 +230,7 @@ pub struct XmpSettings {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum InCatalog {
-    /// Hold the write and ask (the default): the marks stay in Siftshot until the user chooses.
+    /// Hold the write and ask (the default): the marks stay in Shotseer until the user chooses.
     #[default]
     Ask,
     /// Write anyway (the user has saved Lightroom's metadata to files, or doesn't mind).
@@ -343,7 +343,7 @@ pub fn lightroom_catalog(s: &Settings) -> Option<PathBuf> {
         return c.is_file().then(|| c.clone());
     }
     // A test instance never goes looking for (and so never touches) a real catalog.
-    if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() || std::env::var_os("SIFTSHOT_DUMP_ROOTS").is_some() {
+    if std::env::var_os("SHOTSEER_TEST_INSTANCE").is_some() || std::env::var_os("SHOTSEER_DUMP_ROOTS").is_some() {
         return None;
     }
     let found = find_lightroom_catalogs();
@@ -366,7 +366,7 @@ pub fn find_lightroom_catalogs() -> Vec<PathBuf> {
             for e in rd.flatten() {
                 let p = e.path();
                 let n = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
-                if n.ends_with(".lrcat") && !n.contains("before-siftshot") {
+                if n.ends_with(".lrcat") && !n.contains("before-shotseer") {
                     out.push(p);
                 }
             }
@@ -405,12 +405,12 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// `SIFTSHOT_CONFIG` overrides the location (used by tests and for portable installs).
+    /// `SHOTSEER_CONFIG` overrides the location (used by tests and for portable installs).
     pub fn path() -> PathBuf {
-        if let Some(p) = std::env::var_os("SIFTSHOT_CONFIG") {
+        if let Some(p) = std::env::var_os("SHOTSEER_CONFIG") {
             return PathBuf::from(p);
         }
-        dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("siftshot").join("settings.json")
+        dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("shotseer").join("settings.json")
     }
 
     pub fn load() -> Self {

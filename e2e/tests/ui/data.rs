@@ -38,7 +38,7 @@ async fn rejects_to_trash_and_back(c: &mut Ctx) {
     let s = &c.s;
     let files = |s: &Session| -> usize {
         let p = s.run().join("Photos");
-        walk_files(&p).into_iter().filter(|f| !f.components().any(|c| c.as_os_str() == ".siftshot")).count()
+        walk_files(&p).into_iter().filter(|f| !f.components().any(|c| c.as_os_str() == ".shotseer")).count()
     };
     // The renamed day reloads under its new folder: its tiles are drawn again first.
     s.wait_js("document.querySelectorAll('#main .tile').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
@@ -63,7 +63,7 @@ async fn rejects_to_trash_from_the_library(c: &mut Ctx) {
     let s = &c.s;
     let files = |s: &Session| -> usize {
         let p = s.run().join("Photos");
-        walk_files(&p).into_iter().filter(|f| !f.components().any(|c| c.as_os_str() == ".siftshot")).count()
+        walk_files(&p).into_iter().filter(|f| !f.components().any(|c| c.as_os_str() == ".shotseer")).count()
     };
     let before = settled(s, files).await;
     s.click("#libraries li:first-child button").await;

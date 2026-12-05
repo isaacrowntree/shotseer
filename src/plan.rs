@@ -892,8 +892,8 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
     out
 }
 
-/// What siftshot knew about each landed file comes with it (ADR 0020): from the library it came
-/// from (copying or tidying photos out of another siftshot library), else from its own sidecar.
+/// What shotseer knew about each landed file comes with it (ADR 0020): from the library it came
+/// from (copying or tidying photos out of another shotseer library), else from its own sidecar.
 /// Never over state the destination already has. Returns problems, per library.
 fn carry_state(roots: &[PathBuf], moves: &[(PathBuf, PathBuf)]) -> Vec<(PathBuf, String)> {
     use crate::photo_state;
@@ -1011,7 +1011,7 @@ fn write_verified(
 ) -> Result<bool> {
     let dir = crate::util::parent(target)?;
     std::fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!(".{}.siftshot-part", crate::util::name(target)));
+    let tmp = dir.join(format!(".{}.shotseer-part", crate::util::name(target)));
     // Whatever goes wrong below (a read error, a full or unplugged drive, a mismatch), the hidden
     // part file goes with it; only the final rename disarms this.
     struct PartFile<'a>(Option<&'a Path>);
@@ -1503,8 +1503,8 @@ mod stop_tests {
     fn files(root: &Path) -> (usize, Vec<PathBuf>) {
         let all: Vec<PathBuf> =
             walkdir::WalkDir::new(root).into_iter().flatten().filter(|e| e.file_type().is_file()).map(|e| e.into_path()).collect();
-        let parts = all.iter().filter(|p| p.to_string_lossy().contains("siftshot-part")).cloned().collect();
-        (all.iter().filter(|p| !p.components().any(|c| c.as_os_str() == ".siftshot")).count(), parts)
+        let parts = all.iter().filter(|p| p.to_string_lossy().contains("shotseer-part")).cloned().collect();
+        (all.iter().filter(|p| !p.components().any(|c| c.as_os_str() == ".shotseer")).count(), parts)
     }
 
     /// The verdict after an import (a card of photos only, backed up or not).
@@ -1731,8 +1731,8 @@ mod stop_tests {
         // The system's own mount points: a missing /Volumes/X or drive letter.
         #[cfg(target_os = "macos")]
         assert_eq!(
-            missing_drive(Path::new("/Volumes/siftshot-no-such-drive/Photos")),
-            Some(PathBuf::from("/Volumes/siftshot-no-such-drive"))
+            missing_drive(Path::new("/Volumes/shotseer-no-such-drive/Photos")),
+            Some(PathBuf::from("/Volumes/shotseer-no-such-drive"))
         );
         #[cfg(target_os = "macos")]
         assert_eq!(drive_words(Stream::Videos, Drive::Library, Path::new("/Volumes/T7/Videos")), "videos drive (T7)");

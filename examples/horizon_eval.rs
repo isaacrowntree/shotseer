@@ -1,5 +1,5 @@
 //! Auto straighten on a list of photos: `path<TAB>edit angle (empty = no answer)<TAB>confidence<TAB>source<TAB>ms`,
-//! in siftshot's Edit convention (+ = clockwise). Scored by `docs/research/horizon/score.py`.
+//! in shotseer's Edit convention (+ = clockwise). Scored by `docs/research/horizon/score.py`.
 //! `cargo run --release --example horizon_eval -- <list.txt>` (one path per line; extra TSV columns ignored)
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 use rayon::prelude::*;
@@ -16,7 +16,7 @@ fn main() {
         .par_iter()
         .map(|p| {
             let t = std::time::Instant::now();
-            let l = siftshot::horizon::level_photo(std::path::Path::new(p));
+            let l = shotseer::horizon::level_photo(std::path::Path::new(p));
             let ms = t.elapsed().as_secs_f32() * 1000.0;
             match l {
                 Some(l) => {

@@ -42,7 +42,7 @@ fn main() {
         .unwrap()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| siftshot::media::classify(p).is_some_and(|k| matches!(k, siftshot::media::Kind::Raw | siftshot::media::Kind::Jpeg)))
+        .filter(|p| shotseer::media::classify(p).is_some_and(|k| matches!(k, shotseer::media::Kind::Raw | shotseer::media::Kind::Jpeg)))
         .collect();
     files.sort();
     files.truncate(n);
@@ -50,36 +50,36 @@ fn main() {
     // Warm the OS cache so we time CPU, not the disk.
     let bytes: u64 = files.par_iter().map(|p| std::fs::read(p).map(|b| b.len() as u64).unwrap_or(0)).sum();
     let t = Instant::now();
-    let _: Vec<_> = files.par_iter().map(|p| siftshot::library::hash_file(p).ok()).collect();
+    let _: Vec<_> = files.par_iter().map(|p| shotseer::library::hash_file(p).ok()).collect();
     let mbs = bytes as f64 / 1e6 / t.elapsed().as_secs_f64();
     println!("{:<28} {:>8.0} MB/s (cached)", "blake3 hash", mbs);
     record("blake3 hash MB/s", json!(mbs));
-    time("read meta", &files, |p| siftshot::media::read_meta(p));
-    time("extract embedded preview", &files, |p| siftshot::preview::embedded(p, 1024).map(|x| x.width_hint()));
-    time("thumbnail 400", &files, |p| siftshot::preview::decode(p, 400));
-    time("decode 1024", &files, |p| siftshot::preview::decode(p, 1024));
-    time("decode 1024 from full-size", &files, |p| siftshot::preview::decode_from(p, 1024, u32::MAX));
-    time("decode 2400 (develop)", &files, |p| siftshot::preview::decode(p, 2400));
-    time("cull measure", &files, |p| siftshot::cull::measure(p));
-    let src = siftshot::preview::decode(&files[0], 2400).unwrap();
-    let e = siftshot::develop::Edit { angle: 2.0, exposure: 0.3, contrast: 10.0, shadows: 20.0, ..Default::default() };
+    time("read meta", &files, |p| shotseer::media::read_meta(p));
+    time("extract embedded preview", &files, |p| shotseer::preview::embedded(p, 1024).map(|x| x.width_hint()));
+    time("thumbnail 400", &files, |p| shotseer::preview::decode(p, 400));
+    time("decode 1024", &files, |p| shotseer::preview::decode(p, 1024));
+    time("decode 1024 from full-size", &files, |p| shotseer::preview::decode_from(p, 1024, u32::MAX));
+    time("decode 2400 (develop)", &files, |p| shotseer::preview::decode(p, 2400));
+    time("cull measure", &files, |p| shotseer::cull::measure(p));
+    let src = shotseer::preview::decode(&files[0], 2400).unwrap();
+    let e = shotseer::develop::Edit { angle: 2.0, exposure: 0.3, contrast: 10.0, shadows: 20.0, ..Default::default() };
     let t = Instant::now();
     for _ in 0..10 {
-        let mut o = siftshot::develop::geometry(&src, &e);
-        siftshot::develop::tone(&mut o, &e);
+        let mut o = shotseer::develop::geometry(&src, &e);
+        shotseer::develop::tone(&mut o, &e);
     }
     println!("{:<28} {:>8.1} ms ({:?})", "develop geometry+tone", t.elapsed().as_secs_f64() * 100.0, src.dimensions());
     record("develop geometry+tone ms", json!(t.elapsed().as_secs_f64() * 100.0));
-    let mut o = siftshot::develop::geometry(&src, &e);
-    siftshot::develop::tone(&mut o, &e);
+    let mut o = shotseer::develop::geometry(&src, &e);
+    shotseer::develop::tone(&mut o, &e);
     let t = Instant::now();
     for _ in 0..10 {
-        siftshot::preview::encode_jpeg(&o, 88).unwrap();
+        shotseer::preview::encode_jpeg(&o, 88).unwrap();
     }
     println!("{:<28} {:>8.1} ms", "develop jpeg encode", t.elapsed().as_secs_f64() * 100.0);
     record("develop jpeg encode ms", json!(t.elapsed().as_secs_f64() * 100.0));
-    if siftshot::ml::available() {
-        let mut m = siftshot::ml::Embedder::load().unwrap();
+    if shotseer::ml::available() {
+        let mut m = shotseer::ml::Embedder::load().unwrap();
         println!("backend: {}", m.backend.name);
         let _ = m.embed(&files[..8]);
         for b in [1usize, 4, 16, 32] {
@@ -96,7 +96,7 @@ fn main() {
         let fs = files.clone();
         std::thread::spawn(move || {
             for c in fs.chunks(16) {
-                let _ = tx.send(siftshot::ml::prepare(c));
+                let _ = tx.send(shotseer::ml::prepare(c));
             }
         });
         let mut got = vec![];
@@ -106,9 +106,9 @@ fn main() {
         println!("{:<28} {:>8.1} /s", "AI embed (pipelined)", files.len() as f64 / t.elapsed().as_secs_f64());
         record("AI embed (pipelined) /s", json!(files.len() as f64 / t.elapsed().as_secs_f64()));
         record("AI backend", json!(m.backend.name));
-        if let Ok(store) = siftshot::ml::Store::open(std::path::Path::new(a.get(3).map(String::as_str).unwrap_or("-"))) {
+        if let Ok(store) = shotseer::ml::Store::open(std::path::Path::new(a.get(3).map(String::as_str).unwrap_or("-"))) {
             let cs: Vec<f32> =
-                files.iter().zip(&got).filter_map(|(p, v)| Some(siftshot::ml::cosine(&store.get(p)?, v.as_ref()?))).collect();
+                files.iter().zip(&got).filter_map(|(p, v)| Some(shotseer::ml::cosine(&store.get(p)?, v.as_ref()?))).collect();
             if !cs.is_empty() {
                 println!(
                     "  vs stored embeddings: min cosine {:.5}, mean {:.5} over {}",

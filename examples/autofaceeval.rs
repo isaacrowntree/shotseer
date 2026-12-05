@@ -12,8 +12,8 @@
 //! Sheen reach a face).
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 
-use siftshot::develop::grade::Ellipse;
-use siftshot::develop::{autoface, keepout, suggest};
+use shotseer::develop::grade::Ellipse;
+use shotseer::develop::{autoface, keepout, suggest};
 use std::path::{Path, PathBuf};
 
 fn inside(e: &Ellipse, x: f32, y: f32, w: f32, h: f32) -> bool {
@@ -34,19 +34,19 @@ fn score(gt: &[Ellipse], det: &[Ellipse], w: f32, h: f32) -> (usize, usize, Vec<
     (found.iter().filter(|f| **f).count(), fp, found)
 }
 
-type Faces = Vec<siftshot::faces::Face>;
+type Faces = Vec<shotseer::faces::Face>;
 
 /// Each photo's main faces (what the club look used) and all its faces, from the cull's cache.
 fn old_faces(paths: &[PathBuf]) -> Vec<(Faces, Faces)> {
-    let Some(engine) = siftshot::faces::Engine::load() else { return vec![(vec![], vec![]); paths.len()] };
-    let mut cache = siftshot::cull::Cache::load();
-    let sig = siftshot::cull::measure_all_with(paths, &mut cache, Some(&engine));
+    let Some(engine) = shotseer::faces::Engine::load() else { return vec![(vec![], vec![]); paths.len()] };
+    let mut cache = shotseer::cull::Cache::load();
+    let sig = shotseer::cull::measure_all_with(paths, &mut cache, Some(&engine));
     cache.save();
     sig.into_iter()
         .map(|s| {
             let Some(s) = s else { return (vec![], vec![]) };
             let Some(set) = s.faces else { return (vec![], vec![]) };
-            let main = siftshot::faces::main_faces(&set.faces, s.aspect);
+            let main = shotseer::faces::main_faces(&set.faces, s.aspect);
             let m = if main.is_empty() { set.faces.clone() } else { main.into_iter().map(|i| set.faces[i].clone()).collect() };
             (m, set.faces)
         })
@@ -58,14 +58,14 @@ fn main() -> anyhow::Result<()> {
     let list = std::fs::read_to_string(args.get(1).expect("a list of photos"))?;
     let out = args.get(2).map(PathBuf::from);
     let files: Vec<PathBuf> =
-        list.lines().map(str::trim).filter(|l| !l.is_empty()).map(|l| siftshot::develop::edit_key(Path::new(l))).collect();
-    let engine = siftshot::faces::Engine::load();
+        list.lines().map(str::trim).filter(|l| !l.is_empty()).map(|l| shotseer::develop::edit_key(Path::new(l))).collect();
+    let engine = shotseer::faces::Engine::load();
     let old = old_faces(&files);
     let mut rows = vec!["photo\tgt\told_found\told_fp\tnew_found\tnew_fp\tmissed_new\tcheck_ok\tcheck_worst\tstripped_ok\tstripped_worst\tstripped_why\tempty_keepouts".to_string()];
     let (mut t_gt, mut t_of, mut t_ofp, mut t_nf, mut t_nfp, mut pass, mut n) = (0, 0, 0, 0, 0, 0, 0);
     for (f, (faces, all)) in files.iter().zip(&old) {
         let t0 = std::time::Instant::now();
-        let mut edit = siftshot::develop::effective_edit(f);
+        let mut edit = shotseer::develop::effective_edit(f);
         // AF_ONE_ELLIPSE=1: the mask's first ellipse only (DSC00975's hand fix taken away, in memory).
         if std::env::var("AF_ONE_ELLIPSE").is_ok()
             && let Some(m) = edit.mask.as_mut()
@@ -74,7 +74,7 @@ fn main() -> anyhow::Result<()> {
         }
         let Some(seen) = suggest::see_with(f, &edit, faces, 1024) else { continue };
         let (w, h) = (seen.image.width() as f32, seen.image.height() as f32);
-        let aspect = siftshot::develop::subjects::aspect_of(f).unwrap_or(w / h);
+        let aspect = shotseer::develop::subjects::aspect_of(f).unwrap_or(w / h);
         let gt = keepout::in_output(&edit, aspect);
         let old_k = suggest::face_keepouts(&seen.faces, seen.image.width(), seen.image.height());
         let Some(det) = autoface::detect(f, &edit, all, engine.as_ref()) else { continue };
@@ -137,7 +137,7 @@ fn main() -> anyhow::Result<()> {
                     ell(&e, [255, 0, 0]);
                 }
             }
-            let _ = std::fs::write(format!("{dir}/{name}.jpg"), siftshot::preview::encode_jpeg(&img, 85).unwrap());
+            let _ = std::fs::write(format!("{dir}/{name}.jpg"), shotseer::preview::encode_jpeg(&img, 85).unwrap());
             let heads: Vec<String> = det
                 .heads
                 .iter()

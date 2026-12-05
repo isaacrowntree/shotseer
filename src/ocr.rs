@@ -1,5 +1,5 @@
 //! Text in pictures (G-X4): race bibs, signs and name cards, read once per photo and kept in
-//! `.siftshot/text-in-photos.json` (a registered per-photo store, ADR 0020) so the search box finds
+//! `.shotseer/text-in-photos.json` (a registered per-photo store, ADR 0020) so the search box finds
 //! them by what they say ([`crate::collections::Query::words`]).
 //!
 //! Reading is behind [`Reader`]: Apple Vision's text recognition on macOS (built in,
@@ -57,7 +57,7 @@ pub trait Reader: Sync {
     fn read(&self, path: &Path) -> Option<Vec<String>>;
 }
 
-/// This computer's reader, if it has one: Apple Vision on macOS (`SIFTSHOT_APPLE=0` turns it off),
+/// This computer's reader, if it has one: Apple Vision on macOS (`SHOTSEER_APPLE=0` turns it off),
 /// Windows' own OCR where the user has a language for it. On Linux none: the store stays empty and
 /// search works on everything else (ADR 0001).
 pub fn reader() -> Option<Box<dyn Reader>> {
@@ -253,7 +253,7 @@ mod tests {
     #[test]
     fn text_is_read_once_kept_and_follows_its_photo() {
         let d = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(d.path().join(".siftshot")).unwrap();
+        std::fs::create_dir_all(d.path().join(".shotseer")).unwrap();
         let rels = vec!["2026/2026-11-08/BIB1.JPG".to_string(), "2026/2026-11-08/DSC1.JPG".to_string()];
         assert_eq!(index(d.path(), &rels, &Fake, &|| false).unwrap(), 2);
         assert_eq!(index(d.path(), &rels, &Fake, &|| false).unwrap(), 0, "read once per reader");

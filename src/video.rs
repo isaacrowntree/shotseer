@@ -1,4 +1,4 @@
-//! Video frames through ffmpeg, which the installer puts beside siftshot (or any ffmpeg on PATH).
+//! Video frames through ffmpeg, which the installer puts beside shotseer (or any ffmpeg on PATH).
 //!
 //! A clip's preview is its own first frame, decoded with the colour tags the camera wrote
 //! (Rec.709, video range…), so it looks like the footage rather than like the small,
@@ -9,12 +9,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
-/// The ffmpeg siftshot will use: `SIFTSHOT_FFMPEG`, one beside the app, the downloaded component, then PATH.
+/// The ffmpeg shotseer will use: `SHOTSEER_FFMPEG`, one beside the app, the downloaded component, then PATH.
 pub fn ffmpeg() -> Option<&'static Path> {
     static FF: OnceLock<Option<PathBuf>> = OnceLock::new();
     FF.get_or_init(|| {
         let exe = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
-        let mut cands: Vec<PathBuf> = std::env::var_os("SIFTSHOT_FFMPEG").map(PathBuf::from).into_iter().collect();
+        let mut cands: Vec<PathBuf> = std::env::var_os("SHOTSEER_FFMPEG").map(PathBuf::from).into_iter().collect();
         if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
             cands.push(dir.join(exe));
         }
@@ -210,7 +210,7 @@ fn codec_mime(codec: &str, pix_fmt: &str, hevc_422: bool) -> Option<&'static str
 }
 
 /// Does this platform's webview play 4:2:2 HEVC? macOS (WKWebView, hardware decode) unless the
-/// Apple routes are switched off (`SIFTSHOT_APPLE=0`); never Windows (WebView2 says "no").
+/// Apple routes are switched off (`SHOTSEER_APPLE=0`); never Windows (WebView2 says "no").
 fn native_hevc_422() -> bool {
     #[cfg(target_os = "macos")]
     return crate::apple::enabled();
@@ -295,7 +295,7 @@ pub fn storyboard(path: &Path, info: &VideoInfo, cache: &Path) -> anyhow::Result
     Ok(sb)
 }
 
-/// The ways siftshot can turn a clip into a browser-playable stream, fastest first.
+/// The ways shotseer can turn a clip into a browser-playable stream, fastest first.
 /// Each is tried until one produces output (and remembered for this run).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Pipeline {
@@ -303,7 +303,7 @@ pub enum Pipeline {
     Qsv,
     /// Apple VideoToolbox decode + encode.
     VideoToolbox,
-    /// Software decode, OpenH264 encode (in the LGPL builds siftshot downloads).
+    /// Software decode, OpenH264 encode (in the LGPL builds shotseer downloads).
     OpenH264,
     /// Software decode, x264 (in GPL builds, e.g. Homebrew's).
     X264,
@@ -414,7 +414,7 @@ mod tests {
     fn sony_422_plays_natively_only_where_the_webview_decodes_it() {
         // macOS: WKWebView plays Sony's 10-bit 4:2:2 HEVC itself (no 720p ffmpeg preview).
         assert_eq!(codec_mime("hevc", "yuv422p10le", true), Some("hvc1.4.10.L153.B0"));
-        // Windows (WebView2) and macOS with SIFTSHOT_APPLE=0: the preview stream, as before.
+        // Windows (WebView2) and macOS with SHOTSEER_APPLE=0: the preview stream, as before.
         assert_eq!(codec_mime("hevc", "yuv422p10le", false), None);
         assert_eq!(codec_mime("hevc", "yuv420p10le", false), Some("hvc1.2.4.L153.B0"));
         assert_eq!(codec_mime("h264", "yuv422p10le", true), None, "10-bit 4:2:2 H.264 stays on the preview");

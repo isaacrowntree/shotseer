@@ -1,12 +1,12 @@
 //! External tools (`tools`, ADR 0021): list, describe, install, run, check.
 
 use crate::*;
-use siftshot::tools::{self, contract::Event, runner};
+use shotseer::tools::{self, contract::Event, runner};
 use std::io::Write as _;
 
 fn find(spec: &str) -> Result<tools::Tool> {
     tools::find(spec).ok_or_else(|| {
-        let hint = if tools::known(spec).is_some() { format!(" Install it: siftshot tools install {spec}") } else { String::new() };
+        let hint = if tools::known(spec).is_some() { format!(" Install it: shotseer tools install {spec}") } else { String::new() };
         fail(Code::NotFound, format!("no tool {spec:?} here.{hint}"))
     })
 }
@@ -15,7 +15,7 @@ fn find(spec: &str) -> Result<tools::Tool> {
 #[derive(serde::Serialize, schemars::JsonSchema)]
 pub struct ToolsOut {
     /// Each tool: id, source (null: not installed), command, name, version, hardware, cant_run_here; or for
-    /// tools Siftshot can install: id, name, installed false, summary.
+    /// tools Shotseer can install: id, name, installed false, summary.
     #[schemars(with = "Vec<serde_json::Value>")]
     pub tools: Vec<serde_json::Value>,
 }
@@ -69,7 +69,7 @@ pub fn list() -> Result<()> {
         let state = match r["source"].as_str() {
             Some(s) => format!("{} {} ({s})", r["name"].as_str().unwrap_or("?"), r["version"].as_str().unwrap_or("?")),
             None => {
-                format!("{}: not installed (siftshot tools install {})", r["name"].as_str().unwrap_or("?"), r["id"].as_str().unwrap_or("?"))
+                format!("{}: not installed (shotseer tools install {})", r["name"].as_str().unwrap_or("?"), r["id"].as_str().unwrap_or("?"))
             }
         };
         println!("{:<18} {state}", r["id"].as_str().unwrap_or("?"));
@@ -105,7 +105,7 @@ pub fn install(tool: &str, from: Option<String>, no_prepare: bool) -> Result<()>
     let k = tools::known(tool).ok_or_else(|| {
         fail(
             Code::NotFound,
-            format!("siftshot doesn't know a tool {tool:?} (known: {})", tools::KNOWN.iter().map(|k| k.id).collect::<Vec<_>>().join(", ")),
+            format!("shotseer doesn't know a tool {tool:?} (known: {})", tools::KNOWN.iter().map(|k| k.id).collect::<Vec<_>>().join(", ")),
         )
     })?;
     let cancel = runner::Cancel::new();
@@ -240,7 +240,7 @@ pub fn run(
     Ok(())
 }
 
-/// Ctrl-C (and SIGTERM) asks the tool to stop instead of killing siftshot first.
+/// Ctrl-C (and SIGTERM) asks the tool to stop instead of killing shotseer first.
 pub(crate) fn ctrlc_like(f: impl Fn() + Send + 'static) {
     #[cfg(unix)]
     {
@@ -274,7 +274,7 @@ pub(crate) fn ctrlc_like(f: impl Fn() + Send + 'static) {
 pub fn check(tool: &str) -> Result<()> {
     let json = out::json();
     let t = find(tool)?;
-    let scratch = std::env::temp_dir().join(format!("siftshot-tool-check-{}", std::process::id()));
+    let scratch = std::env::temp_dir().join(format!("shotseer-tool-check-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&scratch);
     let r = tools::check::check(&t, &scratch);
     let _ = std::fs::remove_dir_all(&scratch);

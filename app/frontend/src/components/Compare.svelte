@@ -83,7 +83,7 @@
     for (const [j, p] of panes.entries()) if (p && j !== i && a) { p.scrollLeft = a.scrollLeft; p.scrollTop = a.scrollTop; }
     requestAnimationFrame(() => (syncing = false));
   }
-  // Stream E2: every picture here shows its effective edit (Siftshot's, else Lightroom's read back),
+  // Stream E2: every picture here shows its effective edit (Shotseer's, else Lightroom's read back),
   // the camera's picture until the edited one has loaded.
   const ready = new SvelteSet<string>();
   const asked = new Set<string>();

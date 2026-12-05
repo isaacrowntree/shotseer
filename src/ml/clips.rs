@@ -2,7 +2,7 @@
 //!
 //! Each clip in a library is sampled (a frame every [`STEP`] seconds, at most [`MAX_FRAMES`] spread
 //! over a longer clip), each frame embedded with the photos' SigLIP 2 image encoder, and the vectors
-//! kept in `.siftshot/clips.db` (a registered per-photo store, ADR 0020: `photo_state::ClipIndex`,
+//! kept in `.shotseer/clips.db` (a registered per-photo store, ADR 0020: `photo_state::ClipIndex`,
 //! so they follow renames, moves and sync). A phrase's text vector (or a tag's) is scored against
 //! every frame; a clip scores its best frame, and that frame's time is the moment a result opens at.
 //!
@@ -15,9 +15,9 @@ use super::store::{file_stamp, open_db};
 use super::*;
 use std::collections::HashMap;
 
-/// The store's file in `.siftshot`.
+/// The store's file in `.shotseer`.
 pub const FILE: &str = "clips.db";
-/// The indexer's lock in `.siftshot` (one clip indexer per library, app or CLI).
+/// The indexer's lock in `.shotseer` (one clip indexer per library, app or CLI).
 pub const LOCK: &str = "clips.lock";
 /// Seconds between sampled frames (a longer clip spreads [`MAX_FRAMES`] over its length).
 pub const STEP: f64 = 2.0;
@@ -316,7 +316,7 @@ pub fn library_clips(library: &Path) -> Vec<PathBuf> {
 }
 
 /// Embeds frames already at the model's size (`SIZE`×`SIZE` RGB). The real one is [`Embedder`];
-/// tests (and the UI test, `SIFTSHOT_TEST_CLIP_FRAMES`) use stand-ins.
+/// tests (and the UI test, `SHOTSEER_TEST_CLIP_FRAMES`) use stand-ins.
 pub trait FrameEmbedder {
     fn embed_frames(&mut self, frames: &[Vec<u8>]) -> Result<Vec<Option<Vec<f32>>>>;
 }
@@ -509,7 +509,7 @@ pub fn index_clips(
     let state = library.join(crate::library::STATE_DIR);
     std::fs::create_dir_all(&state)?;
     let Some(_held) = crate::util::try_lock_file(&state.join(LOCK))? else {
-        bail!("another siftshot is already indexing this library's clips");
+        bail!("another shotseer is already indexing this library's clips");
     };
     let idx = ClipIndex::open(library)?;
     let _ = idx.prune();
@@ -539,7 +539,7 @@ pub fn index_clips(
             Ok(Some(_)) => idx.put(clip, &frames)?,
             Err(e) => {
                 // Unreadable: remembered (no frames) until the file changes.
-                tracing::warn!("siftshot: clip not indexed: {e:#}");
+                tracing::warn!("shotseer: clip not indexed: {e:#}");
                 idx.put(clip, &[])?;
             }
         }
@@ -651,7 +651,7 @@ mod tests {
             return eprintln!("skipped: no ffmpeg to make or read the test clip");
         }
         let d = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        std::fs::create_dir_all(d.path().join(".siftshot/..").join("2026/2026-10-30")).ok();
+        std::fs::create_dir_all(d.path().join(".shotseer/..").join("2026/2026-10-30")).ok();
         let clip = d.path().join("2026/2026-10-30/C0001.MP4");
         let ok = std::process::Command::new("ffmpeg")
             .args(["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=blue:size=320x180:rate=25:duration=6"])

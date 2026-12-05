@@ -1,0 +1,22 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-sync-pair 1  "pair " 
+.SH NAME
+shotseer\-sync\-pair \- Travel machine: pair with a main library using the code it shows
+.SH SYNOPSIS
+\fBshotseer sync pair\fR [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fICODE\fR> [\fIADDR\fR] 
+.SH DESCRIPTION
+Travel machine: pair with a main library using the code it shows
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fICODE\fR>
+The 6\-digit code the main library shows
+.TP
+[\fIADDR\fR]
+The main library\*(Aqs host:port (default: find it on the network)

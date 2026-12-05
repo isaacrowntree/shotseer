@@ -1,13 +1,13 @@
 //! Performance trace (docs/research/perf, `cargo xtask perf`).
 //!
-//! - `SIFTSHOT_PERF=<file.jsonl>`: append named timing marks, one JSON object per line
+//! - `SHOTSEER_PERF=<file.jsonl>`: append named timing marks, one JSON object per line
 //!   (`{"src":"rust"|"web","name":…,"t":<epoch ms>,"data":{…}}`), from Rust ([`mark`]) and from the
 //!   frontend (`lib/perf.ts` → [`perf_marks`]).
-//! - `SIFTSHOT_PERF_SCRIPT=<scenario>` (+ `SIFTSHOT_PERF_ARGS=<json object>`): the frontend drives the
+//! - `SHOTSEER_PERF_SCRIPT=<scenario>` (+ `SHOTSEER_PERF_ARGS=<json object>`): the frontend drives the
 //!   scenario itself (`lib/perfscript.ts`), the same way on WKWebView and WebView2, no WebDriver.
 //!
 //! With the variables unset everything here is a no-op: one `OnceLock` check per call, no plugin, and the
-//! frontend sees no `window.__SIFTSHOT_PERF__`, so it never calls `perf_marks` or loads the script.
+//! frontend sees no `window.__SHOTSEER_PERF__`, so it never calls `perf_marks` or loads the script.
 use crate::prelude::*;
 
 /// This module's commands, joined with every other module's by `every_command!` in main.rs.
@@ -26,7 +26,7 @@ static SINK: OnceLock<Option<Mutex<std::fs::File>>> = OnceLock::new();
 
 fn sink() -> Option<&'static Mutex<std::fs::File>> {
     SINK.get_or_init(|| {
-        let p = std::env::var_os("SIFTSHOT_PERF").filter(|p| !p.is_empty())?;
+        let p = std::env::var_os("SHOTSEER_PERF").filter(|p| !p.is_empty())?;
         std::fs::OpenOptions::new().create(true).append(true).open(p).ok().map(Mutex::new)
     })
     .as_ref()
@@ -43,7 +43,7 @@ fn write(src: &str, name: &str, t: f64, data: serde_json::Map<String, serde_json
     let _ = writeln!(s.lock().unwrap_or_else(|p| p.into_inner()), "{line}");
 }
 
-/// Record a named mark now (no-op unless `SIFTSHOT_PERF` is set).
+/// Record a named mark now (no-op unless `SHOTSEER_PERF` is set).
 pub(crate) fn mark(name: &str, data: &[(&str, f64)]) {
     if sink().is_none() {
         return;
@@ -56,17 +56,17 @@ pub(crate) fn init() {
     mark("rust_main", &[]);
 }
 
-/// When tracing: a plugin that hands the frontend its scenario (`window.__SIFTSHOT_PERF__`) and keeps the
+/// When tracing: a plugin that hands the frontend its scenario (`window.__SHOTSEER_PERF__`) and keeps the
 /// window on top, so the webview isn't throttled behind other windows while it measures frames.
 pub(crate) fn plugin<R: tauri::Runtime>() -> Option<tauri::plugin::TauriPlugin<R>> {
     sink()?;
-    let script = std::env::var("SIFTSHOT_PERF_SCRIPT").ok().filter(|s| !s.is_empty());
+    let script = std::env::var("SHOTSEER_PERF_SCRIPT").ok().filter(|s| !s.is_empty());
     let args: serde_json::Value =
-        std::env::var("SIFTSHOT_PERF_ARGS").ok().and_then(|a| serde_json::from_str(&a).ok()).unwrap_or_else(|| serde_json::json!({}));
+        std::env::var("SHOTSEER_PERF_ARGS").ok().and_then(|a| serde_json::from_str(&a).ok()).unwrap_or_else(|| serde_json::json!({}));
     let cfg = serde_json::json!({ "script": script, "args": args });
     Some(
-        tauri::plugin::Builder::new("siftshot-perf")
-            .js_init_script(format!("window.__SIFTSHOT_PERF__ = {cfg};"))
+        tauri::plugin::Builder::new("shotseer-perf")
+            .js_init_script(format!("window.__SHOTSEER_PERF__ = {cfg};"))
             .on_webview_ready(|w| {
                 if let Some(win) = w.app_handle().get_webview_window(w.label()) {
                     let _ = win.set_always_on_top(true);
@@ -95,7 +95,7 @@ pub(crate) struct PerfMark {
     data: Option<BTreeMap<String, f64>>,
 }
 
-/// Frontend marks, batched (`lib/perf.ts`). Ignored unless `SIFTSHOT_PERF` is set.
+/// Frontend marks, batched (`lib/perf.ts`). Ignored unless `SHOTSEER_PERF` is set.
 #[tauri::command]
 #[specta::specta]
 pub(crate) fn perf_marks(marks: Vec<PerfMark>) {

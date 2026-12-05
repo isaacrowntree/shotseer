@@ -1,6 +1,6 @@
 //! Searching a library's embeddings without loading them (T14: < 200 ms at 50k, no memory spike).
 //!
-//! The SQLite store stays the source of truth. Next to it, `.siftshot/vectors.f16` is a flat copy
+//! The SQLite store stays the source of truth. Next to it, `.shotseer/vectors.f16` is a flat copy
 //! of every usable vector in half precision (1.5 KB a shot, 75 MB at 50k), rebuilt whenever the
 //! store's generation (bumped by triggers on every write) moves on. A query streams that file in
 //! fixed 1 MB chunks through a top-k heap: memory per query is the chunk plus k hits, whatever the
@@ -433,7 +433,7 @@ mod tests {
         drop(s);
         // The database is replaced (deleted, restored from elsewhere): same generation number, new id.
         for f in ["index.db", "index.db-wal", "index.db-shm"] {
-            let _ = std::fs::remove_file(d.path().join(".siftshot").join(f));
+            let _ = std::fs::remove_file(d.path().join(".shotseer").join(f));
         }
         let s = Store::open(d.path()).unwrap();
         let p = d.path().join("other/x.jpg");
@@ -448,7 +448,7 @@ mod tests {
         let q = Query { vectors: vec![unit(5)], k: 2, min: -1.0, exclude: None };
         let want = s.search(&q).unwrap();
         // Truncate the vectors (a full disk, a crash while copying the library).
-        let p = d.path().join(".siftshot").join(FILE);
+        let p = d.path().join(".shotseer").join(FILE);
         let len = std::fs::metadata(&p).unwrap().len();
         std::fs::OpenOptions::new().write(true).open(&p).unwrap().set_len(len / 2).unwrap();
         assert_eq!(s.search(&q).unwrap().iter().map(|h| &h.rel).collect::<Vec<_>>(), want.iter().map(|h| &h.rel).collect::<Vec<_>>());

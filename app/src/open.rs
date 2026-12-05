@@ -1,4 +1,4 @@
-//! Opening files, folders and siftshot:// links from Explorer, Finder and the command line.
+//! Opening files, folders and shotseer:// links from Explorer, Finder and the command line.
 
 use crate::prelude::*;
 
@@ -15,10 +15,10 @@ macro_rules! open_commands {
 }
 pub(crate) use open_commands;
 
-// ---------- open from Explorer / siftshot:// links ----------
+// ---------- open from Explorer / shotseer:// links ----------
 
 /// Where a link lands: the photo's day (the grid), the photo in the loupe (a file's default), or the
-/// photo in Edit. `siftshot://open?path=…&view=edit`: an agent or a test goes straight to the screen.
+/// photo in Edit. `shotseer://open?path=…&view=edit`: an agent or a test goes straight to the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum OpenView {
@@ -34,11 +34,11 @@ pub(crate) struct OpenRequest {
     pub(crate) view: Option<OpenView>,
 }
 
-/// `D:\x\DSC1.ARW`, `"D:\x"`, or `siftshot://open?path=D%3A%5Cx%5CDSC1.ARW[&view=edit]` → a path that
+/// `D:\x\DSC1.ARW`, `"D:\x"`, or `shotseer://open?path=D%3A%5Cx%5CDSC1.ARW[&view=edit]` → a path that
 /// exists, and the view a link asked for.
 pub(crate) fn resolve_open(arg: &str) -> Option<(PathBuf, Option<OpenView>)> {
     let arg = arg.trim().trim_matches('"');
-    if let Some(rest) = arg.strip_prefix("siftshot:") {
+    if let Some(rest) = arg.strip_prefix("shotseer:") {
         let rest = rest.trim_start_matches('/');
         let query = rest.split_once('?').map(|(_, q)| q);
         let param = |k: &str| query.and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix(k)?.strip_prefix('=')));
@@ -50,7 +50,7 @@ pub(crate) fn resolve_open(arg: &str) -> Option<(PathBuf, Option<OpenView>)> {
             Some("edit") => Some(OpenView::Edit),
             _ => None,
         };
-        // A web page can fire siftshot:// links: never let one point at a network share (touching
+        // A web page can fire shotseer:// links: never let one point at a network share (touching
         // \\server\share makes Windows send the user's credentials to that server).
         let p = local_path(&s)?;
         return p.exists().then_some((p, view));
@@ -90,16 +90,16 @@ pub(crate) fn ack_open(state: State<AppState>, path: String) {
 /// The editors installed on this computer (the photo menu offers "Open in …" for each).
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn installed_editors() -> Vec<siftshot::editors::Installed> {
-    tauri::async_runtime::spawn_blocking(siftshot::editors::installed).await.unwrap_or_default()
+pub(crate) async fn installed_editors() -> Vec<shotseer::editors::Installed> {
+    tauri::async_runtime::spawn_blocking(shotseer::editors::installed).await.unwrap_or_default()
 }
 
 /// Hand the selection's files to an editor (the RAWs: what Lightroom and LightCraft develop, with their sidecars).
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn open_in_editor(editor: siftshot::editors::Editor, paths: Vec<String>) -> Res<()> {
+pub(crate) async fn open_in_editor(editor: shotseer::editors::Editor, paths: Vec<String>) -> Res<()> {
     let files: Vec<PathBuf> = paths.iter().filter_map(|p| local_path(p)).collect();
-    tauri::async_runtime::spawn_blocking(move || siftshot::editors::open(editor, &files).map_err(err)).await.map_err(err)?
+    tauri::async_runtime::spawn_blocking(move || shotseer::editors::open(editor, &files).map_err(err)).await.map_err(err)?
 }
 
 #[cfg(test)]
@@ -110,13 +110,13 @@ mod tests {
     fn a_link_names_its_view() {
         let dir = std::env::temp_dir();
         let enc = percent_encoding::utf8_percent_encode(&dir.display().to_string(), percent_encoding::NON_ALPHANUMERIC).to_string();
-        let open = |q: &str| resolve_open(&format!("siftshot://open?path={enc}{q}")).map(|(_, v)| v);
+        let open = |q: &str| resolve_open(&format!("shotseer://open?path={enc}{q}")).map(|(_, v)| v);
         assert_eq!(open(""), Some(None));
         assert_eq!(open("&view=edit"), Some(Some(OpenView::Edit)));
         assert_eq!(open("&view=grid"), Some(Some(OpenView::Grid)));
         assert_eq!(open("&view=nonsense"), Some(None));
         // `view` before `path`, and a key that only starts with "path" isn't the path.
-        let r = resolve_open(&format!("siftshot://open?view=loupe&paths=x&path={enc}"));
+        let r = resolve_open(&format!("shotseer://open?view=loupe&paths=x&path={enc}"));
         assert_eq!(r.map(|(_, v)| v), Some(Some(OpenView::Loupe)));
         assert_eq!(resolve_open(&format!("{}", dir.display())).map(|(_, v)| v), Some(None));
     }

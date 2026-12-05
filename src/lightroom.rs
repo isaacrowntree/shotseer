@@ -1,4 +1,4 @@
-//! Keep a Lightroom Classic catalog pointing at files siftshot moves.
+//! Keep a Lightroom Classic catalog pointing at files shotseer moves.
 //!
 //! Lightroom stores each photo as `AgLibraryFile` (name) → `AgLibraryFolder`
 //! (path relative to a root) → `AgLibraryRootFolder` (absolute path, forward
@@ -142,12 +142,12 @@ impl Catalog {
 pub fn backup(catalog: &Path) -> Result<PathBuf> {
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let stem = catalog.file_stem().unwrap_or_default().to_string_lossy();
-    let dst = catalog.with_file_name(format!("{stem}.before-siftshot-{stamp}.lrcat"));
+    let dst = catalog.with_file_name(format!("{stem}.before-shotseer-{stamp}.lrcat"));
     std::fs::copy(catalog, &dst).with_context(|| format!("backing up catalog to {}", dst.display()))?;
     Ok(dst)
 }
 
-/// Point the catalog at moved files. `roots` are the destination roots siftshot owns
+/// Point the catalog at moved files. `roots` are the destination roots shotseer owns
 /// (library, exports); each moved file must land under one of them.
 pub fn relink(cat: &mut Catalog, moves: &[(PathBuf, PathBuf)], roots: &[PathBuf]) -> Result<RelinkReport> {
     let mut report = RelinkReport::default();
@@ -247,7 +247,7 @@ pub fn relink(cat: &mut Catalog, moves: &[(PathBuf, PathBuf)], roots: &[PathBuf]
         let Some((root_abs, root_id)) =
             root_ids.iter().filter(|(abs, _)| to_dir.to_lowercase().starts_with(&abs.to_lowercase())).max_by_key(|(abs, _)| abs.len())
         else {
-            bail!("{} is not under a siftshot root", to.display());
+            bail!("{} is not under a shotseer root", to.display());
         };
         let rel = &to_dir[root_abs.len()..];
         let folder = ensure_folder(&tx, *root_id, rel, &mut report, &mut alloc)?;

@@ -21,17 +21,17 @@ pub(crate) use library_commands;
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn library_days(root: String) -> Res<Vec<siftshot::browse::Day>> {
+pub(crate) async fn library_days(root: String) -> Res<Vec<shotseer::browse::Day>> {
     tauri::async_runtime::spawn_blocking(move || days_of(Path::new(&root))).await.map_err(err)?
 }
 
 /// A library's days, or an error when it can't be reached (a drive asleep or unplugged, a share offline):
 /// the UI then keeps the days it last saw instead of showing an empty library (R16). A library folder
 /// that simply isn't made yet (its parent is there) has no days.
-pub(crate) fn days_of(root: &Path) -> Res<Vec<siftshot::browse::Day>> {
+pub(crate) fn days_of(root: &Path) -> Res<Vec<shotseer::browse::Day>> {
     if root.is_dir() {
         std::fs::read_dir(root).map_err(|e| unreadable(root, &e))?;
-        return Ok(siftshot::browse::days(root));
+        return Ok(shotseer::browse::days(root));
     }
     // stream ONBOARD (J12-10): a library at a drive's top (/Volumes/Photos) whose drive is gone is
     // unreachable, not "not made yet", although its parent (/Volumes) is there.
@@ -58,13 +58,13 @@ pub(crate) fn unreadable(p: &Path, e: &std::io::Error) -> Problem {
     let raw = Problem::of(&std::io::Error::new(e.kind(), e.to_string()).into());
     let (sentence, todo) = if cfg!(target_os = "macos") && e.raw_os_error() == Some(1) {
         (
-            format!("macOS isn't letting Siftshot read {}.", p.display()),
-            "Allow it for Siftshot in System Settings › Privacy & Security › Files & Folders, then Try again.",
+            format!("macOS isn't letting Shotseer read {}.", p.display()),
+            "Allow it for Shotseer in System Settings › Privacy & Security › Files & Folders, then Try again.",
         )
     } else if e.kind() == std::io::ErrorKind::NotFound {
-        (format!("Siftshot can't read {}.", p.display()), "Is its drive connected?")
+        (format!("Shotseer can't read {}.", p.display()), "Is its drive connected?")
     } else {
-        (format!("Siftshot can't read {}.", p.display()), "")
+        (format!("Shotseer can't read {}.", p.display()), "")
     };
     raw.worded(sentence, todo)
 }
@@ -78,13 +78,13 @@ pub(crate) async fn library_day(path: String) -> Res<Vec<Shot>> {
 /// A day's shots with your marks; an error (never an empty day) when its folder can't be read.
 pub(crate) fn shots_of(dir: &Path) -> Res<Vec<Shot>> {
     std::fs::read_dir(dir).map_err(|e| unreadable(dir, &e))?;
-    Ok(siftshot::browse::shots_in(dir))
+    Ok(shotseer::browse::shots_in(dir))
 }
 
 #[cfg(test)]
 #[test]
 fn unreachable_libraries_and_days_are_errors() {
-    let tmp = std::env::temp_dir().join(format!("siftshot-unreachable-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("shotseer-unreachable-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).unwrap();
     let lib = tmp.join("Photos");
@@ -100,9 +100,9 @@ fn unreachable_libraries_and_days_are_errors() {
     let _ = std::fs::remove_dir_all(&tmp);
     // J12-10: a library at the top of a drive that isn't plugged in is unreachable, not empty.
     assert!(is_volume_root(Path::new("/Volumes/Photos")) && is_volume_root(Path::new("/media/ana/Photos")));
-    assert!(!is_volume_root(Path::new("/Users/ana/Pictures/Siftshot")));
+    assert!(!is_volume_root(Path::new("/Users/ana/Pictures/Shotseer")));
     if Path::new("/Volumes").is_dir() {
-        assert!(days_of(Path::new("/Volumes/siftshot-test-drive-not-plugged-in")).is_err());
+        assert!(days_of(Path::new("/Volumes/shotseer-test-drive-not-plugged-in")).is_err());
     }
     // J12-06: a privacy refusal names the setting to change.
     if cfg!(target_os = "macos") {
@@ -164,10 +164,10 @@ where
 #[specta::specta]
 pub(crate) fn day_rename(day: String, name: Option<String>, videos: bool) -> Res<Vec<String>> {
     let day = local_path(&day).ok_or("Not a local folder.")?;
-    let library = siftshot::library::root_of(&day.join("x")).ok_or("That folder isn't in a Siftshot library.")?;
+    let library = shotseer::library::root_of(&day.join("x")).ok_or("That folder isn't in a Shotseer library.")?;
     let s = Settings::load();
-    let catalog = siftshot::config::lightroom_catalog(&s);
-    let to = siftshot::segments::rename_day(&library, &day, name.as_deref(), catalog.as_deref()).map_err(err)?;
+    let catalog = shotseer::config::lightroom_catalog(&s);
+    let to = shotseer::segments::rename_day(&library, &day, name.as_deref(), catalog.as_deref()).map_err(err)?;
     let mut out = vec![to.display().to_string()];
     if videos
         && let Some(vlib) = s.videos.dest.as_deref().filter(|v| v.is_dir() && *v != library.as_path())
@@ -176,13 +176,13 @@ pub(crate) fn day_rename(day: String, name: Option<String>, videos: bool) -> Res
         let same: Vec<PathBuf> = walkdir::WalkDir::new(vlib)
             .max_depth(3)
             .into_iter()
-            .filter_entry(|e| !siftshot::library::skip_dir(e))
+            .filter_entry(|e| !shotseer::library::skip_dir(e))
             .flatten()
             .filter(|e| e.file_type().is_dir() && e.file_name().to_string_lossy().starts_with(&date))
             .map(|e| e.into_path())
             .collect();
         if let [v] = same.as_slice() {
-            let v = siftshot::segments::rename_day(vlib, v, name.as_deref(), catalog.as_deref())
+            let v = shotseer::segments::rename_day(vlib, v, name.as_deref(), catalog.as_deref())
                 .map_err(|e| format!("The photos' day was renamed; the clips' day wasn't: {e:#}"))?;
             out.push(v.display().to_string());
         }
@@ -195,7 +195,7 @@ pub(crate) fn day_rename(day: String, name: Option<String>, videos: bool) -> Res
 #[specta::specta]
 pub(crate) fn set_flag(path: String, flag: Option<String>) -> Res<()> {
     let p = local_path(&path).ok_or("Not a local file.")?;
-    siftshot::library::set_flag(&p, flag.as_deref()).map_err(err)?;
+    shotseer::library::set_flag(&p, flag.as_deref()).map_err(err)?;
     crate::publish::live_recheck(); // stream LIVEPUB: a pick may send a tethered frame
     Ok(())
 }
@@ -205,7 +205,7 @@ pub(crate) fn set_flag(path: String, flag: Option<String>) -> Res<()> {
 #[specta::specta]
 pub(crate) fn set_rating(path: String, stars: u8) -> Res<()> {
     let p = local_path(&path).ok_or("Not a local file.")?;
-    siftshot::library::set_rating(&p, stars).map_err(err)
+    shotseer::library::set_rating(&p, stars).map_err(err)
 }
 
 /// A Lightroom colour label ("Red" … "Purple") or none. Runs on the writer thread.
@@ -213,5 +213,5 @@ pub(crate) fn set_rating(path: String, stars: u8) -> Res<()> {
 #[specta::specta]
 pub(crate) fn set_label(path: String, label: Option<String>) -> Res<()> {
     let p = local_path(&path).ok_or("Not a local file.")?;
-    siftshot::library::set_label(&p, label.as_deref()).map_err(err)
+    shotseer::library::set_label(&p, label.as_deref()).map_err(err)
 }

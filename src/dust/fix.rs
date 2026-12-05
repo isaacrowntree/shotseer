@@ -95,10 +95,10 @@ pub fn spots_for(shot: &Shot, specks: &[Speck]) -> Vec<Spot> {
     out
 }
 
-/// `SIFTSHOT_DUST_DEBUG`: say why each spot is placed or not.
+/// `SHOTSEER_DUST_DEBUG`: say why each spot is placed or not.
 fn debug() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("SIFTSHOT_DUST_DEBUG").is_some())
+    *ON.get_or_init(|| std::env::var_os("SHOTSEER_DUST_DEBUG").is_some())
 }
 
 /// Check a spot against the photo before it is used: over its own area, the depth that best
@@ -270,7 +270,7 @@ pub fn remove_day(dir: &Path, state: Option<&Path>, progress: &(dyn Fn(usize, us
     let photos = super::photos_in(dir);
     let done = std::sync::atomic::AtomicUsize::new(0);
     // A few photos at a time (each holds its half-size pixels and planes while measured).
-    let par = std::env::var("SIFTSHOT_DUST_PAR").ok().and_then(|v| v.parse().ok()).unwrap_or(4usize).clamp(1, 32);
+    let par = std::env::var("SHOTSEER_DUST_PAR").ok().and_then(|v| v.parse().ok()).unwrap_or(4usize).clamp(1, 32);
     let planned: Vec<(PathBuf, Vec<Spot>)> = photos
         .chunks(par)
         .flat_map(|chunk| {

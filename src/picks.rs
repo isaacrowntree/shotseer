@@ -84,7 +84,7 @@ pub fn match_exports(exports: &Path, idx: &HashMap<(String, NaiveDateTime), Vec<
 
 // ---------- the export record: which export came from which original ----------
 
-/// `<library>/.siftshot/exports.tsv`: export path, original (relative to the library), shoot folder, shot time.
+/// `<library>/.shotseer/exports.tsv`: export path, original (relative to the library), shoot folder, shot time.
 pub fn record_path(library: &Path) -> PathBuf {
     library.join(crate::library::STATE_DIR).join("exports.tsv")
 }
@@ -152,7 +152,7 @@ pub fn update_record(library: &Path, moves: &[(PathBuf, PathBuf)]) -> anyhow::Re
     Ok(())
 }
 
-/// Add one export to the record (used when siftshot itself exports).
+/// Add one export to the record (used when shotseer itself exports).
 pub fn append_record(library: &Path, export: &Path, original: &Path, shoot: &str, taken: Option<NaiveDateTime>) -> anyhow::Result<()> {
     use std::io::Write;
     let p = record_path(library);

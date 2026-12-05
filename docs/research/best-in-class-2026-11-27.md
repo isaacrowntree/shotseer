@@ -1,17 +1,17 @@
 # Best in class: benchmark, gaps, targets (2026-11-27)
 
-The owner's goal is for Siftshot to be "best in class for UI, speed and memory and usage of hardware acceleration, niceties for library and auto
+The owner's goal is for Shotseer to be "best in class for UI, speed and memory and usage of hardware acceleration, niceties for library and auto
 vision management, the works". This note covers three things:
 
 1. What the leading tools do and the numbers they publish.
-2. Where Siftshot's code stands today (read on `main` at f9e63eb; nothing was run).
+2. Where Shotseer's code stands today (read on `main` at f9e63eb; nothing was run).
 3. Measurable targets, with a harness that checks them on the Mac (M3 Pro, 36 GB) and on the Windows PC.
 
 Each gap names its owning stream from [the UI-fix plan](../plans/2026-11-ui-fixes.md). Three new streams are proposed at the end.
 
 Source labels: **[V]** vendor claim, **[I]** independent review or measurement, **[C]** a competitor's test, **[U]** user report. Very little is
 measured independently. No vendor publishes time to first thumbnail, ingest MB/s, loupe latency in ms, accessibility, or NPU use for culling AI. If
-Siftshot publishes its own numbers, it leads on transparency by default.
+Shotseer publishes its own numbers, it leads on transparency by default.
 
 ## 1. Competitive benchmark
 
@@ -21,21 +21,21 @@ Siftshot publishes its own numbers, it leads on transparency by default.
 |---|---|---|
 | Time to first thumbnail after card insert | Photo Mechanic: the contact sheet appears "instantly" from embedded JPEGs [I][1] | darktable also shows the embedded JPEG first [V][27]. LrC's "Embedded & Sidecar" import skips rendering [V][7]. No ms figure is published anywhere. |
 | Next/previous in the loupe | Narrative renders during ingest, so moving to the next image has no wait [I][14]. Photo Mechanic 6 is "2–3× faster than PM5" at viewing [V][2]. | Capture One's Cull view is reported as sluggish [U][11] |
-| Culling flow | LrC: P/X/U, 0–5, Caps Lock auto-advance [U][9]. Capture One: Select Next When rated or tagged [V][11]. Aftershoot: G/X/S, A swaps with the duplicate [I][12]. | Siftshot follows LrC's keys (ADR 0011). Auto-advance is in stream E. |
+| Culling flow | LrC: P/X/U, 0–5, Caps Lock auto-advance [U][9]. Capture One: Select Next When rated or tagged [V][11]. Aftershoot: G/X/S, A swaps with the duplicate [I][12]. | Shotseer follows LrC's keys (ADR 0011). Auto-advance is in stream E. |
 | Compare / survey | Aftershoot's Survey shows up to 16 images [V][12]. Narrative has Scenes plus Close-ups (eye and expression ellipses, face-focus curve) [V][15]. LrC 15.4 has a Faces panel with per-face Eye Focus and Eyes Open [V][8]. Capture One 16.9 marks focus and eyes per face in the viewer [V][10]. | Face close-ups are now the norm in culling UIs |
 | Keyboard-only use | Photo Mechanic has customisable keys [V][4]. LrC sets the de-facto map. | — |
-| Accessibility | Not published for any of the tools | Being verifiably accessible (axe, WCAG 2.1.4 switch) would make Siftshot the only one |
+| Accessibility | Not published for any of the tools | Being verifiably accessible (axe, WCAG 2.1.4 switch) would make Shotseer the only one |
 
 ### Speed
 
 | Area | Best in class | Numbers |
 |---|---|---|
 | Ingest throughput | Photo Mechanic is limited by the disk ("disk read/write is the bottleneck") [V][3] | LrC: about 5 s per 250 photos without previews; import is not GPU-accelerated [I][6]. No vendor publishes MB/s. |
-| Ingest verification | **Nobody documents checksum verification.** Photo Mechanic, LrC and Capture One offer only a second copy [V][5]. | Siftshot's BLAKE3 re-read is ahead here, provided it really re-reads the disk (see gap G7) |
-| Embedded preview reuse | Photo Mechanic, darktable, LrC "Embedded & Sidecar" | Siftshot already does this (`preview::embedded`) |
+| Ingest verification | **Nobody documents checksum verification.** Photo Mechanic, LrC and Capture One offer only a second copy [V][5]. | Shotseer's BLAKE3 re-read is ahead here, provided it really re-reads the disk (see gap G7) |
+| Embedded preview reuse | Photo Mechanic, darktable, LrC "Embedded & Sidecar" | Shotseer already does this (`preview::embedded`) |
 | AI cull per 1,000 shots | FilterPixel 3–8 min (cloud; its own figures conflict) [V][17]. Aftershoot "under 4 min" [V][13], about 10 min on M3 [C][17], about 15 min [I][18]. Narrative about 18 min on M3 [C][17]. | Fstoppers: Aftershoot took 4.3 s per photo on old hardware [I][12]. LrC Assisted Culling reached 18.7 GB RAM after 170 photos [U][9]. |
-| AI search indexing | Excire: about 22k raws per hour (about 6/s) on an M3 Pro [I][19]; 0.85/s in another test [I][20]; "several hours" for a 70k-photo catalog [I][21] | Apple Photos: scene analysis under 7–9.7 ms per photo on the Neural Engine [V][23][24]. Siftshot's SigLIP: 22.3/s MLX on M3 Pro, 227/s CUDA (ADR 0004, CLAUDE.md). |
-| Face pipeline | digiKam 8.6: YuNet + SFace, 25–50% faster [V][25] | Siftshot already uses YuNet plus Face Mesh: about 20 ms per photo across all cores on a 285K (faces.md) |
+| AI search indexing | Excire: about 22k raws per hour (about 6/s) on an M3 Pro [I][19]; 0.85/s in another test [I][20]; "several hours" for a 70k-photo catalog [I][21] | Apple Photos: scene analysis under 7–9.7 ms per photo on the Neural Engine [V][23][24]. Shotseer's SigLIP: 22.3/s MLX on M3 Pro, 227/s CUDA (ADR 0004, CLAUDE.md). |
+| Face pipeline | digiKam 8.6: YuNet + SFace, 25–50% faster [V][25] | Shotseer already uses YuNet plus Face Mesh: about 20 ms per photo across all cores on a 285K (faces.md) |
 
 ### Memory
 
@@ -52,7 +52,7 @@ Siftshot publishes its own numbers, it leads on transparency by default.
 | GPU develop | darktable OpenCL "often as much as 10× faster" [V][26]. Capture One uses OpenCL or Metal [V][11b]. LrC uses DX12 or Metal and recommends 8 GB VRAM or 16 GB unified memory [V][6b]. | LrC: Denoise takes about 10.4 s on an RTX 4070 SUPER [I][6c] |
 | AI on NPU / ANE | Apple Photos (Neural Engine) [V][23] | Adobe turned off the ANE path for Denoise in 14.0 [U][6d]. No culling tool documents DirectML or NPU use. |
 | Video decode | LrC and Adobe have hardware 4:2:2 HEVC on Apple silicon (mac-review [6]) | — |
-| Local vs cloud | Aftershoot "100% offline" [V][12]. Narrative culls locally [V][15]. Excire is 100% local [V][22c]. FilterPixel is cloud, or contradicts itself [V][17]. | Siftshot is fully local, a selling point to keep |
+| Local vs cloud | Aftershoot "100% offline" [V][12]. Narrative culls locally [V][15]. Excire is 100% local [V][22c]. FilterPixel is cloud, or contradicts itself [V][17]. | Shotseer is fully local, a selling point to keep |
 
 ### Library niceties
 
@@ -62,7 +62,7 @@ Siftshot publishes its own numbers, it leads on transparency by default.
 | Smart collections | LrC Smart Collections; Capture One Smart Albums over its AI tags [V][10] |
 | Keywords / people | LrC 15.4 syncs keywords everywhere [V][8]. Apple Photos clusters faces overnight [V][24b]. digiKam recognises with SFace [V][25]. Excire has face search [V][22c]. |
 | Search | Apple Photos natural language ("Dad smiling") [V][24c]. Excire "Find by text prompt" [I][19]. |
-| Ratings sync / XMP | Aftershoot writes XMP [V][12]. Excire reads XMP [I][19]. Siftshot writes byte-preserving XMP (ADR 0005). |
+| Ratings sync / XMP | Aftershoot writes XMP [V][12]. Excire reads XMP [I][19]. Shotseer writes byte-preserving XMP (ADR 0005). |
 | Catalog-free / offline volumes | Photo Mechanic (folders) [I][1]. Excire culls with the source drive disconnected [I][19]. |
 | Backups / travel | Photo Mechanic: second destination plus incremental ingest history [V][5] |
 
@@ -75,9 +75,9 @@ Siftshot publishes its own numbers, it leads on transparency by default.
 | Explanations | Narrative gives a reason for every flag, "a warning, not a verdict" [V][16]. FilterPixel shows why a photo was rejected [U][17b]. |
 | Learns from you | Aftershoot "90%+ match after 3–4 shoots" [V][12]. Narrative's Personal AI needs 1,500 edited photos [V][16]. |
 | Auto-tagging / aesthetics | Excire (aesthetic score for every photo) [I][19]. digiKam (auto-tags, Image Quality → pick label) [V][25]. |
-| Auto-straighten | No tool publishes accuracy. Siftshot's own study (README: GeoCalib 0.99°, Hough 0.98°) shows the problem is a judgement call on people shots. |
+| Auto-straighten | No tool publishes accuracy. Shotseer's own study (README: GeoCalib 0.99°, Hough 0.98°) shows the problem is a judgement call on people shots. |
 
-## 2. Siftshot today vs best in class
+## 2. Shotseer today vs best in class
 
 What already matches or beats the best:
 - Embedded-preview thumbnails (`preview::embedded`, DCT-scaled decode, SIMD resize, SIMD JPEG encode).
@@ -102,7 +102,7 @@ What already matches or beats the best:
 | G7 | **Verification reads the page cache, not the media.** `write_verified` calls `sync_all` and then `hash_file(&tmp)` straight away, which is served from RAM. It proves what was written to the cache, not what is on the disk. | `src/plan.rs` `write_verified` | **B2** (read back with `F_NOCACHE` on macOS, `FILE_FLAG_NO_BUFFERING` on Windows; ADR) |
 | G8 | **The backup copy is serial and re-reads the primary**, so a second destination roughly doubles import time. The bytes are already in memory (`Prefetched`). | `src/plan.rs` `backup_copy` | **B2** (write both destinations from the same buffer in parallel; verify each) |
 | G9 | **No ingest-time analysis.** The bytes are in RAM during import, but thumbnails, cull signals and embeddings are all produced later by re-reading the library. Narrative's zero-wait loupe comes from rendering during ingest. Culling also runs only when a day is opened (not after import), and faces only after that. | `plan::execute`, `app/src/cull.rs`, `app/src/ai.rs` | **PIPE** (an observer hook in `execute` that fills the thumb ladder and cull signals; queue the day's faces and embeddings) |
-| G10 | **No culling on the card before import.** Photo Mechanic, LrC Assisted Culling and Capture One all cull in the importer; Siftshot's import grid has only the include tick. | `ImportView.svelte`, `cull_day` (library only) | **E** + **B2** (later wave; signals can be cached by file stamp on the card) |
+| G10 | **No culling on the card before import.** Photo Mechanic, LrC Assisted Culling and Capture One all cull in the importer; Shotseer's import grid has only the include tick. | `ImportView.svelte`, `cull_day` (library only) | **E** + **B2** (later wave; signals can be cached by file stamp on the card) |
 | G11 | **Faces run on the CPU only** (no EP in `faces/onnx.rs`); **none on the Mac** (M7). Best in class runs faces on the ANE (Apple) and GPU. | `src/faces/*`, `src/components.rs` | **V** (Apple Vision on the ANE; DirectML EP for YuNet/mesh on Windows) |
 | G12 | **Only fixed-tag search.** No free-text phrase search (the text encoder is on the ROADMAP), no "more like this", no people. Apple Photos and Excire have prompt search. | `src/ml/tags.rs`, `app/src/ai.rs` | **LIB** (text encoder, similarity, query index); **V** (people clusters) |
 | G13 | **No face close-up / Faces panel.** The data exists (`FaceSet`: boxes, eye closure, sharpness) but isn't shown. LrC 15.4, Narrative and Capture One 16.9 all show eyes per face. | `Loupe.svelte`, `Compare.svelte` (new) | **E** (UI), **V** (data API) |
@@ -136,7 +136,7 @@ What already matches or beats the best:
 | T12 | Faces per shot | all cores | < 15 ms Windows (DirectML), < 10 ms Mac (Vision/ANE) | 19–21 ms Win CPU; none on Mac | `examples/faces.rs` + timing |
 | T13 | **AI index** | images/s | ≥ 40/s M3 Pro (decode overlapped), ≥ 200/s CUDA, ≥ 80/s DirectML; 10k library < 5 min on Mac | 22.3 / 227 / ~100 | `bench.rs` "AI embed (pipelined)" |
 | T14 | Search latency | 50k-photo library | < 200 ms, no 150 MB spike | loads every vector | `examples/searchbench.rs` on a synthetic store |
-| T15 | **Memory (app + WebView processes, total)** | idle, library open | < 250 MB | unknown | Mac: `footprint` summed over the app pid and its `com.apple.WebKit.*` children. Windows: `Get-CimInstance Win32_Process` children of Siftshot.exe, `PrivateMemorySize64` summed. Sampled by `xtask perf` every 250 ms; peak and steady state. |
+| T15 | **Memory (app + WebView processes, total)** | idle, library open | < 250 MB | unknown | Mac: `footprint` summed over the app pid and its `com.apple.WebKit.*` children. Windows: `Get-CimInstance Win32_Process` children of Shotseer.exe, `PrivateMemorySize64` summed. Sampled by `xtask perf` every 250 ms; peak and steady state. |
 | T16 | Memory | 3k-shot day + loupe through 500 frames | < 500 MB peak | — | same |
 | T17 | **Memory** | 10k shots (month/search views + 3 days) | **< 600 MB** | — | same |
 | T18 | Memory | 50k library browse + search | < 800 MB; AI model released 60 s after indexing ends | — | same |
@@ -157,11 +157,11 @@ What already matches or beats the best:
   - Extend `examples/bench.rs`: p50/p95 per item instead of a mean, peak RSS (`getrusage` / `GetProcessMemoryInfo`), and a `--json` output.
   - Add `examples/ingest.rs` (T5), `examples/cullbench.rs` (T10–T12) and `examples/searchbench.rs` (T14).
 - **App-level timing that works on both OSes without WebDriver.**
-  - `SIFTSHOT_PERF=<file.jsonl>` makes the app append trace marks: Rust events (card listed, `thumb://` served with queue wait and decode ms, cull and index progress) from a new `app/src/perf.rs`, and frontend marks through a `perf_mark` command from `lib/perf.ts`.
-  - `SIFTSHOT_PERF_SCRIPT=<scenario>` makes the frontend drive itself (open the import, open a day, step the loupe 200×, zoom, scroll, mark 50 frames) through the same handlers the keys call. That runs identically under WebView2 and WKWebView.
+  - `SHOTSEER_PERF=<file.jsonl>` makes the app append trace marks: Rust events (card listed, `thumb://` served with queue wait and decode ms, cull and index progress) from a new `app/src/perf.rs`, and frontend marks through a `perf_mark` command from `lib/perf.ts`.
+  - `SHOTSEER_PERF_SCRIPT=<scenario>` makes the frontend drive itself (open the import, open a day, step the loupe 200×, zoom, scroll, mark 50 frames) through the same handlers the keys call. That runs identically under WebView2 and WKWebView.
   - On Windows, `e2e/tests/perf.rs` repeats the latency scenarios with real WebDriver input, as a cross-check that the self-driven numbers aren't optimistic.
 - **Driver.** `cargo xtask perf [scenario…] [--card <dir>]`:
-  1. builds the fixtures in a scratch folder (`SIFTSHOT_CONFIG` test settings; never real media);
+  1. builds the fixtures in a scratch folder (`SHOTSEER_CONFIG` test settings; never real media);
   2. launches the release app with the env vars;
   3. samples process-tree memory;
   4. parses the trace;

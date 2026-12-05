@@ -7,7 +7,7 @@ use crate::testkit::{Exif, photo_in, picture};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 
-const HOST: &str = "k3j9x2qa.siftshot.example.com";
+const HOST: &str = "k3j9x2qa.shotseer.example.com";
 
 struct Fixture {
     _dir: tempfile::TempDir,
@@ -27,11 +27,11 @@ impl Drop for Fixture {
 fn fixture() -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let lib = dir.path().join("Pictures");
-    std::fs::create_dir_all(lib.join(".siftshot")).unwrap();
+    std::fs::create_dir_all(lib.join(".shotseer")).unwrap();
     let day = lib.join("2026").join("2026-11-08 Fiesta");
     photo_in(&day, "DSC00001", &picture(1, 320, 240), &Exif::at("2026:11:08 20:00:00"));
     photo_in(&day, "DSC00002", &picture(2, 320, 240), &Exif::at("2026:11:08 20:00:05"));
-    std::fs::write(lib.join(".siftshot").join("flags.json"), br#"{"2026/2026-11-08 Fiesta/DSC00001.ARW":"pick"}"#).unwrap();
+    std::fs::write(lib.join(".shotseer").join("flags.json"), br#"{"2026/2026-11-08 Fiesta/DSC00001.ARW":"pick"}"#).unwrap();
     // Not the library's: beside it, and a link from inside to it.
     photo_in(dir.path(), "SECRET", &picture(3, 64, 48), &Exif::at("2026:01:01 00:00:00"));
     #[cfg(unix)]
@@ -56,7 +56,7 @@ fn fixture() -> Fixture {
         api::Api::new(
             devices::Devices::beside(&config),
             config.clone(),
-            "Siftshot on Test".into(),
+            "Shotseer on Test".into(),
             vec![HOST.into(), format!("{HOST}:443")],
             t,
             Arc::new(api::NoShell),
@@ -226,7 +226,7 @@ fn nothing_outside_the_library_is_served() {
         format!("p.{}", b64("../SECRET.JPG")),
         format!("p.{}", b64("2026/../../SECRET.JPG")),
         format!("p.{}", b64("/etc/passwd")),
-        format!("p.{}", b64(".siftshot/flags.json")),
+        format!("p.{}", b64(".shotseer/flags.json")),
         format!("p.{}", b64("2026/2026-11-08 Fiesta/notes.txt")),
         format!("p.{}", b64("2026/2026-11-08 Fiesta/LINK.JPG")),
         format!("v.{}", b64("2026/2026-11-08 Fiesta/DSC00001.JPG")),
@@ -238,7 +238,7 @@ fn nothing_outside_the_library_is_served() {
         assert_eq!(g.status, 404, "{id}: {}", String::from_utf8_lossy(&g.body));
     }
     assert_eq!(get(&f, &format!("/api/day?id=p.{}", b64("..")), Some(&token)).status, 404);
-    assert_eq!(get(&f, &format!("/api/day?id=p.{}", b64(".siftshot")), Some(&token)).status, 404);
+    assert_eq!(get(&f, &format!("/api/day?id=p.{}", b64(".shotseer")), Some(&token)).status, 404);
     // A good id with a made-up signature.
     let good = format!("p.{}", b64("2026/2026-11-08 Fiesta/DSC00001.JPG"));
     assert_eq!(get(&f, &format!("/m/t/{good}?w=400&d=x&x=99999999999&s=00"), None).status, 403);
@@ -289,9 +289,9 @@ fn the_timeline_pages_every_shot_newest_first_and_picks_are_filtered_here() {
     let day = get(&f, &format!("/api/day?picks=1&id={}", days[0]["id"].as_str().unwrap()), Some(&token)).json();
     assert_eq!(day["shots"].as_array().unwrap().len(), 1);
     // A pick taken back on the computer leaves the picks at once (the flags file is watched).
-    std::fs::write(f.lib.join(".siftshot").join("flags.json"), b"{}").unwrap();
+    std::fs::write(f.lib.join(".shotseer").join("flags.json"), b"{}").unwrap();
     let t = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
-    std::fs::File::options().write(true).open(f.lib.join(".siftshot").join("flags.json")).unwrap().set_modified(t).unwrap();
+    std::fs::File::options().write(true).open(f.lib.join(".shotseer").join("flags.json")).unwrap().set_modified(t).unwrap();
     let none = get(&f, "/api/timeline/days?picks=1", Some(&token)).json();
     assert_eq!(none["days"], serde_json::json!([]));
     assert_ne!(none["version"], picks["version"]);
@@ -322,7 +322,7 @@ fn names_and_addresses() {
     let id = new_install_id();
     assert_eq!(id.len(), 8);
     assert!(valid_label(&id));
-    assert_eq!(host_name("k3j9x2qa"), format!("k3j9x2qa.siftshot.{ZONE}"));
+    assert_eq!(host_name("k3j9x2qa"), format!("k3j9x2qa.shotseer.{ZONE}"));
     assert_eq!(origin(HOST, 443), format!("https://{HOST}"));
     let u = pair_url(HOST, 47822, "7KQ2MX9D4R");
     assert_eq!(u, format!("https://{HOST}:47822/pair#code=7KQ2MX9D4R"));
@@ -342,7 +342,7 @@ fn install_id_is_made_once_and_kept() {
 
 // ======================= tunnel mode (ADR 0025 addendum) =======================
 
-const TUNNEL_HOST: &str = "siftshot-k3j9x2qa.example.com";
+const TUNNEL_HOST: &str = "shotseer-k3j9x2qa.example.com";
 
 /// The library behind a tunnel: the same API on a plain-HTTP loopback listener, answering only to
 /// the tunnel's name, as cloudflared reaches it. Beside it, the LAN listener of [`fixture`] for the
@@ -367,7 +367,7 @@ fn tunnel_fixture() -> TunnelFixture {
         api::Api::new(
             devices::Devices::beside(&lan.config),
             lan.config.clone(),
-            "Siftshot on Test".into(),
+            "Shotseer on Test".into(),
             vec![TUNNEL_HOST.into()],
             t,
             Arc::new(api::NoShell),
@@ -469,7 +469,7 @@ fn each_listener_answers_only_to_its_own_name_and_origin() {
     let f = tunnel_fixture();
     let token = tunnel_pair(&f);
     // The tunnel's listener: never the LAN name, nor another site's origin, nor the LAN origin.
-    for host in [HOST, "evil.example", "siftshot-zzzzzzzz.example.com", ""] {
+    for host in [HOST, "evil.example", "shotseer-zzzzzzzz.example.com", ""] {
         assert_eq!(via_tunnel(&f, "GET", "/api/me", Some(&token), "", &[("Host", host)]).status, 421, "{host}");
     }
     for origin in ["https://evil.example", &format!("https://{HOST}"), &format!("http://{TUNNEL_HOST}")] {
@@ -544,8 +544,8 @@ fn the_qr_code_carries_the_address_that_works_in_each_mode() {
     assert_eq!(s.mobile.reach, Reach::Auto, "Automatic is the default");
     s.mobile.install_id = "k3j9x2qa".into();
     s.save_to(&config).unwrap();
-    let lan = format!("https://k3j9x2qa.siftshot.{ZONE}:{DEFAULT_PORT}");
-    let tun = format!("https://siftshot-k3j9x2qa.{ZONE}");
+    let lan = format!("https://k3j9x2qa.shotseer.{ZONE}:{DEFAULT_PORT}");
+    let tun = format!("https://shotseer-k3j9x2qa.{ZONE}");
     let serving = |up: bool| Runtime {
         step: Step::Ready,
         addresses: vec!["192.168.1.20".into()],

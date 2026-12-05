@@ -6,26 +6,26 @@ use crate::prelude::*;
 /// Eject the volume at `root` the way Finder does: through DiskArbitration, which names the app
 /// that refused (`diskutil eject` when the Apple routes are off).
 pub(crate) fn eject_volume(root: &Path) -> Result<(), EjectRefused> {
-    if !siftshot::apple::enabled() {
+    if !shotseer::apple::enabled() {
         let ok = std::process::Command::new("diskutil").arg("eject").arg(root).status().is_ok_and(|s| s.success());
         return if ok { Ok(()) } else { Err(EjectRefused::default()) };
     }
-    siftshot::apple::volumes::eject(root).map_err(|r| EjectRefused { holder: r.holder })
+    shotseer::apple::volumes::eject(root).map_err(|r| EjectRefused { holder: r.holder })
 }
 
 pub(crate) fn unregister_explorer_menu() {}
 
-/// Link /usr/local/bin/siftshot to the CLI inside the app bundle, as VS Code's "Install 'code'
+/// Link /usr/local/bin/shotseer to the CLI inside the app bundle, as VS Code's "Install 'code'
 /// command" does. macOS asks for an administrator password (the folder belongs to the system).
 fn install_cli() -> Result<(), String> {
     // A copy running from the DMG or from App Translocation's random folder would leave a link
     // that breaks as soon as the DMG is ejected or the app moved.
     if !crate::update::installed() {
-        return Err("Move Siftshot to Applications first, then open it from there.".into());
+        return Err("Move Shotseer to Applications first, then open it from there.".into());
     }
-    let cli = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("siftshot-cli");
+    let cli = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("shotseer-cli");
     if !cli.is_file() {
-        return Err("siftshot-cli isn't in this copy of Siftshot".into());
+        return Err("shotseer-cli isn't in this copy of Shotseer".into());
     }
     // The path goes in as an argument and is shell-quoted by AppleScript itself, never spliced in.
     let out = std::process::Command::new("osascript")
@@ -33,7 +33,7 @@ fn install_cli() -> Result<(), String> {
             "-e",
             "on run argv",
             "-e",
-            "do shell script \"mkdir -p /usr/local/bin && ln -sf \" & quoted form of (item 1 of argv) & \" /usr/local/bin/siftshot\" with administrator privileges",
+            "do shell script \"mkdir -p /usr/local/bin && ln -sf \" & quoted form of (item 1 of argv) & \" /usr/local/bin/shotseer\" with administrator privileges",
             "-e",
             "end run",
         ])
@@ -43,10 +43,10 @@ fn install_cli() -> Result<(), String> {
     if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
 }
 
-/// Windows only (macOS has Install Command Line Tool in the Siftshot menu).
+/// Windows only (macOS has Install Command Line Tool in the Shotseer menu).
 pub(crate) fn cli_on_path(_add: bool) {}
 
-/// The Mac menu bar, Chrome-style: full menus that do real things while Siftshot is the active app.
+/// The Mac menu bar, Chrome-style: full menus that do real things while Shotseer is the active app.
 /// The menu bar icon (`tray`) stays minimal (open, cards, quit) so nothing lives in two places.
 /// Items that act in the UI reach it as a "menu" event with the item's id.
 pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
@@ -54,7 +54,7 @@ pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
     let item = |id: &str, label: &str, key: &str| MenuItemBuilder::with_id(id, label).accelerator(key).build(app);
     let plain = |id: &str, label: &str| MenuItemBuilder::with_id(id, label).build(app);
     let about = AboutMetadata { comments: Some("Import camera cards, sift and keep your photos.".into()), ..Default::default() };
-    let siftshot = SubmenuBuilder::new(app, "Siftshot")
+    let shotseer = SubmenuBuilder::new(app, "Shotseer")
         .about(Some(about))
         .item(&plain("updates", "Check for Updates…")?)
         .item(&plain("install-cli", "Install Command Line Tool…")?)
@@ -123,7 +123,7 @@ pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
     // Tell macOS which menus these are: it lists open windows in Window, and adds menu search to Help.
     window.set_as_windows_menu_for_nsapp()?;
     help.set_as_help_menu_for_nsapp()?;
-    let menu = MenuBuilder::new(app).items(&[&siftshot, &file, &edit, &view, &go, &window, &help]).build()?;
+    let menu = MenuBuilder::new(app).items(&[&shotseer, &file, &edit, &view, &go, &window, &help]).build()?;
     app.set_menu(menu)?;
     app.on_menu_event(|app, e| {
         let id = e.id().as_ref();
@@ -132,7 +132,7 @@ pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
             let app = app.clone();
             std::thread::spawn(move || {
                 let msg = match install_cli() {
-                    Ok(()) => "Installed: type `siftshot` in Terminal.".to_string(),
+                    Ok(()) => "Installed: type `shotseer` in Terminal.".to_string(),
                     Err(e) => format!("Couldn't install the command line tool: {e}"),
                 };
                 let _ = ToastEvent(msg).emit(&app);
@@ -185,20 +185,20 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 
 // ---------- Dock presence (M14) ----------
 
-/// The window was shown: Siftshot is a regular app (Dock icon, ⌘Tab, menu bar).
+/// The window was shown: Shotseer is a regular app (Dock icon, ⌘Tab, menu bar).
 pub(crate) fn window_shown(app: &AppHandle) {
     WINDOW_SHOWN.store(true, Ordering::SeqCst);
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
 }
 
-/// The window was hidden or closed: Siftshot lives in the menu bar only (no Dock icon, not in ⌘Tab).
+/// The window was hidden or closed: Shotseer lives in the menu bar only (no Dock icon, not in ⌘Tab).
 pub(crate) fn window_hidden(app: &AppHandle) {
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 }
 
 // ---------- login item (M13) ----------
 
-/// Was this launch macOS opening Siftshot at login? (The login item can't pass `--hidden`; the
+/// Was this launch macOS opening Shotseer at login? (The login item can't pass `--hidden`; the
 /// launch Apple Event says so instead.) Only meaningful while the app finishes launching (Ready).
 fn launched_as_login_item() -> bool {
     use objc2_foundation::NSAppleEventManager;
@@ -219,7 +219,7 @@ fn launched_as_login_item() -> bool {
 static HIDDEN_START: (Mutex<Option<bool>>, std::sync::Condvar) = (Mutex::new(None), std::sync::Condvar::new());
 
 /// At `RunEvent::Ready`: show the window (hidden in tauri.macos.conf.json so nothing flashes),
-/// unless started with `--hidden` or as a login item; then Siftshot waits in the menu bar.
+/// unless started with `--hidden` or as a login item; then Shotseer waits in the menu bar.
 pub(crate) fn finish_launch(app: &AppHandle, start_hidden: bool) {
     let hidden = start_hidden || launched_as_login_item();
     *HIDDEN_START.0.lock().unwrap_or_else(|p| p.into_inner()) = Some(hidden);
@@ -232,7 +232,7 @@ pub(crate) fn finish_launch(app: &AppHandle, start_hidden: bool) {
     }
 }
 
-/// Did Siftshot start hidden (at login)? Waits (up to 3 s) until launching has decided.
+/// Did Shotseer start hidden (at login)? Waits (up to 3 s) until launching has decided.
 pub(crate) fn hidden_start() -> bool {
     let g = HIDDEN_START.0.lock().unwrap_or_else(|p| p.into_inner());
     let (g, _) = HIDDEN_START.1.wait_timeout_while(g, Duration::from_secs(3), |d| d.is_none()).unwrap_or_else(|p| p.into_inner());
@@ -244,7 +244,7 @@ fn main_service() -> Retained<SMAppService> {
     unsafe { SMAppService::mainAppService() }
 }
 
-/// Is Siftshot set to open at login (as System Settings › General › Login Items shows it)?
+/// Is Shotseer set to open at login (as System Settings › General › Login Items shows it)?
 /// Read back from macOS every time: the user can switch it off there.
 pub(crate) fn login_item_enabled(_app: &AppHandle) -> bool {
     // SAFETY: as above.
@@ -260,20 +260,20 @@ pub(crate) fn login_item_status_note(_app: &AppHandle) -> Option<String> {
 fn login_item_note(status: SMAppServiceStatus) -> Option<String> {
     match status {
         SMAppServiceStatus::RequiresApproval => {
-            Some("Waiting for your approval: System Settings › General › Login Items › Siftshot.".into())
+            Some("Waiting for your approval: System Settings › General › Login Items › Shotseer.".into())
         }
         SMAppServiceStatus::NotFound if crate::update::installed() => {
-            Some("macOS can't find this copy of Siftshot for Login Items. Open it from Applications and try again.".into())
+            Some("macOS can't find this copy of Shotseer for Login Items. Open it from Applications and try again.".into())
         }
         _ => None,
     }
 }
 
-/// Open at login on or off (SMAppService: listed under "Siftshot" in Login Items, removed with
+/// Open at login on or off (SMAppService: listed under "Shotseer" in Login Items, removed with
 /// the app). A refusal leaves it off and says why in a sentence.
 pub(crate) fn set_login_item(app: &AppHandle, on: bool) -> Result<bool, String> {
-    if !crate::update::installed() || std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() {
-        return Err("Only Siftshot in Applications can open at login.".into());
+    if !crate::update::installed() || std::env::var_os("SHOTSEER_TEST_INSTANCE").is_some() {
+        return Err("Only Shotseer in Applications can open at login.".into());
     }
     let s = main_service();
     // SAFETY: SMAppService register/unregister; errors come back as NSError.
@@ -281,7 +281,7 @@ pub(crate) fn set_login_item(app: &AppHandle, on: bool) -> Result<bool, String> 
     if let Err(e) = r
         && on
     {
-        return Err(format!("macOS didn't add Siftshot to Login Items: {}", e.localizedDescription()));
+        return Err(format!("macOS didn't add Shotseer to Login Items: {}", e.localizedDescription()));
     }
     // SAFETY: SMAppService status of our own main app service; no preconditions.
     if on && unsafe { s.status() } == SMAppServiceStatus::RequiresApproval {
@@ -293,8 +293,8 @@ pub(crate) fn set_login_item(app: &AppHandle, on: bool) -> Result<bool, String> 
 
 /// Before SMAppService, "Open at login" was a LaunchAgent plist (tauri-plugin-autostart). Remove
 /// the one we wrote (it outlives the app and shows as "Background Items Added"); if it was on,
-/// carry the choice over to Login Items. Only ever our own file: a `Siftshot.plist` whose program
-/// is a Siftshot.app.
+/// carry the choice over to Login Items. Only ever our own file: a `Shotseer.plist` whose program
+/// is a Shotseer.app.
 pub(crate) fn retire_launch_agent(app: &AppHandle) {
     let Some(home) = dirs::home_dir() else { return };
     let dir = home.join("Library/LaunchAgents");
@@ -306,11 +306,11 @@ pub(crate) fn retire_launch_agent(app: &AppHandle) {
     }
 }
 
-/// `<dir>/Siftshot.plist` if it is the LaunchAgent an older Siftshot wrote.
+/// `<dir>/Shotseer.plist` if it is the LaunchAgent an older Shotseer wrote.
 fn our_launch_agent(dir: &Path) -> Option<PathBuf> {
-    let p = dir.join("Siftshot.plist");
+    let p = dir.join("Shotseer.plist");
     let text = std::fs::read_to_string(&p).ok()?;
-    (text.contains("<string>Siftshot</string>") && text.contains("Siftshot.app/Contents/MacOS/Siftshot")).then_some(p)
+    (text.contains("<string>Shotseer</string>") && text.contains("Shotseer.app/Contents/MacOS/Shotseer")).then_some(p)
 }
 
 // ---------- privacy: Removable Volumes (M16) ----------
@@ -330,11 +330,11 @@ pub(crate) fn may_read_cards() -> bool {
             [s.photos.dest, s.videos.dest]
                 .into_iter()
                 .flatten()
-                .any(|d| d.join(siftshot::library::STATE_DIR).join("imported.tsv").is_file())
+                .any(|d| d.join(shotseer::library::STATE_DIR).join("imported.tsv").is_file())
         })
 }
 
-/// The volume macOS refuses to let Siftshot read (privacy, not file permissions), if any.
+/// The volume macOS refuses to let Shotseer read (privacy, not file permissions), if any.
 fn blocked_volume(roots: &[PathBuf]) -> Option<PathBuf> {
     roots.iter().find(|r| std::fs::read_dir(r).is_err_and(|e| tcc_denied(&e))).cloned()
 }
@@ -345,7 +345,7 @@ fn tcc_denied(e: &std::io::Error) -> bool {
     e.raw_os_error() == Some(EPERM)
 }
 
-/// Tell the UI when Siftshot isn't allowed to read cards (and when it is again).
+/// Tell the UI when Shotseer isn't allowed to read cards (and when it is again).
 pub(crate) fn check_card_access(app: &AppHandle) {
     static LAST: Mutex<Option<String>> = Mutex::new(None);
     let now = blocked_volume(&card::candidate_roots()).map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
@@ -387,7 +387,7 @@ pub(crate) async fn display_headroom(app: AppHandle) -> Option<f32> {
 
 /// Wait for a card to come or go (DiskArbitration), at most `limit` (the poll).
 pub(crate) fn wait_for_cards(seen: &mut u64, limit: Duration) {
-    siftshot::apple::volumes::wait(seen, limit);
+    shotseer::apple::volumes::wait(seen, limit);
 }
 
 // ---------- Finder service and Dock menu (M20, M29) ----------
@@ -396,16 +396,16 @@ define_class!(
     // SAFETY: NSObject has no subclassing requirements; MacHooks has no Drop.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "SiftshotMacHooks"]
+    #[name = "ShotseerMacHooks"]
     struct MacHooks;
 
     // SAFETY: MacHooks is a plain NSObject subclass with no ivars: NSObjectProtocol holds for it.
     unsafe impl NSObjectProtocol for MacHooks {}
 
     impl MacHooks {
-        /// Finder › right-click › Quick Actions/Services › Open in Siftshot (NSServices in Info.plist).
-        #[unsafe(method(openInSiftshot:userData:error:))]
-        fn open_in_siftshot(&self, pb: &NSPasteboard, _data: Option<&NSString>, _error: *mut *mut NSString) {
+        /// Finder › right-click › Quick Actions/Services › Open in Shotseer (NSServices in Info.plist).
+        #[unsafe(method(openInShotseer:userData:error:))]
+        fn open_in_shotseer(&self, pb: &NSPasteboard, _data: Option<&NSString>, _error: *mut *mut NSString) {
             let classes = NSArray::from_slice(&[NSURL::class()]);
             // SAFETY: reading file URLs off the service's pasteboard.
             let urls = unsafe { pb.readObjectsForClasses_options(&classes, None) };
@@ -509,7 +509,7 @@ pub(crate) fn install_mac_hooks(app: &AppHandle) {
 
 /// Time Machine: keep re-downloadable components and models out of backups (M18).
 pub(crate) fn exclude_downloads_from_backup() {
-    std::thread::spawn(siftshot::apple::backup::exclude_downloads);
+    std::thread::spawn(shotseer::apple::backup::exclude_downloads);
 }
 
 // The log file moved to logging.rs (stream ONBOARD: every OS has one now).
@@ -538,14 +538,14 @@ mod tests {
     fn retires_only_our_own_launch_agent() {
         let dir = tempfile_dir();
         assert_eq!(our_launch_agent(&dir), None);
-        // What tauri-plugin-autostart (auto-launch) wrote for Siftshot.
-        let ours = r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>Siftshot</string>
-<key>ProgramArguments</key><array><string>/Applications/Siftshot.app/Contents/MacOS/Siftshot</string><string>--hidden</string></array>
+        // What tauri-plugin-autostart (auto-launch) wrote for Shotseer.
+        let ours = r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>Shotseer</string>
+<key>ProgramArguments</key><array><string>/Applications/Shotseer.app/Contents/MacOS/Shotseer</string><string>--hidden</string></array>
 <key>RunAtLoad</key><true/></dict></plist>"#;
-        std::fs::write(dir.join("Siftshot.plist"), ours).unwrap();
-        assert_eq!(our_launch_agent(&dir), Some(dir.join("Siftshot.plist")));
+        std::fs::write(dir.join("Shotseer.plist"), ours).unwrap();
+        assert_eq!(our_launch_agent(&dir), Some(dir.join("Shotseer.plist")));
         // Someone else's file of the same name is left alone.
-        std::fs::write(dir.join("Siftshot.plist"), ours.replace("Siftshot.app", "Other.app")).unwrap();
+        std::fs::write(dir.join("Shotseer.plist"), ours.replace("Shotseer.app", "Other.app")).unwrap();
         assert_eq!(our_launch_agent(&dir), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -558,7 +558,7 @@ mod tests {
     }
 
     fn tempfile_dir() -> PathBuf {
-        let d = std::env::temp_dir().join(format!("siftshot-mac-test-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let d = std::env::temp_dir().join(format!("shotseer-mac-test-{}-{:?}", std::process::id(), std::thread::current().id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d

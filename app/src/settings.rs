@@ -1,8 +1,8 @@
 //! Settings, the first-run defaults, and small file/OS helpers the UI calls.
 
 use crate::prelude::*;
-use siftshot::develop::export::Watermark;
-use siftshot::develop::export::watermark::{self, SavedWatermark};
+use shotseer::develop::export::Watermark;
+use shotseer::develop::export::watermark::{self, SavedWatermark};
 
 /// This module's commands, joined with every other module's by `every_command!` in main.rs.
 macro_rules! settings_commands {
@@ -30,19 +30,19 @@ pub(crate) use settings_commands;
 
 // ---------- commands: app / settings ----------
 
-/// The library's default folder inside Pictures or Videos: a `Siftshot` folder of its own on every OS,
+/// The library's default folder inside Pictures or Videos: a `Shotseer` folder of its own on every OS,
 /// never the whole folder (Windows' Pictures holds Screenshots, Camera Roll and Saved Pictures, which
 /// would fill the library home and the AI index: J1-01; macOS keeps the Photos library there).
 pub(crate) fn default_library(base: Option<PathBuf>) -> Option<PathBuf> {
-    base.map(|d| d.join("Siftshot"))
+    base.map(|d| d.join("Shotseer"))
 }
 
 pub(crate) fn defaults() -> Settings {
     let mut s = Settings::default();
-    // SIFTSHOT_DEFAULT_PHOTOS / _VIDEOS override the first-run defaults (used by the UI tests).
-    s.photos.dest = std::env::var_os("SIFTSHOT_DEFAULT_PHOTOS").map(PathBuf::from).or_else(|| default_library(dirs::picture_dir()));
-    s.videos.dest = std::env::var_os("SIFTSHOT_DEFAULT_VIDEOS").map(PathBuf::from).or_else(|| default_library(dirs::video_dir()));
-    s.photos.backup = std::env::var_os("SIFTSHOT_DEFAULT_PHOTOS_BACKUP").map(PathBuf::from);
+    // SHOTSEER_DEFAULT_PHOTOS / _VIDEOS override the first-run defaults (used by the UI tests).
+    s.photos.dest = std::env::var_os("SHOTSEER_DEFAULT_PHOTOS").map(PathBuf::from).or_else(|| default_library(dirs::picture_dir()));
+    s.videos.dest = std::env::var_os("SHOTSEER_DEFAULT_VIDEOS").map(PathBuf::from).or_else(|| default_library(dirs::video_dir()));
+    s.photos.backup = std::env::var_os("SHOTSEER_DEFAULT_PHOTOS_BACKUP").map(PathBuf::from);
     s
 }
 
@@ -53,11 +53,11 @@ fn follow_moved_libraries(s: &mut Settings) -> Vec<String> {
     if !gone {
         return vec![];
     }
-    let notes = siftshot::library::follow_moved(s, &siftshot::catalog::default_dir(), &siftshot::library::mounted_volumes());
+    let notes = shotseer::library::follow_moved(s, &shotseer::catalog::default_dir(), &shotseer::library::mounted_volumes());
     if !notes.is_empty()
         && let Err(e) = s.save()
     {
-        tracing::warn!("siftshot: couldn't save the library's new place: {e:#}");
+        tracing::warn!("shotseer: couldn't save the library's new place: {e:#}");
     }
     notes
 }
@@ -68,12 +68,12 @@ pub(crate) async fn app_info(app: AppHandle) -> Res<AppInfo> {
     // Reads settings, looks at the cards and for ffmpeg: disk work, never on the main thread.
     tauri::async_runtime::spawn_blocking(move || -> Res<AppInfo> {
         // UI test hook: while this file exists, starting fails (the "couldn't start" screen, J12-05).
-        if std::env::var_os("SIFTSHOT_TEST_FAIL_BOOT").is_some_and(|f| Path::new(&f).exists()) {
-            return Err(Problem::said("test: the settings folder can't be read (SIFTSHOT_TEST_FAIL_BOOT)"));
+        if std::env::var_os("SHOTSEER_TEST_FAIL_BOOT").is_some_and(|f| Path::new(&f).exists()) {
+            return Err(Problem::said("test: the settings folder can't be read (SHOTSEER_TEST_FAIL_BOOT)"));
         }
         let state = app.state::<AppState>();
         let first_run = !Settings::path().exists();
-        let needs_components = siftshot::video::ffmpeg().is_none() || !siftshot::ml::available();
+        let needs_components = shotseer::video::ffmpeg().is_none() || !shotseer::ml::available();
         let cards: Vec<PathBuf> = state.cards.lock().unwrap_or_else(|p| p.into_inner()).clone();
         // A library folder that's gone: follow the library if it's now elsewhere (same id).
         let mut settings = if first_run { defaults() } else { Settings::load() };
@@ -106,22 +106,22 @@ pub(crate) async fn app_info(app: AppHandle) -> Res<AppInfo> {
 /// Where the tray / menu bar icon is, honestly, per OS (J1-07).
 pub(crate) fn tray_hint() -> &'static str {
     if cfg!(target_os = "macos") {
-        "Siftshot's icon sits in the menu bar at the top right of your screen. Closing the window leaves it there, watching for cards; quit from that icon."
+        "Shotseer's icon sits in the menu bar at the top right of your screen. Closing the window leaves it there, watching for cards; quit from that icon."
     } else if cfg!(windows) {
-        "Siftshot's icon sits by the clock. Windows may tuck new icons under the ^ arrow: drag it onto the taskbar to keep it in view. Closing the window leaves it there, watching for cards; quit from that icon."
+        "Shotseer's icon sits by the clock. Windows may tuck new icons under the ^ arrow: drag it onto the taskbar to keep it in view. Closing the window leaves it there, watching for cards; quit from that icon."
     } else {
-        "Siftshot's icon sits in the system tray, if your desktop has one. Closing the window leaves it running, watching for cards."
+        "Shotseer's icon sits in the system tray, if your desktop has one. Closing the window leaves it running, watching for cards."
     }
 }
 
 /// Can this copy open at login? Only an installed one (never a test instance: it must not touch the OS).
 fn autostart_possible() -> bool {
-    update::installed() && std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_none() || test_autostart_file().is_some()
+    update::installed() && std::env::var_os("SHOTSEER_TEST_INSTANCE").is_none() || test_autostart_file().is_some()
 }
 
 /// Under test the login item is a file beside the scratch settings, so the OS is never touched.
 fn test_autostart_file() -> Option<PathBuf> {
-    std::env::var_os("SIFTSHOT_TEST_INSTANCE").map(|_| Settings::path().with_file_name("test-autostart"))
+    std::env::var_os("SHOTSEER_TEST_INSTANCE").map(|_| Settings::path().with_file_name("test-autostart"))
 }
 
 fn autostart_enabled(app: &AppHandle) -> bool {
@@ -141,7 +141,7 @@ pub(crate) fn save_settings(app: AppHandle, mut settings: Settings) -> Res<Setti
     // The phone library's switch and install id change only through its own commands (Settings ›
     // Phone, the tray, the CLI): a sheet opened before them never turns it back.
     settings.mobile = Settings::load().mobile;
-    // A newly chosen watermark picture becomes Siftshot's own copy (the original may be deleted).
+    // A newly chosen watermark picture becomes Shotseer's own copy (the original may be deleted).
     settings.watermarks = std::mem::take(&mut settings.watermarks)
         .into_iter()
         .enumerate()
@@ -155,7 +155,7 @@ pub(crate) fn save_settings(app: AppHandle, mut settings: Settings) -> Res<Setti
     Ok(settings)
 }
 
-/// A watermark as it's saved: its picture copied into Siftshot's watermarks folder, checked.
+/// A watermark as it's saved: its picture copied into Shotseer's watermarks folder, checked.
 fn keep_watermark(mut w: SavedWatermark) -> Res<SavedWatermark> {
     if w.text.as_deref().is_none_or(|t| t.trim().is_empty()) && !w.image.trim().is_empty() {
         let src = PathBuf::from(&w.image);
@@ -212,7 +212,7 @@ pub(crate) fn set_autostart(app: AppHandle, on: bool) -> Res<bool> {
 
 // ---------- the first close (stream ONBOARD, J1-07) ----------
 
-/// Marks that the user has been told closing the window leaves Siftshot running (beside the settings,
+/// Marks that the user has been told closing the window leaves Shotseer running (beside the settings,
 /// so a test instance's scratch settings folder holds it too).
 fn closed_once_file() -> PathBuf {
     Settings::path().with_file_name("closed-once")
@@ -232,7 +232,7 @@ pub(crate) fn first_close(app: &AppHandle) -> bool {
     FirstCloseEvent(tray_hint().into()).emit(app).is_ok()
 }
 
-/// The answer to the first close: hide the window (Siftshot keeps running) or quit. Not asked again.
+/// The answer to the first close: hide the window (Shotseer keeps running) or quit. Not asked again.
 #[tauri::command]
 #[specta::specta]
 pub(crate) fn first_close_answer(app: AppHandle, quit: bool) {
@@ -250,11 +250,11 @@ pub(crate) fn first_close_answer(app: AppHandle, quit: bool) {
 /// What's in a folder someone picked as their library (photos, clips, years, layout, camera folders).
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn inspect_library(path: String) -> Res<siftshot::adopt::Found> {
+pub(crate) async fn inspect_library(path: String) -> Res<shotseer::adopt::Found> {
     tauri::async_runtime::spawn_blocking(move || {
         let p = PathBuf::from(&path);
-        std::fs::read_dir(&p).map_err(|e| format!("Siftshot can't read {}. {e}", p.display()))?;
-        Ok(siftshot::adopt::scan(&p))
+        std::fs::read_dir(&p).map_err(|e| format!("Shotseer can't read {}. {e}", p.display()))?;
+        Ok(shotseer::adopt::scan(&p))
     })
     .await
     .map_err(err)?
@@ -263,8 +263,8 @@ pub(crate) async fn inspect_library(path: String) -> Res<siftshot::adopt::Found>
 /// Lightroom Classic catalogs on this computer and the photo folders they point at.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn lightroom_libraries() -> Vec<siftshot::adopt::LightroomLibrary> {
-    tauri::async_runtime::spawn_blocking(siftshot::adopt::lightroom_libraries).await.unwrap_or_default()
+pub(crate) async fn lightroom_libraries() -> Vec<shotseer::adopt::LightroomLibrary> {
+    tauri::async_runtime::spawn_blocking(shotseer::adopt::lightroom_libraries).await.unwrap_or_default()
 }
 
 // ---------- moving to a new computer (J12-15) ----------
@@ -272,7 +272,7 @@ pub(crate) async fn lightroom_libraries() -> Vec<siftshot::adopt::LightroomLibra
 /// Settings to carry to another computer: everything but this computer's identity (its sync role and
 /// pairings: the new computer pairs afresh instead of impersonating this one).
 pub(crate) fn portable(mut s: Settings) -> Settings {
-    s.sync = siftshot::config::SyncSettings::default();
+    s.sync = shotseer::config::SyncSettings::default();
     s.tether.segment = None;
     s.tether.segment_day = None;
     s
@@ -292,8 +292,8 @@ pub(crate) async fn export_settings(app: AppHandle) -> Res<Option<String>> {
     let Some(p) = app
         .dialog()
         .file()
-        .set_title("Save Siftshot's settings")
-        .set_file_name("Siftshot settings.json")
+        .set_title("Save Shotseer's settings")
+        .set_file_name("Shotseer settings.json")
         .add_filter("Settings", &["json"])
         .blocking_save_file()
     else {
@@ -317,8 +317,8 @@ pub(crate) async fn import_settings(app: AppHandle) -> Res<Option<Settings>> {
     };
     leave_cards();
     let p = p.into_path().map_err(err)?;
-    let text = std::fs::read_to_string(&p).map_err(|e| format!("Siftshot can't read {}. {e}", p.display()))?;
-    let theirs: Settings = serde_json::from_str(&text).map_err(|e| format!("{} isn't a Siftshot settings file. ({e})", p.display()))?;
+    let text = std::fs::read_to_string(&p).map_err(|e| format!("Shotseer can't read {}. {e}", p.display()))?;
+    let theirs: Settings = serde_json::from_str(&text).map_err(|e| format!("{} isn't a Shotseer settings file. ({e})", p.display()))?;
     Ok(Some(adopt_settings(theirs, &Settings::load())))
 }
 
@@ -326,7 +326,7 @@ pub(crate) async fn import_settings(app: AppHandle) -> Res<Option<Settings>> {
 mod onboard_tests {
     use super::*;
 
-    /// J1-07: the first close (after setup) explains that Siftshot keeps running; once answered, never again.
+    /// J1-07: the first close (after setup) explains that Shotseer keeps running; once answered, never again.
     #[test]
     fn the_first_close_is_explained_once() {
         let d = tempfile::tempdir().unwrap();
@@ -338,14 +338,14 @@ mod onboard_tests {
         assert!(!explain_close(&settings), "answered once: not asked again");
     }
 
-    /// J1-01: the default library is a Siftshot folder inside Pictures / Videos on every OS.
+    /// J1-01: the default library is a Shotseer folder inside Pictures / Videos on every OS.
     #[test]
     fn the_default_library_is_its_own_folder() {
         let pics = PathBuf::from("C:/Users/ana/Pictures");
-        assert_eq!(default_library(Some(pics.clone())), Some(pics.join("Siftshot")));
-        if std::env::var_os("SIFTSHOT_DEFAULT_PHOTOS").is_none() && dirs::picture_dir().is_some() {
+        assert_eq!(default_library(Some(pics.clone())), Some(pics.join("Shotseer")));
+        if std::env::var_os("SHOTSEER_DEFAULT_PHOTOS").is_none() && dirs::picture_dir().is_some() {
             let d = defaults();
-            assert!(d.photos.dest.as_deref().is_some_and(|p| p.ends_with("Siftshot")), "{:?}", d.photos.dest);
+            assert!(d.photos.dest.as_deref().is_some_and(|p| p.ends_with("Shotseer")), "{:?}", d.photos.dest);
         }
     }
 
@@ -354,11 +354,11 @@ mod onboard_tests {
     fn moving_settings_leaves_the_identity_behind() {
         let mut old = Settings::default();
         old.photos.dest = Some("/Volumes/Photos".into());
-        old.sync.role = siftshot::config::Role::Main;
-        old.sync.peers.push(siftshot::config::Peer { id: "p".into(), name: "Laptop".into(), token: "secret".into(), addr: None });
+        old.sync.role = shotseer::config::Role::Main;
+        old.sync.peers.push(shotseer::config::Peer { id: "p".into(), name: "Laptop".into(), token: "secret".into(), addr: None });
         let carried = portable(old.clone());
         assert_eq!(carried.photos.dest, old.photos.dest);
-        assert!(carried.sync.peers.is_empty() && carried.sync.role == siftshot::config::Role::Standalone);
+        assert!(carried.sync.peers.is_empty() && carried.sync.role == shotseer::config::Role::Standalone);
         let mut here = Settings::default();
         here.sync.device_name = "New Mac".into();
         let used = adopt_settings(old, &here);
@@ -389,7 +389,7 @@ pub(crate) async fn free_space(path: String) -> Option<u64> {
 
 pub(crate) fn fs4_free(p: &Path) -> Option<u64> {
     // Re-use the core crate's dependency through the plan summary helper.
-    siftshot::plan::free_space(p)
+    shotseer::plan::free_space(p)
 }
 
 /// Show a local file or folder in Explorer / Finder.
@@ -411,9 +411,9 @@ pub(crate) async fn reveal(app: AppHandle, path: String) -> Res<()> {
 pub(crate) async fn open_path(app: AppHandle, path: String) -> Res<()> {
     tauri::async_runtime::spawn_blocking(move || {
         let p = local_path(&path).ok_or("Not a local file or folder.")?;
-        let media = matches!(siftshot::media::classify(&p), Some(Kind::Raw | Kind::Jpeg | Kind::Video | Kind::Rendered)) && p.is_file();
+        let media = matches!(shotseer::media::classify(&p), Some(Kind::Raw | Kind::Jpeg | Kind::Video | Kind::Rendered)) && p.is_file();
         if !(p.is_dir() || media) {
-            return Err("Siftshot only opens folders, photos and clips.".into());
+            return Err("Shotseer only opens folders, photos and clips.".into());
         }
         app.opener().open_path(p.display().to_string(), None::<&str>).map_err(err)
     })
@@ -423,6 +423,6 @@ pub(crate) async fn open_path(app: AppHandle, path: String) -> Res<()> {
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn exif(path: String) -> Option<siftshot::media::Meta> {
-    tauri::async_runtime::spawn_blocking(move || local_path(&path).and_then(|p| siftshot::media::read_meta(&p))).await.ok().flatten()
+pub(crate) async fn exif(path: String) -> Option<shotseer::media::Meta> {
+    tauri::async_runtime::spawn_blocking(move || local_path(&path).and_then(|p| shotseer::media::read_meta(&p))).await.ok().flatten()
 }

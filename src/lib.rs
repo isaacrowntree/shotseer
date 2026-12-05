@@ -1,4 +1,4 @@
-//! siftshot — an idempotent camera-card importer (and, later, culler).
+//! shotseer — an idempotent camera-card importer (and, later, culler).
 //!
 //! The pipeline is deliberately split into pure, reusable stages so more
 //! "Lightroom-like" passes (culling, burst grouping, ratings) can slot in later:

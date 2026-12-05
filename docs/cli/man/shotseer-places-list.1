@@ -1,0 +1,19 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-places-list 1  "list " 
+.SH NAME
+shotseer\-places\-list \- Shots with a location and the place nearest each (from the library\*(Aqs catalog)
+.SH SYNOPSIS
+\fBshotseer places list\fR [\fB\-\-library\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Shots with a location and the place nearest each (from the library\*(Aqs catalog)
+.SH OPTIONS
+.TP
+\fB\-\-library\fR \fI<LIBRARY>\fR
+The library (default: the photo library in Settings)
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help

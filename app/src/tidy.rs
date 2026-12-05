@@ -36,8 +36,8 @@ pub(crate) fn library_and_exports(s: &Settings) -> (Option<PathBuf>, Option<Path
 
 /// Where old dumps tend to be: beside the library, and `Photos`/`Pictures` at each drive's top.
 pub(crate) fn dump_search_roots(lib: Option<&Path>) -> Vec<PathBuf> {
-    // SIFTSHOT_DUMP_ROOTS (";"-separated) confines the search (tests).
-    if let Ok(v) = std::env::var("SIFTSHOT_DUMP_ROOTS") {
+    // SHOTSEER_DUMP_ROOTS (";"-separated) confines the search (tests).
+    if let Ok(v) = std::env::var("SHOTSEER_DUMP_ROOTS") {
         return v.split(';').filter(|s| !s.is_empty()).map(PathBuf::from).collect();
     }
     let mut roots = vec![];
@@ -70,7 +70,7 @@ pub(crate) async fn find_old_imports(app: AppHandle) -> Res<OldImports> {
         let cards: Vec<PathBuf> = app.state::<AppState>().cards.lock().unwrap_or_else(|p| p.into_inner()).clone();
         let roots = dump_search_roots(lib.as_deref());
         let dumps: Vec<PathBuf> =
-            siftshot::merge::find_dumps(&roots, &skip).into_iter().filter(|d| !cards.iter().any(|c| d.starts_with(c))).collect();
+            shotseer::merge::find_dumps(&roots, &skip).into_iter().filter(|d| !cards.iter().any(|c| d.starts_with(c))).collect();
         // Export folders sit next to dumps.
         let mut export_folders: Vec<PathBuf> = vec![];
         for d in &dumps {
@@ -83,14 +83,14 @@ pub(crate) async fn find_old_imports(app: AppHandle) -> Res<OldImports> {
                 }
             }
         }
-        let catalogs = if std::env::var_os("SIFTSHOT_DUMP_ROOTS").is_some() { vec![] } else { siftshot::config::find_lightroom_catalogs() };
+        let catalogs = if std::env::var_os("SHOTSEER_DUMP_ROOTS").is_some() { vec![] } else { shotseer::config::find_lightroom_catalogs() };
         let mut catalogs = catalogs;
         if let Some(c) = &s.lightroom
             && !catalogs.contains(c)
         {
             catalogs.insert(0, c.clone()); // the saved choice, wherever it is
         }
-        let lightroom = siftshot::config::lightroom_catalog(&s);
+        let lightroom = shotseer::config::lightroom_catalog(&s);
         let st = |p: &PathBuf| p.display().to_string();
         Ok(OldImports {
             library: lib.as_ref().map(st),
@@ -99,7 +99,7 @@ pub(crate) async fn find_old_imports(app: AppHandle) -> Res<OldImports> {
             export_folders: export_folders.iter().map(st).collect(),
             catalogs: catalogs.iter().map(st).collect(),
             lightroom: lightroom.as_ref().map(st),
-            merges: lib.as_deref().map(siftshot::merge::list_logs).unwrap_or_default(),
+            merges: lib.as_deref().map(shotseer::merge::list_logs).unwrap_or_default(),
         })
     })
     .await
@@ -121,8 +121,8 @@ pub(crate) async fn plan_old_imports(
         let s = Settings::load();
         let p = |v: &[String]| v.iter().map(PathBuf::from).collect::<Vec<_>>();
         let (dumps, named, export_folders) = (p(&dumps), p(&named), p(&export_folders));
-        let o = siftshot::merge::MergeOptions::new(PathBuf::from(&library), PathBuf::from(&exports), &s);
-        let plan = siftshot::merge::plan_merge_named(&dumps, &named, &export_folders, &o).map_err(err)?;
+        let o = shotseer::merge::MergeOptions::new(PathBuf::from(&library), PathBuf::from(&exports), &s);
+        let plan = shotseer::merge::plan_merge_named(&dumps, &named, &export_folders, &o).map_err(err)?;
         let drive = |p: &Path| p.components().next().map(|c| c.as_os_str().to_owned());
         let lib_drive = drive(Path::new(&library));
         let mut per: Vec<DumpSummary> = dumps
@@ -164,14 +164,14 @@ pub(crate) async fn plan_old_imports(
         days.dedup();
         let (lr_total, lr_tracked, lr_open) = match &lightroom {
             Some(c) => {
-                let cat = siftshot::lightroom::Catalog::open_read_only(Path::new(c)).map_err(err)?;
+                let cat = shotseer::lightroom::Catalog::open_read_only(Path::new(c)).map_err(err)?;
                 let tracked = plan.originals.copies.iter().filter(|x| cat.contains(&x.item.path)).count()
                     + plan.exports.iter().filter(|(f, _)| cat.contains(f)).count();
-                (cat.file_count(), tracked, siftshot::lightroom::lock_file(Path::new(c)).exists())
+                (cat.file_count(), tracked, shotseer::lightroom::lock_file(Path::new(c)).exists())
             }
             None => (0, 0, false),
         };
-        let cross: Vec<&siftshot::plan::Copy> = plan
+        let cross: Vec<&shotseer::plan::Copy> = plan
             .originals
             .copies
             .iter()
@@ -199,7 +199,7 @@ pub(crate) async fn plan_old_imports(
             duplicate_bytes: plan.duplicate_bytes(), // exact copies only: twins held beside them may be the only copy
             videos_left: plan.left.len(),
             cross_drive_bytes: cross.iter().map(|c| c.item.size).sum(),
-            library_free: siftshot::plan::free_space(Path::new(&library)),
+            library_free: shotseer::plan::free_space(Path::new(&library)),
             lightroom: lightroom.clone(),
             lightroom_total: lr_total,
             lightroom_tracked: lr_tracked,
@@ -228,7 +228,7 @@ pub(crate) fn run_merge(app: AppHandle, state: State<AppState>) -> Res<()> {
         return Err("Check the plan again before merging.".into());
     };
     if let Some(c) = &lr
-        && siftshot::lightroom::lock_file(c).exists()
+        && shotseer::lightroom::lock_file(c).exists()
     {
         *state.merge_plan.lock().unwrap_or_else(|p| p.into_inner()) = Some((plan, o, lr.clone()));
         return Err("Lightroom is open. Quit Lightroom, then merge.".into());
@@ -271,7 +271,7 @@ pub(crate) fn run_merge(app: AppHandle, state: State<AppState>) -> Res<()> {
         };
         // A panic mid-merge must still free the slot and tell the UI (the undo log covers what moved).
         let result =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| siftshot::merge::execute(plan, &o, lr.as_deref(), &progress)))
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| shotseer::merge::execute(plan, &o, lr.as_deref(), &progress)))
                 .unwrap_or_else(|_| {
                     Err(anyhow::anyhow!("the merge stopped unexpectedly; what moved is in the merge log (Undo puts it back)"))
                 });
@@ -331,15 +331,15 @@ fn same_drive(a: &Path, b: &Path) -> bool {
 /// Past tidy-ups of the library, newest first, each with Undo (read from the merge logs).
 #[tauri::command]
 #[specta::specta]
-pub(crate) fn list_merges() -> Vec<siftshot::merge::MergeLog> {
-    Settings::load().photos.dest.as_deref().map(siftshot::merge::list_logs).unwrap_or_default()
+pub(crate) fn list_merges() -> Vec<shotseer::merge::MergeLog> {
+    Settings::load().photos.dest.as_deref().map(shotseer::merge::list_logs).unwrap_or_default()
 }
 
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn undo_merge(log: String) -> Res<(usize, Vec<(String, String)>)> {
     tauri::async_runtime::spawn_blocking(move || {
-        let (n, errs) = siftshot::merge::undo(Path::new(&log)).map_err(err)?;
+        let (n, errs) = shotseer::merge::undo(Path::new(&log)).map_err(err)?;
         Ok((n, errs.into_iter().map(|(p, e)| (p.display().to_string(), e)).collect()))
     })
     .await
@@ -354,7 +354,7 @@ pub(crate) async fn undo_merge(log: String) -> Res<(usize, Vec<(String, String)>
 pub(crate) async fn lightroom_catalogs() -> Vec<String> {
     tauri::async_runtime::spawn_blocking(|| {
         let s = Settings::load();
-        let mut v = if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() { vec![] } else { siftshot::config::find_lightroom_catalogs() };
+        let mut v = if std::env::var_os("SHOTSEER_TEST_INSTANCE").is_some() { vec![] } else { shotseer::config::find_lightroom_catalogs() };
         if let Some(c) = &s.lightroom
             && !v.contains(c)
         {
@@ -387,10 +387,10 @@ pub(crate) async fn pick_catalog(app: AppHandle) -> Option<String> {
 pub(crate) fn watch_lightroom_held(app: &AppHandle) {
     let app = app.clone();
     let app2 = app.clone();
-    siftshot::xmp::on_held(move |p| {
+    shotseer::xmp::on_held(move |p| {
         let _ = LightroomHeldEvent(p.display().to_string()).emit(&app);
     });
-    siftshot::xmp::on_failed(move |p, why| {
+    shotseer::xmp::on_failed(move |p, why| {
         let _ = LightroomFailedEvent(p.display().to_string(), why.to_string()).emit(&app2);
     });
 }
@@ -402,9 +402,9 @@ pub(crate) fn watch_lightroom_held(app: &AppHandle) {
 pub(crate) async fn lightroom_held_choice(write: bool) -> Res<(usize, Vec<(String, String)>)> {
     tauri::async_runtime::spawn_blocking(move || {
         let mut s = Settings::load();
-        s.xmp.in_catalog = if write { siftshot::config::InCatalog::Write } else { siftshot::config::InCatalog::New };
+        s.xmp.in_catalog = if write { shotseer::config::InCatalog::Write } else { shotseer::config::InCatalog::New };
         s.save().map_err(err)?;
-        let (n, errors) = siftshot::xmp::release_held(write);
+        let (n, errors) = shotseer::xmp::release_held(write);
         Ok((n, errors.into_iter().map(|(p, e)| (p.display().to_string(), e)).collect()))
     })
     .await
@@ -415,11 +415,11 @@ pub(crate) async fn lightroom_held_choice(write: bool) -> Res<(usize, Vec<(Strin
 
 /// The rejects of a view, from local paths: day folders (a day, a month's, a year's, the library's)
 /// and shots (search results, a collection, the selection).
-fn rejects_of(days: &[String], shots: &[String]) -> Result<siftshot::trash::Rejects, Problem> {
+fn rejects_of(days: &[String], shots: &[String]) -> Result<shotseer::trash::Rejects, Problem> {
     let paths = |v: &[String]| -> Result<Vec<std::path::PathBuf>, Problem> {
         v.iter().map(|p| local_path(p).ok_or_else(|| Problem::said("Not a local folder."))).collect()
     };
-    Ok(siftshot::trash::rejects_of(&paths(days)?, &paths(shots)?))
+    Ok(shotseer::trash::rejects_of(&paths(days)?, &paths(shots)?))
 }
 
 /// What "Move Rejects to Trash" would send from a view: (shots, files, bytes). Reads only.
@@ -438,8 +438,8 @@ pub(crate) async fn rejects_to_trash_preview(days: Vec<String>, shots: Vec<Strin
 /// batch per library. Their flags and edits are kept, so Put Back brings them back as they were.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn rejects_to_trash(days: Vec<String>, shots: Vec<String>) -> Res<siftshot::trash::Trashed> {
-    tauri::async_runtime::spawn_blocking(move || siftshot::trash::send_rejects(&rejects_of(&days, &shots)?).map_err(err))
+pub(crate) async fn rejects_to_trash(days: Vec<String>, shots: Vec<String>) -> Res<shotseer::trash::Trashed> {
+    tauri::async_runtime::spawn_blocking(move || shotseer::trash::send_rejects(&rejects_of(&days, &shots)?).map_err(err))
         .await
         .map_err(err)?
 }
@@ -448,7 +448,7 @@ pub(crate) async fn rejects_to_trash(days: Vec<String>, shots: Vec<String>) -> R
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn put_back(log: String) -> Res<(usize, Vec<(String, String)>)> {
-    tauri::async_runtime::spawn_blocking(move || siftshot::trash::put_back(Path::new(&log)).map_err(err)).await.map_err(err)?
+    tauri::async_runtime::spawn_blocking(move || shotseer::trash::put_back(Path::new(&log)).map_err(err)).await.map_err(err)?
 }
 
 // ---------- Lightroom sidecars for a day, on demand (J6-04) ----------
@@ -456,10 +456,10 @@ pub(crate) async fn put_back(log: String) -> Res<(usize, Vec<(String, String)>)>
 /// What "Write Lightroom sidecars" would do for a folder. Reads only.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn sidecars_preview(dir: String) -> Res<siftshot::xmp::SidecarSummary> {
+pub(crate) async fn sidecars_preview(dir: String) -> Res<shotseer::xmp::SidecarSummary> {
     tauri::async_runtime::spawn_blocking(move || {
         let dir = local_path(&dir).ok_or("Not a local folder.")?;
-        siftshot::xmp::preview_dir(&dir).map_err(err)
+        shotseer::xmp::preview_dir(&dir).map_err(err)
     })
     .await
     .map_err(err)?
@@ -472,7 +472,7 @@ pub(crate) async fn sidecars_preview(dir: String) -> Res<siftshot::xmp::SidecarS
 pub(crate) async fn sidecars_write(dir: String) -> Res<(usize, usize, Vec<(String, String)>)> {
     tauri::async_runtime::spawn_blocking(move || {
         let dir = local_path(&dir).ok_or("Not a local folder.")?;
-        siftshot::xmp::write_dir(&dir).map_err(err)
+        shotseer::xmp::write_dir(&dir).map_err(err)
     })
     .await
     .map_err(err)?
@@ -481,10 +481,10 @@ pub(crate) async fn sidecars_write(dir: String) -> Res<(usize, usize, Vec<(Strin
 // ---------- Settings › Storage (J9-13) ----------
 
 /// What takes space: the photo and video libraries and the exports folder (by kind, with each
-/// drive's free space), then Siftshot's caches and downloads. Walks the folders (reads only).
+/// drive's free space), then Shotseer's caches and downloads. Walks the folders (reads only).
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn storage_report() -> (Vec<siftshot::storage::LibraryUse>, Vec<siftshot::storage::CacheUse>) {
+pub(crate) async fn storage_report() -> (Vec<shotseer::storage::LibraryUse>, Vec<shotseer::storage::CacheUse>) {
     tauri::async_runtime::spawn_blocking(|| {
         let s = Settings::load();
         let (lib, exports) = library_and_exports(&s);
@@ -494,17 +494,17 @@ pub(crate) async fn storage_report() -> (Vec<siftshot::storage::LibraryUse>, Vec
                 dirs.push(d);
             }
         }
-        (dirs.iter().map(|d| siftshot::storage::library_use(d)).collect(), siftshot::storage::caches())
+        (dirs.iter().map(|d| shotseer::storage::library_use(d)).collect(), shotseer::storage::caches())
     })
     .await
     .unwrap_or_default()
 }
 
-/// Clear one of Siftshot's caches (rebuilt as needed). Returns the bytes freed.
+/// Clear one of Shotseer's caches (rebuilt as needed). Returns the bytes freed.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn clear_cache(id: String) -> Res<u64> {
-    tauri::async_runtime::spawn_blocking(move || siftshot::storage::clear_in(&siftshot::storage::caches(), &id).map_err(err))
+    tauri::async_runtime::spawn_blocking(move || shotseer::storage::clear_in(&shotseer::storage::caches(), &id).map_err(err))
         .await
         .map_err(err)?
 }

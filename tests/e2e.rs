@@ -4,9 +4,9 @@
 //! DateTimeOriginal), Sony clips with XML sidecars and THMBNL thumbnails,
 //! then runs the same `plan::build` + `plan::execute` the app uses.
 
-use siftshot::config::Settings;
-use siftshot::plan::{self, Mode, PlanOptions, Progress, Skip};
-use siftshot::testkit::*;
+use shotseer::config::Settings;
+use shotseer::plan::{self, Mode, PlanOptions, Progress, Skip};
+use shotseer::testkit::*;
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -30,7 +30,7 @@ fn run(card: &Path, s: &Settings) -> (usize, plan::Outcome) {
 fn files_under(root: &Path) -> Vec<String> {
     let mut v: Vec<String> = walkdir::WalkDir::new(root)
         .into_iter()
-        .filter_entry(|e| e.file_name() != ".siftshot")
+        .filter_entry(|e| e.file_name() != ".shotseer")
         .flatten()
         .filter(|e| e.file_type().is_file())
         .map(|e| e.path().strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/"))
@@ -68,7 +68,7 @@ fn imports_by_shot_date_and_is_idempotent() {
     );
     assert_eq!(files_under(&videos), ["2026/2026-10-30/C0001.MP4", "2026/2026-10-30/C0001M01.XML"]);
     // The clip's card thumbnail is carried into the video library for the browser.
-    assert!(videos.join(".siftshot/thumbs/2026__2026-10-30__C0001.MP4.jpg").is_file());
+    assert!(videos.join(".shotseer/thumbs/2026__2026-10-30__C0001.MP4.jpg").is_file());
 
     // Second run: nothing to do.
     let p = plan::build(&card.root, &PlanOptions::from_settings(&s)).unwrap();
@@ -159,7 +159,7 @@ fn cancelled_import_resumes_where_it_stopped() {
     let s = settings(&photos, None);
     // Leave a stale temp file from a crash where a real file would go.
     fs::create_dir_all(photos.join("2026/2026-11-08")).unwrap();
-    fs::write(photos.join("2026/2026-11-08/.DSC00001.ARW.siftshot-part"), b"half").unwrap();
+    fs::write(photos.join("2026/2026-11-08/.DSC00001.ARW.shotseer-part"), b"half").unwrap();
 
     let p = plan::build(&card.root, &PlanOptions::from_settings(&s)).unwrap();
     let progress = Progress::default();
@@ -201,7 +201,7 @@ fn organize_moves_old_dump_into_layout_and_leaves_subfolders() {
     fs::write(dump.join("Export/Client/edit.jpg"), jpeg_bytes("2024:06:04 07:04:28", b"edit")).unwrap();
     let mut opts = PlanOptions::from_settings(&settings(&photos, None));
     opts.mode = Mode::Move;
-    let items = siftshot::card::scan_with(&dump, false);
+    let items = shotseer::card::scan_with(&dump, false);
     let p = plan::build_from_items(&dump, items, &opts).unwrap();
     let out = plan::execute(p, &Progress::default());
     assert_eq!(out.copied, 1);
@@ -214,19 +214,19 @@ fn reads_shot_metadata_from_raw_and_jpeg() {
     let card = Card::new(t.path());
     card.shot("DSC00001", "2026:11:08 11:47:46", true, "a");
     for f in ["DSC00001.ARW", "DSC00001.JPG"] {
-        let m = siftshot::media::read_meta(&t.path().join("DCIM/100MSDCF").join(f)).unwrap();
+        let m = shotseer::media::read_meta(&t.path().join("DCIM/100MSDCF").join(f)).unwrap();
         assert_eq!(m.taken.unwrap().to_string(), "2026-11-08 11:47:46");
         assert_eq!(m.model.as_deref(), Some("ILCE-7M5"));
     }
 }
 
-/// Real-card check, off by default: `SIFTSHOT_TEST_CARD=/mnt/h cargo test -- --ignored`.
+/// Real-card check, off by default: `SHOTSEER_TEST_CARD=/mnt/h cargo test -- --ignored`.
 /// Read-only: builds a plan into an empty temp library and checks every photo has an EXIF date.
 #[test]
 #[ignore]
 fn real_card_dry_run() {
-    let Some(root) = std::env::var_os("SIFTSHOT_TEST_CARD") else { return };
-    let items = siftshot::card::scan(Path::new(&root));
+    let Some(root) = std::env::var_os("SHOTSEER_TEST_CARD") else { return };
+    let items = shotseer::card::scan(Path::new(&root));
     assert!(!items.is_empty());
     let undated: Vec<_> = items.iter().filter(|i| !i.kind.is_video() && !i.taken_exact).map(|i| i.name.clone()).collect();
     assert!(undated.is_empty(), "photos without EXIF date: {undated:?}");
@@ -243,7 +243,7 @@ fn imports_only_selected_shots() {
     card.shot("DSC00001", "2026:11:08 12:00:00", true, "a").shot("DSC00002", "2026:11:08 12:01:00", true, "b");
     let photos = t.path().join("Photos");
     let s = settings(&photos, None);
-    let items = siftshot::card::scan(&card.root);
+    let items = shotseer::card::scan(&card.root);
     let pick = items.iter().find(|i| i.name == "DSC00002.ARW").unwrap().group.clone();
     let mut opts = PlanOptions::from_settings(&s);
     opts.only_groups = Some([pick].into_iter().collect());
@@ -320,11 +320,11 @@ fn backup_drive_too_small_blocks_the_import() {
     assert!(!p.fits());
 }
 
-// ---------- what the UI shows (siftshot::browse) ----------
+// ---------- what the UI shows (shotseer::browse) ----------
 
 #[test]
 fn import_preview_folds_twins_into_shots_and_tracks_whats_new() {
-    use siftshot::browse;
+    use shotseer::browse;
     let t = tempfile::tempdir().unwrap();
     let card = Card::new(&t.path().join("card"));
     // A RAW+JPEG pair, a late-night shot that belongs to the previous day (5 am rollover), and a clip.
@@ -336,7 +336,7 @@ fn import_preview_folds_twins_into_shots_and_tracks_whats_new() {
     let (photos, videos) = (t.path().join("Photos"), t.path().join("Videos"));
     let s = settings(&photos, Some(&videos));
     let opts = PlanOptions::from_settings(&s);
-    let items = siftshot::card::scan(&card.root);
+    let items = shotseer::card::scan(&card.root);
     let p = browse::preview_from(&card.root, &items, &plan::build_from_items(&card.root, items.clone(), &opts).unwrap(), &s, vec![]);
     assert_eq!(p.total_shots, 3, "RAW+JPEG is one shot, the clip + its XML another");
     assert_eq!(p.new_shots, 3);
@@ -349,7 +349,7 @@ fn import_preview_folds_twins_into_shots_and_tracks_whats_new() {
     assert!(raw.view.ends_with(".JPG"), "the viewer shows the camera JPEG when there is one");
     // After importing, the same card previews as already imported.
     run(&card.root, &s);
-    let items = siftshot::card::scan(&card.root);
+    let items = shotseer::card::scan(&card.root);
     let p = browse::preview_from(&card.root, &items, &plan::build_from_items(&card.root, items.clone(), &opts).unwrap(), &s, vec![]);
     assert_eq!(p.new_shots, 0);
     assert!(p.days[0].shots.iter().all(|x| x.status == "imported"));
@@ -357,7 +357,7 @@ fn import_preview_folds_twins_into_shots_and_tracks_whats_new() {
 
 #[test]
 fn library_days_list_folders_newest_first_with_a_cover() {
-    use siftshot::browse;
+    use shotseer::browse;
     let t = tempfile::tempdir().unwrap();
     let card = Card::new(&t.path().join("card"));
     card.shot("DSC00001", "2026:11:08 12:00:00", true, "a").shot("DSC00002", "2026:11:08 12:01:00", true, "b").shot(
@@ -378,7 +378,7 @@ fn library_days_list_folders_newest_first_with_a_cover() {
 
 #[test]
 fn several_cards_travel_as_one_source() {
-    use siftshot::browse;
+    use shotseer::browse;
     // Two synthetic cards (never real drive letters: a test must not touch the user's card readers).
     let t = tempfile::tempdir().unwrap();
     let (a, b) = (Card::new(&t.path().join("a")), Card::new(&t.path().join("b")));
@@ -393,9 +393,9 @@ fn testkit_photos_decode_like_camera_files() {
     let card = Card::new(&t.path().join("card"));
     card.photo("DSC00001", "2026:11:08 12:00:00", 7, (1200, 800), 1);
     let raw = card.root.join("DCIM/100MSDCF/DSC00001.ARW");
-    let img = siftshot::preview::decode(&raw, 600).expect("the RAW's embedded preview decodes");
+    let img = shotseer::preview::decode(&raw, 600).expect("the RAW's embedded preview decodes");
     assert_eq!(img.dimensions(), (600, 400));
-    assert_eq!(siftshot::media::read_meta(&raw).unwrap().model.as_deref(), Some("ILCE-7M5"));
+    assert_eq!(shotseer::media::read_meta(&raw).unwrap().model.as_deref(), Some("ILCE-7M5"));
 }
 
 #[test]
@@ -459,7 +459,7 @@ fn a_name_taken_on_the_backup_drive_gets_a_suffix_there_and_in_the_library() {
     card.shot("DSC00001", "2026:11:08 12:00:00", true, "new");
     let (photos, backup) = (t.path().join("Photos"), t.path().join("Backup"));
     // An old, different photo of exactly the same size sits at the backup path.
-    let theirs = siftshot::testkit::tiff_bytes("2026:11:08 12:00:00", "raw-old".repeat(50).as_bytes());
+    let theirs = shotseer::testkit::tiff_bytes("2026:11:08 12:00:00", "raw-old".repeat(50).as_bytes());
     let ours = fs::read(card.root.join("DCIM/100MSDCF/DSC00001.ARW")).unwrap();
     assert_eq!(theirs.len(), ours.len());
     fs::create_dir_all(backup.join("2026/2026-11-08")).unwrap();
@@ -484,7 +484,7 @@ fn a_different_file_at_the_backup_path_is_refused_not_trusted_and_retried() {
     run(&card.root, &s);
     // Later something else of exactly the same size (and another time) replaces the mirror.
     let mirror = backup.join("2026/2026-11-08/DSC00001.ARW");
-    let theirs = siftshot::testkit::tiff_bytes("2026:11:08 12:00:00", "raw-old".repeat(50).as_bytes());
+    let theirs = shotseer::testkit::tiff_bytes("2026:11:08 12:00:00", "raw-old".repeat(50).as_bytes());
     fs::write(&mirror, &theirs).unwrap();
     fs::File::options()
         .write(true)
@@ -506,9 +506,9 @@ fn a_different_file_at_the_backup_path_is_refused_not_trusted_and_retried() {
 #[test]
 fn damaged_files_never_crash_the_decoders() {
     let t = tempfile::tempdir().unwrap();
-    let pic = siftshot::preview::encode_jpeg(&siftshot::testkit::picture(1, 320, 200), 80).unwrap();
-    let raw = siftshot::testkit::raw_bytes("2026:11:08 12:00:00", Some(&pic), b"x");
-    let jpg = siftshot::testkit::with_exif(&pic, "2026:11:08 12:00:00");
+    let pic = shotseer::preview::encode_jpeg(&shotseer::testkit::picture(1, 320, 200), 80).unwrap();
+    let raw = shotseer::testkit::raw_bytes("2026:11:08 12:00:00", Some(&pic), b"x");
+    let jpg = shotseer::testkit::with_exif(&pic, "2026:11:08 12:00:00");
     let mut seed = 0x9E3779B97F4A7C15u64;
     let mut rnd = || {
         seed ^= seed << 13;
@@ -530,21 +530,21 @@ fn damaged_files_never_crash_the_decoders() {
             }
             let p = t.path().join(name);
             fs::write(&p, &b).unwrap();
-            let _ = siftshot::preview::decode(&p, 256);
-            let _ = siftshot::media::shot_time(&p);
+            let _ = shotseer::preview::decode(&p, 256);
+            let _ = shotseer::media::shot_time(&p);
         }
     }
 }
 
 // ---------- merge (reorganising old dumps) ----------
 
-fn merge_opts(t: &Path) -> siftshot::merge::MergeOptions {
-    siftshot::merge::MergeOptions::new(t.join("Photos"), t.join("Exports"), &Settings::default())
+fn merge_opts(t: &Path) -> shotseer::merge::MergeOptions {
+    shotseer::merge::MergeOptions::new(t.join("Photos"), t.join("Exports"), &Settings::default())
 }
 
 #[test]
 fn an_undone_merge_can_be_merged_again() {
-    use siftshot::merge;
+    use shotseer::merge;
     let t = tempfile::tempdir().unwrap();
     let dump = t.path().join("old/100MSDCF");
     fs::create_dir_all(&dump).unwrap();
@@ -552,7 +552,7 @@ fn an_undone_merge_can_be_merged_again() {
     let o = merge_opts(t.path());
     let out = merge::execute(merge::plan_merge(std::slice::from_ref(&dump), &[], &o).unwrap(), &o, None, &Progress::default()).unwrap();
     assert_eq!(out.moved, 1);
-    let ledger = t.path().join("Photos/.siftshot/imported.tsv");
+    let ledger = t.path().join("Photos/.shotseer/imported.tsv");
     assert!(fs::read_to_string(&ledger).unwrap().contains("DSC00001.ARW|"));
     let (n, errors) = merge::undo(&out.log).unwrap();
     assert_eq!((n, errors.len()), (1, 0));
@@ -564,7 +564,7 @@ fn an_undone_merge_can_be_merged_again() {
 
 #[test]
 fn a_file_moved_back_out_by_hand_is_organised_again() {
-    use siftshot::merge;
+    use shotseer::merge;
     let t = tempfile::tempdir().unwrap();
     let dump = t.path().join("old/100MSDCF");
     fs::create_dir_all(&dump).unwrap();
@@ -580,7 +580,7 @@ fn a_file_moved_back_out_by_hand_is_organised_again() {
 
 #[test]
 fn a_merge_reports_what_it_already_organised() {
-    use siftshot::merge;
+    use shotseer::merge;
     let t = tempfile::tempdir().unwrap();
     let (a, b) = (t.path().join("old/100MSDCF"), t.path().join("older/100MSDCF"));
     fs::create_dir_all(&a).unwrap();
@@ -597,7 +597,7 @@ fn a_merge_reports_what_it_already_organised() {
 
 #[test]
 fn a_duplicate_jpeg_never_holds_back_a_unique_raw() {
-    use siftshot::merge;
+    use shotseer::merge;
     let t = tempfile::tempdir().unwrap();
     let dump = t.path().join("old/100MSDCF");
     fs::create_dir_all(&dump).unwrap();
@@ -659,10 +659,10 @@ fn one_unreadable_file_never_aborts_the_import() {
 #[test]
 fn a_torn_ledger_line_is_ignored_and_never_glued_to_the_next() {
     let t = tempfile::tempdir().unwrap();
-    let state = t.path().join(".siftshot");
+    let state = t.path().join(".shotseer");
     fs::create_dir_all(&state).unwrap();
     fs::write(state.join("imported.tsv"), "A.ARW|1|20260101T000000\t2026/a.ARW\nB.ARW|2|20260101T000000\t2026/b.A").unwrap();
-    let mut lib = siftshot::library::Library::open(t.path(), &[]).unwrap();
+    let mut lib = shotseer::library::Library::open(t.path(), &[]).unwrap();
     assert!(lib.in_ledger("A.ARW|1|20260101T000000"));
     assert!(!lib.in_ledger("B.ARW|2|20260101T000000"), "a line a crash cut short doesn't count");
     lib.record("C.ARW|3|20260101T000000", &t.path().join("2026/c.ARW"), 3).unwrap();
@@ -670,20 +670,20 @@ fn a_torn_ledger_line_is_ignored_and_never_glued_to_the_next() {
         fs::read_to_string(state.join("imported.tsv")).unwrap(),
         "A.ARW|1|20260101T000000\t2026/a.ARW\nC.ARW|3|20260101T000000\t2026/c.ARW\n"
     );
-    let lib = siftshot::library::Library::open(t.path(), &[]).unwrap();
+    let lib = shotseer::library::Library::open(t.path(), &[]).unwrap();
     assert!(lib.in_ledger("C.ARW|3|20260101T000000"));
 }
 
 #[test]
 fn dual_slot_raw_and_jpeg_on_two_cards_are_twins() {
-    use siftshot::browse;
+    use shotseer::browse;
     let t = tempfile::tempdir().unwrap();
     // A Sony body writing RAW to slot 1 and JPEG to slot 2.
     let (a, b) = (Card::new(&t.path().join("slot1")), Card::new(&t.path().join("slot2")));
     a.shot("DSC00001", "2026:11:08 12:00:00", false, "x");
     b.lone_jpeg("DSC00001", "2026:11:08 12:00:00", "x");
-    let mut items = siftshot::card::scan(&a.root);
-    items.extend(siftshot::card::scan(&b.root));
+    let mut items = shotseer::card::scan(&a.root);
+    items.extend(shotseer::card::scan(&b.root));
     assert_eq!(items[0].group, items[1].group);
     assert_eq!(browse::shots_from(&items).len(), 1, "one shot: raw+jpeg");
     let photos = t.path().join("Photos");
@@ -705,8 +705,8 @@ fn two_bodies_with_the_same_file_names_on_two_cards_both_land() {
     let (a, b) = (Card::new(&t.path().join("a")), Card::new(&t.path().join("b")));
     a.shot("DSC00001", "2026:11:08 12:00:00", true, "body-a");
     b.shot("DSC00001", "2026:11:08 15:30:00", true, "body-b");
-    let mut items = siftshot::card::scan(&a.root);
-    items.extend(siftshot::card::scan(&b.root));
+    let mut items = shotseer::card::scan(&a.root);
+    items.extend(shotseer::card::scan(&b.root));
     let photos = t.path().join("Photos");
     let mut s = settings(&photos, None);
     s.photos.keep_companions = false;
@@ -717,7 +717,7 @@ fn two_bodies_with_the_same_file_names_on_two_cards_both_land() {
 
 #[test]
 fn a_live_photo_is_two_shots_one_per_library() {
-    use siftshot::browse;
+    use shotseer::browse;
     let t = tempfile::tempdir().unwrap();
     let card = Card::new(&t.path().join("card"));
     card.lone_jpeg("IMG_0001", "2026:11:08 12:00:00", "still");
@@ -725,7 +725,7 @@ fn a_live_photo_is_two_shots_one_per_library() {
     fs::write(card.root.join("DCIM/100MSDCF/IMG_0001.MOV"), b"live motion").unwrap();
     let (photos, videos) = (t.path().join("Photos"), t.path().join("Videos"));
     let s = settings(&photos, Some(&videos));
-    let items = siftshot::card::scan(&card.root);
+    let items = shotseer::card::scan(&card.root);
     let opts = PlanOptions::from_settings(&s);
     let p = browse::preview_from(&card.root, &items, &plan::build_from_items(&card.root, items.clone(), &opts).unwrap(), &s, vec![]);
     let shots: Vec<_> = p.days.iter().flat_map(|d| &d.shots).collect();
@@ -783,9 +783,9 @@ fn heif_shot_time_comes_from_its_exif_item() {
     let t = tempfile::tempdir().unwrap();
     let p = t.path().join("DSC00001.HIF");
     fs::write(&p, heif_bytes("2026:11:08 23:59:30")).unwrap();
-    assert_eq!(siftshot::media::shot_time(&p).unwrap().to_string(), "2026-11-08 23:59:30");
-    assert!(siftshot::media::Item::from_path(&p).unwrap().taken_exact);
-    assert_eq!(siftshot::media::read_meta(&p).unwrap().model.as_deref(), Some("ILCE-7M5"));
+    assert_eq!(shotseer::media::shot_time(&p).unwrap().to_string(), "2026-11-08 23:59:30");
+    assert!(shotseer::media::Item::from_path(&p).unwrap().taken_exact);
+    assert_eq!(shotseer::media::read_meta(&p).unwrap().model.as_deref(), Some("ILCE-7M5"));
 }
 
 // ---------- DNG develop and edits: damaged input never takes the process down ----------
@@ -886,9 +886,9 @@ fn a_raw_dng_develops() {
     let t = tempfile::tempdir().unwrap();
     let p = t.path().join("a.DNG");
     fs::write(&p, dng_bytes(64, 48, 32)).unwrap();
-    let img = siftshot::dng::develop(&p, 256).expect("develops");
+    let img = shotseer::dng::develop(&p, 256).expect("develops");
     assert_eq!(img.dimensions(), (60, 44), "DefaultCropSize");
-    assert_eq!(siftshot::preview::decode(&p, 30).unwrap().dimensions(), (30, 22));
+    assert_eq!(shotseer::preview::decode(&p, 30).unwrap().dimensions(), (30, 22));
 }
 
 #[test]
@@ -928,7 +928,7 @@ fn hostile_dng_tags_are_refused_not_obeyed() {
     for (what, b, develops) in &cases {
         fs::write(&p, b).unwrap();
         let started = std::time::Instant::now();
-        let got = siftshot::dng::develop(&p, 256);
+        let got = shotseer::dng::develop(&p, 256);
         assert_eq!(got.map(|i| i.dimensions()), *develops, "{what}");
         assert!(started.elapsed().as_secs() < 5, "{what} took {:?}", started.elapsed());
     }
@@ -959,16 +959,16 @@ fn damaged_dngs_never_crash_the_developer() {
         }
         fs::write(&p, &b).unwrap();
         // Called directly (preview::decode would also catch a panic and hide it).
-        let _ = siftshot::dng::develop(&p, 64);
-        let _ = siftshot::dng::develop(&p, 4096);
-        let _ = siftshot::preview::decode(&p, 64);
+        let _ = shotseer::dng::develop(&p, 64);
+        let _ = shotseer::dng::develop(&p, 4096);
+        let _ = shotseer::preview::decode(&p, 64);
     }
 }
 
 #[test]
 fn crops_are_clamped_inside_the_frame() {
-    use siftshot::develop::{Edit, clamp_crop, geometry};
-    let img = siftshot::testkit::picture(3, 30, 20);
+    use shotseer::develop::{Edit, clamp_crop, geometry};
+    let img = shotseer::testkit::picture(3, 30, 20);
     let crop = |c: [f32; 4]| geometry(&img, &Edit { crop: Some(c), ..Default::default() }).dimensions();
     assert_eq!(crop([0.0, 0.0, 1000.0, 1000.0]), (30, 20), "never bigger than the frame");
     assert_eq!(crop([0.5, 0.5, 1.0, 1.0]), (15, 10));
@@ -983,14 +983,14 @@ fn crops_are_clamped_inside_the_frame() {
 
 #[test]
 fn files_are_what_their_bytes_say_not_their_names() {
-    use siftshot::media::{Format, confirmed, format};
+    use shotseer::media::{Format, confirmed, format};
     let t = tempfile::tempdir().unwrap();
     let put = |name: &str, b: &[u8]| {
         let p = t.path().join(name);
         fs::write(&p, b).unwrap();
         p
     };
-    let jpeg = siftshot::preview::encode_jpeg(&image::RgbImage::from_pixel(16, 12, image::Rgb([90, 120, 150])), 90).unwrap();
+    let jpeg = shotseer::preview::encode_jpeg(&image::RgbImage::from_pixel(16, 12, image::Rgb([90, 120, 150])), 90).unwrap();
     let mut png = vec![];
     image::RgbImage::from_pixel(8, 6, image::Rgb([200, 100, 50]))
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
@@ -998,14 +998,14 @@ fn files_are_what_their_bytes_say_not_their_names() {
     // A DNG named .JPG still develops as the DNG it is.
     let p = put("a.JPG", &dng_bytes(64, 48, 32));
     assert_eq!((format(&p), confirmed(&p)), (Some(Format::Jpeg), Some(Format::Dng)));
-    assert_eq!(siftshot::preview::decode(&p, 30).unwrap().dimensions(), (30, 22));
+    assert_eq!(shotseer::preview::decode(&p, 30).unwrap().dimensions(), (30, 22));
     // A JPEG named .ARW decodes as a JPEG; a PNG named .HEIC as a PNG.
     let p = put("b.ARW", &jpeg);
     assert_eq!(confirmed(&p), Some(Format::Jpeg));
-    assert_eq!(siftshot::preview::decode(&p, 64).unwrap().dimensions(), (16, 12));
+    assert_eq!(shotseer::preview::decode(&p, 64).unwrap().dimensions(), (16, 12));
     let p = put("c.HEIC", &png);
     assert_eq!(confirmed(&p), Some(Format::Png));
-    assert_eq!(siftshot::preview::decode(&p, 64).unwrap().dimensions(), (8, 6));
+    assert_eq!(shotseer::preview::decode(&p, 64).unwrap().dimensions(), (8, 6));
     // HEIF bytes under a JPEG's name are HEIF.
     let p = put("d.jpg", &heif_bytes("2026:11:08 23:59:30"));
     assert_eq!(confirmed(&p), Some(Format::Heif));

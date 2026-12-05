@@ -1,12 +1,12 @@
 //! The DNS broker's client (`services/dns-broker`, a Cloudflare Worker): the only thing that
 //! holds a token for the zone. This install proves who it is with its own key and may only change
-//! its own name, `<install-id>.siftshot.<zone>`, and that name's `_acme-challenge` TXT record; the
+//! its own name, `<install-id>.shotseer.<zone>`, and that name's `_acme-challenge` TXT record; the
 //! broker refuses public addresses.
 //!
 //! - **The install key**: ECDSA P-256, made once, kept in the OS keychain (`publish::secrets`, as
 //!   PKCS#8). Its public half is bound to the install id the first time it registers (trust on
 //!   first use); afterwards only that key moves the name.
-//! - **Every request is signed**: `X-Siftshot-Id`, `-Time` (Unix seconds), `-Nonce` and `-Sig`, the
+//! - **Every request is signed**: `X-Shotseer-Id`, `-Time` (Unix seconds), `-Nonce` and `-Sig`, the
 //!   signature (P1363, base64url) over `METHOD \n PATH \n id \n time \n nonce \n sha256(body) hex`.
 //!   The broker checks it, the time (five minutes either way) and that the nonce is new.
 //! - Registering could later also carry a Nexxara sign-in ([`Broker::register`]'s `proof`), so only
@@ -100,7 +100,7 @@ pub fn signed_text(method: &str, path: &str, id: &str, time: u64, nonce: &str, b
 }
 
 impl Broker {
-    /// The broker at `url` (this build's [`super::BROKER`], `SIFTSHOT_TEST_DNS_BROKER` under test).
+    /// The broker at `url` (this build's [`super::BROKER`], `SHOTSEER_TEST_DNS_BROKER` under test).
     pub fn new(url: &str, id: &str, pkcs8: &[u8]) -> Result<Broker> {
         let url = url.trim_end_matches('/');
         if !allowed(url) {
@@ -111,17 +111,17 @@ impl Broker {
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(30)))
             .http_status_as_error(false)
-            .user_agent(concat!("siftshot/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("shotseer/", env!("CARGO_PKG_VERSION")))
             .build()
             .into();
         Ok(Broker { url: url.to_string(), id: id.to_string(), key, agent })
     }
 
-    /// The broker this build uses (a test instance only ever a fake: `SIFTSHOT_TEST_DNS_BROKER`).
+    /// The broker this build uses (a test instance only ever a fake: `SHOTSEER_TEST_DNS_BROKER`).
     pub fn url() -> Result<String> {
-        match std::env::var("SIFTSHOT_TEST_DNS_BROKER") {
+        match std::env::var("SHOTSEER_TEST_DNS_BROKER") {
             Ok(u) => Ok(u),
-            Err(_) if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() => bail!("a test instance doesn't use the DNS broker"),
+            Err(_) if std::env::var_os("SHOTSEER_TEST_INSTANCE").is_some() => bail!("a test instance doesn't use the DNS broker"),
             Err(_) => Ok(super::BROKER.to_string()),
         }
     }
@@ -147,10 +147,10 @@ impl Broker {
         };
         let mut resp = rb
             .header("Content-Type", "application/json")
-            .header("X-Siftshot-Id", &self.id)
-            .header("X-Siftshot-Time", time.to_string())
-            .header("X-Siftshot-Nonce", &nonce)
-            .header("X-Siftshot-Sig", b64url(sig.as_ref()))
+            .header("X-Shotseer-Id", &self.id)
+            .header("X-Shotseer-Time", time.to_string())
+            .header("X-Shotseer-Nonce", &nonce)
+            .header("X-Shotseer-Sig", b64url(sig.as_ref()))
             .send(&body[..])
             .with_context(|| format!("couldn't reach the DNS broker ({})", self.url))?;
         let status = resp.status().as_u16();
@@ -273,8 +273,8 @@ mod tests {
             let n: usize = h["content-length"].parse().unwrap();
             let mut b = vec![0; n];
             r.read_exact(&mut b).unwrap();
-            let text = signed_text(&method, &path, &h["x-siftshot-id"], h["x-siftshot-time"].parse().unwrap(), &h["x-siftshot-nonce"], &b);
-            let sig = base64::Engine::decode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, &h["x-siftshot-sig"]).unwrap();
+            let text = signed_text(&method, &path, &h["x-shotseer-id"], h["x-shotseer-time"].parse().unwrap(), &h["x-shotseer-nonce"], &b);
+            let sig = base64::Engine::decode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, &h["x-shotseer-sig"]).unwrap();
             ring::signature::UnparsedPublicKey::new(&ring::signature::ECDSA_P256_SHA256_FIXED, &pk).verify(text.as_bytes(), &sig).unwrap();
             let resp = format!(
                 "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -309,7 +309,7 @@ mod tests {
         assert_eq!(e.downcast_ref::<Refused>().map(|r| r.status), Some(403));
         assert!(super::super::tunnel::unavailable(&e));
         // Another install's name is never taken.
-        let other = serde_json::json!({ "host": "siftshot-zzzzzzzz.example", "tunnel": "u", "token": "t" }).to_string();
+        let other = serde_json::json!({ "host": "shotseer-zzzzzzzz.example", "tunnel": "u", "token": "t" }).to_string();
         let (url, h) = fake_broker(pk(&b0), 200, other);
         assert!(Broker::new(&url, "k3j9x2qa", &k).unwrap().tunnel(47823).is_err());
         h.join().unwrap();
@@ -322,7 +322,7 @@ mod tests {
         let k = install_key(&store).unwrap();
         let b0 = Broker::new("http://127.0.0.1:1", "k3j9x2qa", &k).unwrap();
         let pk = base64::Engine::decode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, b0.public_key()).unwrap();
-        let (url, h) = fake_broker(pk.clone(), 200, r#"{"host":"k3j9x2qa.siftshot.zackdesign.biz","released_after_days":30}"#.into());
+        let (url, h) = fake_broker(pk.clone(), 200, r#"{"host":"k3j9x2qa.shotseer.zackdesign.biz","released_after_days":30}"#.into());
         Broker::new(&url, "k3j9x2qa", &k).unwrap().heartbeat().unwrap();
         assert_eq!(h.join().unwrap(), ("POST /v1/heartbeat".into(), "{}".into()));
         let ok = r#"{"id":"k3j9x2qa","removed":{"tunnels":1,"cnames":1,"records":3},"forgotten":true}"#;

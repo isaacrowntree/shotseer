@@ -1,4 +1,4 @@
-//! The UI test: the real Siftshot app, real input, one session, named steps (see e2e/README.md).
+//! The UI test: the real Shotseer app, real input, one session, named steps (see e2e/README.md).
 //!
 //!     cargo xtask e2e            # Windows (from WSL/Windows) or macOS, whichever this is
 //!     cargo xtask e2e --linux    # Linux, in an OrbStack/Docker container
@@ -33,7 +33,7 @@ mod tether;
 mod tools;
 
 use serde_json::{Value, json};
-use siftshot_e2e::{Session, step};
+use shotseer_e2e::{Session, step};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -52,10 +52,10 @@ struct Ctx {
     site: Site,
     feed: PathBuf,
     /// Stream PUBLISH: the fake Nexxara the Publish sheet signs in to and uploads to (loopback).
-    nexxara: siftshot::publish::fake::FakeNexxara,
+    nexxara: shotseer::publish::fake::FakeNexxara,
 }
 
-use siftshot::testkit::downloads::{OFFLINE, Serve, Site, write_feed};
+use shotseer::testkit::downloads::{OFFLINE, Serve, Site, write_feed};
 
 /// The test's components (stream ONBOARD): a small one, a slow one (seconds to arrive, so it's still
 /// downloading while the window is used) and one that stalls midway.
@@ -74,16 +74,16 @@ fn feed_rows(site: &Site) -> Vec<Value> {
 
 #[tokio::test]
 async fn ui() {
-    // Two TLS providers are linked in (siftshot's ring, fantoccini's aws-lc-rs): rustls needs one chosen.
+    // Two TLS providers are linked in (shotseer's ring, fantoccini's aws-lc-rs): rustls needs one chosen.
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let Some(mut route) = siftshot_e2e::prepare() else { return };
+    let Some(mut route) = shotseer_e2e::prepare() else { return };
     let (old, arws) = old_dump(&route.run, &route.card_src());
     // stream ONBOARD: components come from a local fake site, never the network.
     let site = Site::start();
     let feed = route.run.join("components-feed.json");
     write_feed(&feed, &feed_rows(&site));
     let card_b = second_card(&route.dir, &route.card_src());
-    let nexxara = siftshot::publish::fake::FakeNexxara::start();
+    let nexxara = shotseer::publish::fake::FakeNexxara::start();
     // Insert the fixture card (removed again when the test ends, however it ends).
     route.mount_card();
     tools::tools_file(&route);
@@ -92,7 +92,7 @@ async fn ui() {
     // a person down the left 28/64 of the frame, the surroundings dark in the top half, lit below;
     // the person bright in the bottom third (the lift adapts there: matte::tame, stream MATTEEDGE).
     let (mw, mh) = (64u32, 48u32);
-    let matte = siftshot::develop::matte::Matte {
+    let matte = shotseer::develop::matte::Matte {
         w: mw,
         h: mh,
         data: (0..mw * mh).map(|i| if i % mw < 28 { 255 } else { 0 }).collect(),
@@ -103,35 +103,35 @@ async fn ui() {
     std::fs::write(route.run.join("person-matte.png"), matte.png().expect("a matte PNG")).expect("person-matte.png");
     // Fresh, isolated state: no settings file → first-run sheet; only the test card is seen.
     let env = [
-        ("SIFTSHOT_CONFIG", route.app(&["settings.json"])),
-        ("SIFTSHOT_CARD_ROOTS", route.card_root.clone()),
-        ("SIFTSHOT_DEFAULT_PHOTOS", route.app(&["Photos"])),
-        ("SIFTSHOT_DEFAULT_VIDEOS", route.app(&["Videos"])),
-        ("SIFTSHOT_DEFAULT_PHOTOS_BACKUP", route.app(&["Backup", "Photos"])),
-        ("SIFTSHOT_DUMP_ROOTS", route.app(&["Old"])),
+        ("SHOTSEER_CONFIG", route.app(&["settings.json"])),
+        ("SHOTSEER_CARD_ROOTS", route.card_root.clone()),
+        ("SHOTSEER_DEFAULT_PHOTOS", route.app(&["Photos"])),
+        ("SHOTSEER_DEFAULT_VIDEOS", route.app(&["Videos"])),
+        ("SHOTSEER_DEFAULT_PHOTOS_BACKUP", route.app(&["Backup", "Photos"])),
+        ("SHOTSEER_DUMP_ROOTS", route.app(&["Old"])),
         // Analysis takes at least this long per photo on a day's first visit: R9's step marks mid-analysis.
-        ("SIFTSHOT_TEST_CULL_DELAY_MS", "2500".to_string()),
+        ("SHOTSEER_TEST_CULL_DELAY_MS", "2500".to_string()),
         // Stream C1: FTP on a loopback port the OS picks, with this login, while the Settings switch is on.
-        ("SIFTSHOT_TEST_TETHER", format!("0:camera:{TETHER_PASSWORD}")),
+        ("SHOTSEER_TEST_TETHER", format!("0:camera:{TETHER_PASSWORD}")),
         // stream ONBOARD: the components list from the local site; a stall gives up after 2 s; while
         // `fail-boot` exists, starting fails (the "couldn't start" screen).
-        ("SIFTSHOT_TEST_COMPONENTS", route.app(&["components-feed.json"])),
+        ("SHOTSEER_TEST_COMPONENTS", route.app(&["components-feed.json"])),
         // Downloads go to a scratch folder on every route (never the user's components).
-        ("SIFTSHOT_COMPONENTS", route.app(&["components"])),
-        ("SIFTSHOT_TEST_STALL_SECS", "2".to_string()),
-        ("SIFTSHOT_TEST_FAIL_BOOT", route.app(&["fail-boot"])),
+        ("SHOTSEER_COMPONENTS", route.app(&["components"])),
+        ("SHOTSEER_TEST_STALL_SECS", "2".to_string()),
+        ("SHOTSEER_TEST_FAIL_BOOT", route.app(&["fail-boot"])),
         // Stream SAFE-CARD: while this file exists, each file an import lands waits its milliseconds.
-        ("SIFTSHOT_TEST_IMPORT_PAUSE", route.app(&["import-pause"])),
+        ("SHOTSEER_TEST_IMPORT_PAUSE", route.app(&["import-pause"])),
         // Stream TOOLS: the fake tool (the CLI's hidden `tools fake`), never a real tool or the network.
-        ("SIFTSHOT_TEST_TOOLS", route.app(&["tools.json"])),
+        ("SHOTSEER_TEST_TOOLS", route.app(&["tools.json"])),
         // Stream G2 (G-X5): clips are indexed with a colour-only stand-in for the AI (red reads as "sunset").
-        ("SIFTSHOT_TEST_CLIP_FRAMES", "1".to_string()),
+        ("SHOTSEER_TEST_CLIP_FRAMES", "1".to_string()),
         // Stream G2: a drag out of the window writes what it would carry here instead of an OS drag.
-        ("SIFTSHOT_TEST_DRAG", route.app(&["dragged.txt"])),
+        ("SHOTSEER_TEST_DRAG", route.app(&["dragged.txt"])),
         // Stream PUBLISH: Nexxara is the fake on loopback; the sign-in goes to a scratch file, never the keychain.
-        ("SIFTSHOT_TEST_NEXXARA", nexxara.url.clone()),
-        ("SIFTSHOT_TEST_KEYCHAIN", route.app(&["publish-secrets.json"])),
-        ("SIFTSHOT_TEST_MATTE", route.app(&["person-matte.png"])),
+        ("SHOTSEER_TEST_NEXXARA", nexxara.url.clone()),
+        ("SHOTSEER_TEST_KEYCHAIN", route.app(&["publish-secrets.json"])),
+        ("SHOTSEER_TEST_MATTE", route.app(&["person-matte.png"])),
     ];
     let s = Session::launch(route, &env).await;
     let mut c = Ctx { s, day: String::new(), year: String::new(), old, arws, card_b, site, feed, nexxara };
@@ -192,7 +192,7 @@ fn old_dump(run: &Path, card: &Path) -> (PathBuf, Vec<PathBuf>) {
 }
 
 /// Stream SAFE-CARD: card B, for the same reader slot: one photo the library hasn't seen (a copy of
-/// card A's first RAW+JPEG with extra bytes), a voice memo and a Sony proxy clip, which Siftshot
+/// card A's first RAW+JPEG with extra bytes), a voice memo and a Sony proxy clip, which Shotseer
 /// doesn't import and the format verdict must count.
 fn second_card(dir: &Path, card_a: &Path) -> PathBuf {
     let b = dir.join("card-b");
@@ -257,7 +257,7 @@ fn lib_path(s: &Session, name: &str) -> PathBuf {
     ["Photos", "Videos"]
         .iter()
         .flat_map(|l| walk_files(&s.run().join(l)))
-        .find(|p| p.file_name().is_some_and(|n| n == name) && !p.components().any(|c| c.as_os_str() == ".siftshot"))
+        .find(|p| p.file_name().is_some_and(|n| n == name) && !p.components().any(|c| c.as_os_str() == ".shotseer"))
         .unwrap_or_else(|| panic!("{name} imported"))
 }
 

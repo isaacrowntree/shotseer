@@ -9,7 +9,7 @@ ffmpeg (~170 MB), ONNX Runtime with NVIDIA CUDA/cuDNN/cuBLAS (~1.3 GB) and the S
 
 ## Decision
 
-The installer ships only Siftshot. `src/components.rs` installs the rest on first run (Settings → Updates & components, or `siftshot components --install`), at their latest versions, in the style of SVP's online installer:
+The installer ships only Shotseer. `src/components.rs` installs the rest on first run (Settings → Updates & components, or `shotseer components --install`), at their latest versions, in the style of SVP's online installer:
 
 | Component | Source | Rule |
 |---|---|---|
@@ -17,7 +17,7 @@ The installer ships only Siftshot. `src/components.rs` installs the rest on firs
 | AI runtime | PyPI wheels | NVIDIA driver present: `onnxruntime-gpu` plus every `nvidia-*` package its metadata requires (cuda, cudnn extras), resolved transitively. Otherwise `onnxruntime-directml`. Only the shared libraries are kept |
 | AI model | Hugging Face `onnx-community/siglip2-base-patch16-512-ONNX` | fp16 on GPUs. Versioned by the file's LFS checksum, so repo edits don't re-download it |
 
-Each lands in `%LOCALAPPDATA%\siftshot\components\<id>\` with a `component.json`. Installs build into `<id>.new` and swap in, so a failed download never breaks a working copy. Per ADR 0001 there's no pinning: if a new runtime needs a newer driver, the app degrades to CPU and says so.
+Each lands in `%LOCALAPPDATA%\shotseer\components\<id>\` with a `component.json`. Installs build into `<id>.new` and swap in, so a failed download never breaks a working copy. Per ADR 0001 there's no pinning: if a new runtime needs a newer driver, the app degrades to CPU and says so.
 
 ## Consequences
 

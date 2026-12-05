@@ -1,0 +1,19 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-tools-describe 1  "describe " 
+.SH NAME
+shotseer\-tools\-describe \- What a tool takes, its parameters and presets, and what hardware it can use here
+.SH SYNOPSIS
+\fBshotseer tools describe\fR [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fITOOL\fR> 
+.SH DESCRIPTION
+What a tool takes, its parameters and presets, and what hardware it can use here
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fITOOL\fR>
+A tool id (clean\-backdrop) or the path of a tool\*(Aqs program

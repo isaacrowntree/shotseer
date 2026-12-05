@@ -26,7 +26,7 @@ Chromium / WebView2 says "no" to the same type (CLAUDE.md), so Windows keeps the
 **Decision** ([ADR 0014](../adr/0014-mac-native-video-and-imageio.md)): on macOS `video::probe` gives 4:2:2 HEVC the
 Rext `codecs=` string, so the player plays the original at full resolution (no ffmpeg process, instant seek
 within the file). Fallback chain unchanged and still tested by the UI: `canPlayType` "" or a decode error →
-the ffmpeg live preview. `SIFTSHOT_APPLE=0` restores the preview route on a Mac. Still to confirm by the owner: a
+the ffmpeg live preview. `SHOTSEER_APPLE=0` restores the preview route on a Mac. Still to confirm by the owner: a
 real A7 V clip in the installed app, and a base M1 (its media engine is older than the M3 Pro's).
 
 ## 2. Clip thumbnails: AVFoundation vs ffmpeg (review §3 "VideoToolbox frames")
@@ -42,7 +42,7 @@ at ≤ 512 px, 4 passes over the 5 clips (n = 20), files in the page cache.
 
 **Decision** (ADR 0014): `preview::decode` asks `apple::avframe::first_frame` first on a Mac, then ffmpeg, then the
 card's THMBNL JPEG. AVFoundation also needs no ffmpeg, so a fresh Mac shows clip thumbnails before any component is
-installed. `SIFTSHOT_APPLE=0` switches it off (tested: `tests/apple_fallback.rs`).
+installed. `SHOTSEER_APPLE=0` switches it off (tested: `tests/apple_fallback.rs`).
 
 ## 3. HEIF / HEIC / Sony HIF through ImageIO (M6)
 
@@ -56,7 +56,7 @@ Tests (`src/apple/tests.rs`) make HEICs on the fly with `sips -s format heic`. O
 ## 4. MLX SigLIP: the 136 MB metallib, JIT kernels, throughput
 
 The 0.1.5 bundle is 200 MB: `Resources/mlx.metallib` 136 MB (every MLX kernel for every dtype and shape class),
-`Siftshot` 40 MB, `siftshot-cli` 26 MB (it links MLX too, for `siftshot index/search`), `UpdateMac` 7.7 MB. The
+`Shotseer` 40 MB, `shotseer-cli` 26 MB (it links MLX too, for `shotseer index/search`), `UpdateMac` 7.7 MB. The
 Windows package is ~31 MB with everything heavy downloaded as components (ADR 0003).
 
 mlx-sys 0.7 has a `metal-jit` feature (CMake `MLX_METAL_JIT=ON`): the metallib keeps a few kernels and MLX compiles
@@ -88,11 +88,11 @@ Built and signed end to end with `cargo xtask package` (Apple Development certif
 | | 0.1.5 | This branch (measured) |
 |---|---|---|
 | `Resources/mlx.metallib` | 136 MB | 1.5 MB |
-| `MacOS/Siftshot` | 40 MB | 36 MB (`strip -x`; more code, MLX JIT kernel sources inside) |
-| `MacOS/siftshot-cli` | 26 MB | 26 MB |
+| `MacOS/Shotseer` | 40 MB | 36 MB (`strip -x`; more code, MLX JIT kernel sources inside) |
+| `MacOS/shotseer-cli` | 26 MB | 26 MB |
 | `MacOS/UpdateMac` | 7.7 MB | 7.7 MB |
 | **Installed app** | **200 MB** | **68 MB** |
-| DMG download | | 26 MB (`Siftshot-0.1.5-arm64.dmg`) |
+| DMG download | | 26 MB (`Shotseer-0.1.5-arm64.dmg`) |
 | Velopack full update package | | 28 MB (Windows: ~31 MB) |
 
 Still bigger than Windows' 31 MB because the CLI is a second executable with MLX linked in (on Windows ONNX Runtime
@@ -102,5 +102,5 @@ save ~25 MB more; not done (the app and CLI have separate `main`s and dependency
 ## 5. Card detection: DiskArbitration vs the poll
 
 The card watcher's 2 s sleep became `apple::volumes::wait`, woken by DiskArbitration's disk appeared / disappeared /
-description-changed (mount, unmount) callbacks; the 2 s timeout stays as the poll, and `SIFTSHOT_APPLE=0` or a
+description-changed (mount, unmount) callbacks; the 2 s timeout stays as the poll, and `SHOTSEER_APPLE=0` or a
 failed `DASessionCreate` leaves only the poll.

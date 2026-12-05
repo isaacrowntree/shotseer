@@ -49,7 +49,7 @@ pub struct Record {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Catalog {
     pub version: u32,
-    /// The library's id (`.siftshot/library-id`).
+    /// The library's id (`.shotseer/library-id`).
     pub id: String,
     /// Where the library was last seen.
     pub root: PathBuf,
@@ -59,11 +59,11 @@ pub struct Catalog {
     pub files: BTreeMap<String, Record>,
 }
 
-/// Where catalogs live: `SIFTSHOT_CATALOGS`, else `<data>/siftshot/libraries`.
+/// Where catalogs live: `SHOTSEER_CATALOGS`, else `<data>/shotseer/libraries`.
 pub fn default_dir() -> PathBuf {
-    std::env::var_os("SIFTSHOT_CATALOGS")
+    std::env::var_os("SHOTSEER_CATALOGS")
         .map(PathBuf::from)
-        .unwrap_or_else(|| dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("siftshot").join("libraries"))
+        .unwrap_or_else(|| dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("shotseer").join("libraries"))
 }
 
 fn file_in(dir: &Path, id: &str) -> PathBuf {
@@ -112,7 +112,7 @@ impl Catalog {
 
     /// Re-read the library at `root` (only new and changed files) and save. Errors if it isn't there.
     pub fn refresh_in(dir: &Path, root: &Path) -> Result<Catalog> {
-        anyhow::ensure!(root.join(crate::library::STATE_DIR).is_dir(), "{} isn't a siftshot library (or isn't plugged in)", root.display());
+        anyhow::ensure!(root.join(crate::library::STATE_DIR).is_dir(), "{} isn't a shotseer library (or isn't plugged in)", root.display());
         let id = crate::library::library_id(root)?;
         let old = Self::load_in(dir, &id);
         let all: Vec<PathBuf> = walkdir::WalkDir::new(root)
@@ -323,7 +323,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let root = d.path().join("Photos");
         let cats = d.path().join("catalogs");
-        std::fs::create_dir_all(root.join(".siftshot")).unwrap();
+        std::fs::create_dir_all(root.join(".shotseer")).unwrap();
         for f in [
             "2026/2026-11-08 Fiesta/DSC00001.ARW",
             "2026/2026-11-08 Fiesta/DSC00001.JPG",
@@ -384,7 +384,7 @@ mod tests {
         let (_d, root, cats) = lib();
         Catalog::refresh_in(&cats, &root).unwrap();
         // Another drive mounted at the same path.
-        std::fs::write(root.join(".siftshot/library-id"), "another-library").unwrap();
+        std::fs::write(root.join(".shotseer/library-id"), "another-library").unwrap();
         assert_eq!(offline_libraries_in(&cats).len(), 1);
     }
 }

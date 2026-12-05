@@ -55,7 +55,7 @@ pub struct Report {
     pub stray: Vec<String>,
     /// The end of stderr (what the tool told humans), for error messages.
     pub stderr: String,
-    /// Siftshot asked it to stop (Cancel).
+    /// Shotseer asked it to stop (Cancel).
     pub cancelled: bool,
     /// It printed nothing for `Limits::idle` and was stopped.
     pub timed_out: bool,
@@ -133,7 +133,7 @@ fn command(tool: &Tool, args: &[String]) -> Result<Command> {
     let (exe, pre) = tool.command.split_first().ok_or_else(|| anyhow!("{} has no command", tool.id))?;
     let mut c = Command::new(exe);
     c.args(pre).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    // The ffmpeg Siftshot uses (its component, or the one it found) first on PATH: video tools
+    // The ffmpeg Shotseer uses (its component, or the one it found) first on PATH: video tools
     // (focalcut) call ffmpeg/ffprobe by name, and an app opened from Finder has a minimal PATH.
     if let Some(dir) = crate::video::ffmpeg().and_then(Path::parent) {
         let mut dirs = vec![dir.to_path_buf()];
@@ -346,7 +346,7 @@ struct ParamsFile {
 impl ParamsFile {
     fn new(params: &serde_json::Map<String, Value>) -> Result<ParamsFile> {
         static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let dir = std::env::temp_dir().join("siftshot-tools");
+        let dir = std::env::temp_dir().join("shotseer-tools");
         std::fs::create_dir_all(&dir)?;
         let path = dir.join(format!("params-{}-{}.json", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
         std::fs::write(&path, serde_json::to_vec(params)?)?;

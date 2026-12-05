@@ -26,8 +26,8 @@ pub struct Found {
     pub layout_words: Option<String>,
     /// Camera folders (`100MSDCF`, `DCIM`) Tidy up › Old imports can file by day later.
     pub camera_folders: usize,
-    /// Already a Siftshot library (it has `.siftshot`): flags, edits and the AI index come with it.
-    pub siftshot: bool,
+    /// Already a Shotseer library (it has `.shotseer`): flags, edits and the AI index come with it.
+    pub shotseer: bool,
 }
 
 /// How deep [`scan`] looks (the library home lists folders 3 deep; one more finds deeper layouts).
@@ -79,7 +79,7 @@ fn template(rel: &Path) -> Option<(&'static str, &'static str)> {
 
 /// Look through `root` (a few levels deep, never into Photos libraries or Lightroom previews).
 pub fn scan(root: &Path) -> Found {
-    let mut f = Found { siftshot: root.join(crate::library::STATE_DIR).is_dir(), ..Default::default() };
+    let mut f = Found { shotseer: root.join(crate::library::STATE_DIR).is_dir(), ..Default::default() };
     let mut photos: HashSet<(PathBuf, String)> = HashSet::new();
     let mut media_dirs: HashSet<PathBuf> = HashSet::new();
     let walk = WalkDir::new(root).max_depth(DEPTH).into_iter().filter_entry(|e| {
@@ -226,9 +226,9 @@ mod tests {
         assert_eq!(f.layout.as_deref(), Some("{year}/{month}/{day}"));
         assert_eq!(f.layout_words.as_deref(), Some("Year / Month / Day"));
         assert_eq!(f.camera_folders, 1);
-        assert!(!f.siftshot);
-        std::fs::create_dir_all(r.join(".siftshot")).unwrap();
-        assert!(scan(r).siftshot, "an existing Siftshot library is recognised");
+        assert!(!f.shotseer);
+        std::fs::create_dir_all(r.join(".shotseer")).unwrap();
+        assert!(scan(r).shotseer, "an existing Shotseer library is recognised");
     }
 
     #[test]

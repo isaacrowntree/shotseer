@@ -1,6 +1,6 @@
 <script lang="ts">
   // stream WATERMARK: Settings › Watermarks. Your watermarks, set once: each a picture (PNG, JPEG or SVG,
-  // copied into Siftshot's data folder on Save, so the original can go) or a line of text, with its own
+  // copied into Shotseer's data folder on Save, so the original can go) or a line of text, with its own
   // corner, size, opacity, shadow and on/off. Those that are on go on every export and publish (a logo
   // bottom left and an event's bottom right on the same photo). A live preview shows them together.
   import { commands } from "../lib/bindings";
@@ -45,7 +45,7 @@
 </script>
 
 <div class="marks">
-  {#if !list.length}<p class="hint">None yet. A picture you add is kept by Siftshot, so you can delete the file you chose.</p>{/if}
+  {#if !list.length}<p class="hint">None yet. A picture you add is kept by Shotseer, so you can delete the file you chose.</p>{/if}
   {#each list as m, i (i)}
     <fieldset class="mark" id={`set-mark-${i}`}>
       <legend>{m.name || (m.text !== null ? "Text" : "Picture")}</legend>

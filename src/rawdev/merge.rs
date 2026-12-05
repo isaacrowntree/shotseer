@@ -38,7 +38,7 @@ pub struct Set {
     pub stops: Vec<f64>,
 }
 
-/// The merge's sliders (Edit's Merge section), −100…100, 0 Siftshot's default.
+/// The merge's sliders (Edit's Merge section), −100…100, 0 Shotseer's default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Params {
     /// Ghosting: how strictly a frame is left out where something moved (+ stricter, − more lenient).
@@ -960,11 +960,11 @@ mod tests {
         assert_eq!(median(vec![]), None);
     }
 
-    /// The owner's set (`SIFTSHOT_MERGE_PROBE=<frame>`): the merged colour of a region, white balanced.
+    /// The owner's set (`SHOTSEER_MERGE_PROBE=<frame>`): the merged colour of a region, white balanced.
     #[test]
     #[ignore]
     fn probe() {
-        let Ok(f) = std::env::var("SIFTSHOT_MERGE_PROBE") else { return };
+        let Ok(f) = std::env::var("SHOTSEER_MERGE_PROBE") else { return };
         let set = set_of(Path::new(&f)).unwrap();
         eprintln!("{:?} ref {} stops {:?}", set.kind, set.reference, set.stops);
         let m = mosaic(&set, Params::default(), &|d| d).unwrap().mosaic;
@@ -1002,7 +1002,7 @@ mod tests {
                 );
             }
         }
-        if let Ok(out) = std::env::var("SIFTSHOT_MERGE_MAP") {
+        if let Ok(out) = std::env::var("SHOTSEER_MERGE_MAP") {
             // Where the light came from: red, clipped in every frame (white); green, clipped in the
             // reference and taken from a darker frame; else the reference, grey.
             let r0 = sensor::read(&set.frames[set.reference]).unwrap();
@@ -1020,7 +1020,7 @@ mod tests {
             });
             image::imageops::resize(&img, 1200, (1200 * qh / qw) as u32, image::imageops::FilterType::Nearest).save(out).unwrap();
         }
-        if let Ok(out) = std::env::var("SIFTSHOT_MERGE_DUMP") {
+        if let Ok(out) = std::env::var("SHOTSEER_MERGE_DUMP") {
             // Quads as pixels, white balanced, a plain gamma: the merge before the develop.
             let (qw, qh) = (m.w / 2, m.h / 2);
             let img = image::RgbImage::from_fn(qw as u32, qh as u32, |qx, qy| {
@@ -1057,12 +1057,12 @@ mod tests {
         }
     }
 
-    /// The owner's set (`SIFTSHOT_MERGE_CROPS=<frame>,<out.png>,<x>,<y>`): 100% crops of the reference
+    /// The owner's set (`SHOTSEER_MERGE_CROPS=<frame>,<out.png>,<x>,<y>`): 100% crops of the reference
     /// alone (Smoothness −100) beside the merge, `x`, `y` as shares of the frame.
     #[test]
     #[ignore]
     fn crops() {
-        let Ok(a) = std::env::var("SIFTSHOT_MERGE_CROPS") else { return };
+        let Ok(a) = std::env::var("SHOTSEER_MERGE_CROPS") else { return };
         let a: Vec<&str> = a.split(',').collect();
         let set = set_of(Path::new(a[0])).unwrap();
         let (fx, fy): (f32, f32) = (a[2].parse().unwrap(), a[3].parse().unwrap());

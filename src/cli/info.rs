@@ -1,4 +1,4 @@
-//! What siftshot reads from files (`info`).
+//! What shotseer reads from files (`info`).
 
 use crate::*;
 use schemars::JsonSchema;
@@ -42,26 +42,26 @@ pub fn info(files: Vec<PathBuf>) -> Result<()> {
         let mut o = InfoOut::default();
         for f in files {
             if f.is_dir() {
-                let lenses = siftshot::lens::library_lenses(&f).iter().filter_map(|l| serde_json::to_value(l).ok()).collect();
+                let lenses = shotseer::lens::library_lenses(&f).iter().filter_map(|l| serde_json::to_value(l).ok()).collect();
                 o.folders.push(FolderInfo { path: f, lenses });
                 continue;
             }
-            let item = siftshot::media::Item::from_path(&f);
+            let item = shotseer::media::Item::from_path(&f);
             o.files.push(FileInfo {
                 kind: item.as_ref().map(|i| format!("{:?}", i.kind).to_lowercase()),
                 taken: item.as_ref().map(|i| i.taken.to_string()),
                 taken_exact: item.as_ref().is_some_and(|i| i.taken_exact),
                 bytes: item.as_ref().map(|i| i.size).unwrap_or(0),
-                meta: siftshot::media::read_meta(&f).and_then(|m| serde_json::to_value(m).ok()),
-                preview: siftshot::preview::embedded(&f, 0).map(|p| {
+                meta: shotseer::media::read_meta(&f).and_then(|m| serde_json::to_value(m).ok()),
+                preview: shotseer::preview::embedded(&f, 0).map(|p| {
                     match p {
-                        siftshot::preview::Preview::Jpeg(_) => "jpeg",
-                        siftshot::preview::Preview::Jxl(_) => "jxl",
-                        siftshot::preview::Preview::Rgb { .. } => "rgb",
+                        shotseer::preview::Preview::Jpeg(_) => "jpeg",
+                        shotseer::preview::Preview::Jxl(_) => "jxl",
+                        shotseer::preview::Preview::Rgb { .. } => "rgb",
                     }
                     .to_string()
                 }),
-                lens: siftshot::lens::report(&f).and_then(|l| serde_json::to_value(l).ok()),
+                lens: shotseer::lens::report(&f).and_then(|l| serde_json::to_value(l).ok()),
                 path: f,
             });
         }
@@ -72,7 +72,7 @@ pub fn info(files: Vec<PathBuf>) -> Result<()> {
             lenses(&f);
             continue;
         }
-        match siftshot::media::Item::from_path(&f) {
+        match shotseer::media::Item::from_path(&f) {
             Some(i) => say!(
                 "{}: {:?} {} ({}) {}",
                 f.display(),
@@ -83,16 +83,16 @@ pub fn info(files: Vec<PathBuf>) -> Result<()> {
             ),
             None => say!("{}: not a media file", f.display()),
         }
-        if let Some(m) = siftshot::media::read_meta(&f) {
+        if let Some(m) = shotseer::media::read_meta(&f) {
             say!("    {m:?}");
         }
-        match siftshot::preview::embedded(&f, 0) {
-            Some(siftshot::preview::Preview::Jpeg(b)) => say!("    preview: JPEG {} KB", b.len() / 1024),
-            Some(siftshot::preview::Preview::Jxl(b)) => say!("    preview: JPEG XL {} KB", b.len() / 1024),
-            Some(siftshot::preview::Preview::Rgb { width, height, .. }) => say!("    preview: RGB {width}x{height}"),
+        match shotseer::preview::embedded(&f, 0) {
+            Some(shotseer::preview::Preview::Jpeg(b)) => say!("    preview: JPEG {} KB", b.len() / 1024),
+            Some(shotseer::preview::Preview::Jxl(b)) => say!("    preview: JPEG XL {} KB", b.len() / 1024),
+            Some(shotseer::preview::Preview::Rgb { width, height, .. }) => say!("    preview: RGB {width}x{height}"),
             None => {}
         }
-        if let Some(l) = siftshot::lens::report(&f) {
+        if let Some(l) = shotseer::lens::report(&f) {
             say!("    {}", lens_line(&l));
         }
     }
@@ -100,7 +100,7 @@ pub fn info(files: Vec<PathBuf>) -> Result<()> {
 }
 
 /// "lens: FE 85mm F1.4 GM (85 mm f/1.4) at 85 mm f/1.4, focus 3.5 m; Corrected from …"
-fn lens_line(l: &siftshot::lens::Report) -> String {
+fn lens_line(l: &shotseer::lens::Report) -> String {
     let mut s = format!("lens: {}", l.lens.as_deref().unwrap_or("unknown"));
     if let Some(spec) = &l.spec {
         s += &format!(" ({spec})");
@@ -116,9 +116,9 @@ fn lens_line(l: &siftshot::lens::Report) -> String {
     format!("{s}; {}", l.note)
 }
 
-/// `siftshot info <folder>`: the lenses its photos were shot with.
+/// `shotseer info <folder>`: the lenses its photos were shot with.
 fn lenses(dir: &std::path::Path) {
-    let v = siftshot::lens::library_lenses(dir);
+    let v = shotseer::lens::library_lenses(dir);
     say!("{}: {} lens{}", dir.display(), v.len(), if v.len() == 1 { "" } else { "es" });
     for l in v {
         let focal = match l.focal {

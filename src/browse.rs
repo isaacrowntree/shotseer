@@ -107,7 +107,7 @@ pub struct Shot {
     /// Library view: the shot has an edit (J5-09: the Edited filter and badge).
     pub edited: bool,
     /// Library view: the fingerprint of the edit its pictures are drawn with (`develop::effective_stamp`:
-    /// Siftshot's edit, else Lightroom's read back from the sidecar), passed as the thumbnail's `e=` so
+    /// Shotseer's edit, else Lightroom's read back from the sidecar), passed as the thumbnail's `e=` so
     /// tiles show the edit; `None`: drawn as the camera made it.
     pub edit_stamp: Option<String>,
     /// Library view: the tool that made this photo from another one (ADR 0021, `tools::outputs`);
@@ -538,7 +538,7 @@ fn and_list(v: &[String]) -> String {
 
 /// The format verdict for a card. It can never be wrong in the optimistic direction: anything
 /// only on the card (not ticked, not copied, failed, a stream switched off, companions left,
-/// files Siftshot doesn't import, unreadable folders, shots deleted from the library since) makes
+/// files Shotseer doesn't import, unreadable folders, shots deleted from the library since) makes
 /// it "Not safe"; two copies make it "Safe"; one copy, or copies not verified, are amber.
 pub fn verdict(f: &Facts) -> Verdict {
     use crate::plan::Stage;

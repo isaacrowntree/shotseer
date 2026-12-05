@@ -1,10 +1,10 @@
 //! Merge old dumps + keep a Lightroom catalog in sync.
 
 use rusqlite::{Connection, params};
-use siftshot::config::Settings;
-use siftshot::lightroom::{self, lr_dir};
-use siftshot::merge::{self, MergeOptions};
-use siftshot::plan::Progress;
+use shotseer::config::Settings;
+use shotseer::lightroom::{self, lr_dir};
+use shotseer::merge::{self, MergeOptions};
+use shotseer::plan::Progress;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -57,7 +57,7 @@ fn jpeg(taken: &str, software: &str, seed: &str) -> Vec<u8> {
     b
 }
 
-/// A minimal catalog with Lightroom's real table/index shapes for the parts siftshot touches.
+/// A minimal catalog with Lightroom's real table/index shapes for the parts shotseer touches.
 fn make_catalog(path: &Path, files: &[&Path]) {
     let c = Connection::open(path).unwrap();
     c.execute_batch(
@@ -107,7 +107,7 @@ fn catalog_paths(path: &Path) -> Vec<String> {
 fn files_under(root: &Path) -> Vec<String> {
     let mut v: Vec<String> = walkdir::WalkDir::new(root)
         .into_iter()
-        .filter_entry(|e| e.file_name() != ".siftshot")
+        .filter_entry(|e| e.file_name() != ".shotseer")
         .flatten()
         .filter(|e| e.file_type().is_file())
         .map(|e| e.path().strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/"))
@@ -272,7 +272,7 @@ fn originals_on_another_drive_go_only_with_a_verified_backup() {
     let library = t.path().join("Photos");
     fs::create_dir_all(&library).unwrap();
     let exports = t.path().join("Exports");
-    siftshot::plan::PRETEND_OTHER_DRIVE.set(true); // this thread's moves cross drives
+    shotseer::plan::PRETEND_OTHER_DRIVE.set(true); // this thread's moves cross drives
 
     // No backup drive: copied, checked, originals stay.
     let mut s = Settings { verify: false, ..Default::default() }; // the import setting doesn't matter: Tidy always checks
@@ -304,15 +304,15 @@ fn originals_on_another_drive_go_only_with_a_verified_backup() {
     assert!(!dump.join("DSC00001.ARW").exists());
     assert_eq!(fs::read(backup.join("2024/2024-06-04/DSC00001.ARW")).unwrap(), tiff("2024:06:04 07:04:28", cam, "a"));
     assert_eq!(fs::read(library.join("2024/2024-06-04/DSC00002.ARW")).unwrap(), tiff("2024:06:04 07:05:28", cam, "b"));
-    siftshot::plan::PRETEND_OTHER_DRIVE.set(false);
+    shotseer::plan::PRETEND_OTHER_DRIVE.set(false);
 }
 
 /// Relink against a copy of a real Lightroom catalog (no files are touched):
-///   SIFTSHOT_TEST_LRCAT=/path/to/copy.lrcat cargo test --test merge -- --ignored
+///   SHOTSEER_TEST_LRCAT=/path/to/copy.lrcat cargo test --test merge -- --ignored
 #[test]
 #[ignore]
 fn relinks_a_real_catalog_copy() {
-    let Some(src) = std::env::var_os("SIFTSHOT_TEST_LRCAT") else { return };
+    let Some(src) = std::env::var_os("SHOTSEER_TEST_LRCAT") else { return };
     let t = tempfile::tempdir().unwrap();
     let copy = t.path().join("copy.lrcat");
     fs::copy(&src, &copy).unwrap();
@@ -326,7 +326,7 @@ fn relinks_a_real_catalog_copy() {
     let rows: Vec<(String, String)> = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
     drop(st);
     drop(c);
-    let library = PathBuf::from("Z:/SiftshotTest/Library");
+    let library = PathBuf::from("Z:/ShotseerTest/Library");
     let moves: Vec<(PathBuf, PathBuf)> = rows
         .iter()
         .enumerate()
@@ -367,19 +367,19 @@ fn a_stopped_tidy_up_says_so_and_undo_has_its_record() {
     assert_eq!((past.len(), past[0].files), (1, 0), "{past:?}");
 }
 
-/// A RAW tidied in from an old dump with a sidecar siftshot wrote elsewhere (another library, a
+/// A RAW tidied in from an old dump with a sidecar shotseer wrote elsewhere (another library, a
 /// copy that left with its edit): the library gets that edit and its marks (ADR 0019).
 #[test]
-fn a_tidied_in_raw_brings_its_siftshot_edit_from_its_sidecar() {
+fn a_tidied_in_raw_brings_its_shotseer_edit_from_its_sidecar() {
     let t = tempfile::tempdir().unwrap();
     let cam = "ILCE-7M4 v2.00";
     let dump = t.path().join("Old/DCIM/100MSDCF");
     fs::create_dir_all(&dump).unwrap();
     fs::write(dump.join("DSC00001.ARW"), tiff("2024:06:04 07:04:28", cam, "a")).unwrap();
-    let edit: siftshot::develop::Edit = serde_json::from_str(r#"{"exposure":0.4,"angle":1.25,"lens":"off"}"#).unwrap();
+    let edit: shotseer::develop::Edit = serde_json::from_str(r#"{"exposure":0.4,"angle":1.25,"lens":"off"}"#).unwrap();
     let want =
-        siftshot::xmp::Want { flag: Some("pick".into()), rating: Some(4), edit: edit.clone(), frame: Some((1.5, 1)), ..Default::default() };
-    let xml = siftshot::xmp::merge(None, "ARW", &want, Default::default(), "2026-11-28T10:00:00+10:00").unwrap().xml.unwrap();
+        shotseer::xmp::Want { flag: Some("pick".into()), rating: Some(4), edit: edit.clone(), frame: Some((1.5, 1)), ..Default::default() };
+    let xml = shotseer::xmp::merge(None, "ARW", &want, Default::default(), "2026-11-28T10:00:00+10:00").unwrap().xml.unwrap();
     fs::write(dump.join("DSC00001.xmp"), xml).unwrap();
     let library = t.path().join("Photos");
     fs::create_dir_all(&library).unwrap();
@@ -387,9 +387,9 @@ fn a_tidied_in_raw_brings_its_siftshot_edit_from_its_sidecar() {
     let o = MergeOptions::new(library.clone(), t.path().join("Exports"), &s);
     let out = merge::execute(merge::plan_merge(std::slice::from_ref(&dump), &[], &o).unwrap(), &o, None, &Progress::default()).unwrap();
     assert!(out.errors.is_empty(), "{:?}", out.errors);
-    let (rel, e) = siftshot::develop::load_edits(&library).into_iter().next().expect("the edit came along");
+    let (rel, e) = shotseer::develop::load_edits(&library).into_iter().next().expect("the edit came along");
     assert!(rel.ends_with("DSC00001.ARW"), "{rel}");
     assert_eq!(e, edit.sanitize());
-    assert_eq!(siftshot::library::load_flags(&library).get(&rel).map(String::as_str), Some("pick"));
-    assert_eq!(siftshot::library::load_ratings(&library).get(&rel), Some(&4));
+    assert_eq!(shotseer::library::load_flags(&library).get(&rel).map(String::as_str), Some("pick"));
+    assert_eq!(shotseer::library::load_ratings(&library).get(&rel), Some(&4));
 }

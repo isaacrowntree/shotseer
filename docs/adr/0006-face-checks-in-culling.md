@@ -5,7 +5,7 @@
 
 ## Context
 
-siftshot's first users shoot people (events, dance, church, festivals; stage light, night, motion). The rejects they
+shotseer's first users shoot people (events, dance, church, festivals; stage light, night, motion). The rejects they
 care about most are closed eyes and soft faces, which frame-level sharpness can't see. Models must be
 small, fast, and licensed for an MIT project that may be used commercially, which rules out InsightFace
 (SCRFD, buffalo, 2d106: non-commercial).
@@ -37,7 +37,7 @@ The macOS engine is Apple's Vision framework (`src/faces/vision.rs`): face recta
 the eye contour's aspect ratio mapped onto the blendshape scale (calibrated on CEW, docs/research/faces.md);
 face sharpness uses the same eye + nose region as the ONNX engine. Nothing is downloaded, so face checks
 are on by default on a Mac. The chain on every OS is: Vision (macOS) → the ONNX models if installed →
-off with a sentence (`Engine::why_off`); `SIFTSHOT_FACES=vision|onnx|off` forces a step. Both engines now
+off with a sentence (`Engine::why_off`); `SHOTSEER_FACES=vision|onnx|off` forces a step. Both engines now
 report head pitch (Vision directly, ONNX from the mesh's depth): a head pitched 20° or more down isn't
 judged for closed eyes. Vision also scores the whole picture (aesthetics, macOS 15+; a feature print), stored
 with the faces. The burst rule weighs aesthetics at 0.15 (it predicts human quality scores better than

@@ -3,7 +3,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a check run by hand: a panic is its error report")]
 
-use siftshot::develop::export::gainmap;
+use shotseer::develop::export::gainmap;
 
 fn main() {
     let out = std::env::args().nth(1).unwrap();

@@ -1,0 +1,37 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-exports-reorg 1  "exports-reorg " 
+.SH NAME
+shotseer\-exports\-reorg \- File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync
+.SH SYNOPSIS
+\fBshotseer exports\-reorg\fR [\fB\-\-name\-days\fR] [\fB\-\-lightroom\fR] [\fB\-\-verbose\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-y\fR|\fB\-\-yes\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fB\-\-exports\fR> <\fB\-\-library\fR> 
+.SH DESCRIPTION
+File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync
+.SH OPTIONS
+.TP
+\fB\-\-exports\fR \fI<EXPORTS>\fR
+The exports folder
+.TP
+\fB\-\-library\fR \fI<LIBRARY>\fR
+The photo library
+.TP
+\fB\-\-name\-days\fR
+Also rename unnamed library day folders after their shoot ("2025\-06\-06 Afro Kiz Festival")
+.TP
+\fB\-\-lightroom\fR \fI<LRCAT>\fR
+Lightroom Classic catalog (.lrcat) to keep in sync
+.TP
+\fB\-\-verbose\fR
+List every planned move
+.TP
+\fB\-n\fR, \fB\-\-dry\-run\fR
+Show the plan; change nothing
+.TP
+\fB\-y\fR, \fB\-\-yes\fR
+Don\*(Aqt ask "are you sure?"
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help

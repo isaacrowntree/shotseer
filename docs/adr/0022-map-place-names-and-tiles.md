@@ -5,7 +5,7 @@ Date: 2026-11-29 · Status: accepted (tiles on by default: the owner's choice, 2
 ## Context
 
 ADR 0019 put "Map / GPS: photos on a map, place names from GPS (GeoNames as a downloaded component), place
-tagging" in scope. Until now Siftshot read no GPS at all: the places search finds (stream G) came only from
+tagging" in scope. Until now Shotseer read no GPS at all: the places search finds (stream G) came only from
 IPTC City/State/Country typed by the user or carried in from a Lightroom sidecar, and exports never write GPS
 (stream D). Three things had to be decided: where place names come from, what the map is drawn on, and how a
 place is written so Lightroom sees it.
@@ -38,23 +38,23 @@ Country and Country Code (`photoshop:City`/`State`/`Country`, `Iptc4xmpCore:Coun
 nearest town within 30 km, and Sublocation (`Iptc4xmpCore:Location`) when the photo is in a part of that town
 GeoNames names (`PPLX`, within 3 km and nearer than the town's centre: "Baixa", Lisbon; "Bondi Beach", Sydney),
 as Lightroom's own address lookup does. A photo that already has any place (Sublocation, City, State or Country) is left
-alone, whoever set it: the user in Siftshot, Lightroom or another app in the sidecar, or the file's own XMP
+alone, whoever set it: the user in Shotseer, Lightroom or another app in the sidecar, or the file's own XMP
 (JPEG). Nothing further than 30 km from a town is named. The app's Map view tags the selection (or what the grid
-shows) with "Tag places"; the CLI is `siftshot places tag <photos or folders> [--dry-run] [--json]`.
+shows) with "Tag places"; the CLI is `shotseer places tag <photos or folders> [--dry-run] [--json]`.
 
-**4. The map is drawn by Siftshot, on OpenStreetMap tiles by default.** No map library: an SVG with Web
+**4. The map is drawn by Shotseer, on OpenStreetMap tiles by default.** No map library: an SVG with Web
 Mercator maths, clusters as real buttons (named, focusable, over 24 px), pan and wheel zoom, about 300 lines of
 Svelte; no new npm or Cargo dependency. Under the tiles is a bundled outline of the world's land (Natural Earth
 1:110m, public domain, simplified to 37 KB), which is the whole map offline or with tiles off.
 
 Tiles are OpenStreetMap's standard layer (`tile.openstreetmap.org`), **on by default, the owner's choice**,
 switchable off in Settings (`map.tiles`; `map.tile_url` holds the server). The OSMF tile usage policy (read
-2026-11-29) doesn't forbid a distributed app; it asks how the tiles are used, and Siftshot follows it:
+2026-11-29) doesn't forbid a distributed app; it asks how the tiles are used, and Shotseer follows it:
 - requests go through the app's `tile://` protocol to Rust (`places::tiles`), never from the web page, with an
-  honest User-Agent naming Siftshot and its repository, and nothing about the user;
+  honest User-Agent naming Shotseer and its repository, and nothing about the user;
 - only tiles on screen are asked for (no prefetching, no "download this area", no bulk or offline packs);
 - at most two requests at a time;
-- a local cache (`<cache>/siftshot/map-tiles`) honours `Cache-Control` with the policy's 7-day floor, revalidates
+- a local cache (`<cache>/shotseer/map-tiles`) honours `Cache-Control` with the policy's 7-day floor, revalidates
   stale tiles with `If-None-Match`, and serves a stale tile when offline;
 - "© OpenStreetMap contributors" is always visible on the map, linked to openstreetmap.org/copyright.
 A tile's address says which area is being looked at, so with tiles on the tile server learns roughly where the
@@ -70,7 +70,7 @@ Without the component these stay words, which still find IPTC places.
 
 ## Consequences
 
-- One new component row, `place-names`; one new view (Map, in the sidebar); one Settings switch; `siftshot places
+- One new component row, `place-names`; one new view (Map, in the sidebar); one Settings switch; `shotseer places
   status|lookup|find|list|tag` (all `--json`).
 - The catalog version moved to 3 (rebuilt once, ADR 0001).
 - Left for later: countries as search places ("in Portugal": today words that match IPTC Country), streets and

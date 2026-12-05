@@ -23,7 +23,7 @@ pub struct AppInfo {
     pub needs_components: bool,
     /// stream ONBOARD: offer the optional downloads at startup (missing, and not put off with "Later").
     pub offer_components: bool,
-    /// Siftshot can open at login from where it runs (installed; not a test instance).
+    /// Shotseer can open at login from where it runs (installed; not a test instance).
     pub autostart_possible: bool,
     /// Where the tray / menu bar icon is, in words for this OS.
     pub tray_hint: String,
@@ -213,7 +213,7 @@ pub struct AppUpdate {
     pub current: String,
     /// Newer version on the feed, if any.
     pub available: Option<String>,
-    /// Installed by the Siftshot installer (so it can update itself).
+    /// Installed by the Shotseer installer (so it can update itself).
     pub installed: bool,
     /// Downloaded and waiting for a restart.
     pub pending: Option<String>,

@@ -136,7 +136,7 @@ pub struct TextEncoder {
 pub fn text_files() -> Option<(PathBuf, PathBuf)> {
     let tok = crate::components::model_part(crate::components::TOKENIZER_FILE)?;
     #[cfg(target_os = "macos")]
-    if std::env::var("SIFTSHOT_EP").as_deref() != Ok("onnx")
+    if std::env::var("SHOTSEER_EP").as_deref() != Ok("onnx")
         && let Some(m) = crate::components::model_part(crate::components::MAC_TEXT_FILE)
     {
         return Some((m, tok));

@@ -1,15 +1,15 @@
-//! `siftshot watermark list|add|set|remove|clear`: your watermarks, set once and laid by the Export
+//! `shotseer watermark list|add|set|remove|clear`: your watermarks, set once and laid by the Export
 //! sheet, Publish (when ticked) and `publish … --watermark` while each is on. Several can go on one
-//! photo (a studio logo bottom left, an event's bottom right). A picture is kept as Siftshot's own
+//! photo (a studio logo bottom left, an event's bottom right). A picture is kept as Shotseer's own
 //! copy in its data folder, so deleting the original (from Downloads) doesn't lose it.
 
 use crate::cli::out::{self, Code, fail, fail_hint, say};
 use anyhow::Result;
 use schemars::JsonSchema;
 use serde::Serialize;
-use siftshot::config::Settings;
-use siftshot::develop::export::Corner;
-use siftshot::develop::export::watermark::{self, SavedWatermark};
+use shotseer::config::Settings;
+use shotseer::develop::export::Corner;
+use shotseer::develop::export::watermark::{self, SavedWatermark};
 use std::path::PathBuf;
 
 /// `watermark list`.
@@ -17,7 +17,7 @@ use std::path::PathBuf;
 pub struct WatermarkListOut {
     /// In order (numbered from 1 by `list`, `set`, `remove`); later ones are drawn over earlier ones.
     pub watermarks: Vec<SavedWatermark>,
-    /// Where Siftshot keeps its copies of watermark pictures.
+    /// Where Shotseer keeps its copies of watermark pictures.
     pub folder: PathBuf,
 }
 
@@ -98,14 +98,14 @@ fn usage(e: anyhow::Error) -> anyhow::Error {
 
 fn which_one(list: &[SavedWatermark], which: &str) -> Result<usize> {
     watermark::find(list, which).ok_or_else(|| {
-        fail_hint(Code::NotFound, format!("No watermark is called or numbered {which:?}."), "`siftshot watermark list` lists them.")
+        fail_hint(Code::NotFound, format!("No watermark is called or numbered {which:?}."), "`shotseer watermark list` lists them.")
     })
 }
 
 pub fn list() -> Result<()> {
     let s = Settings::load();
     if s.watermarks.is_empty() {
-        say!("No watermarks: `siftshot watermark add logo.png --corner bottom-left` (or Settings › Watermarks).");
+        say!("No watermarks: `shotseer watermark add logo.png --corner bottom-left` (or Settings › Watermarks).");
     }
     for (i, w) in s.watermarks.iter().enumerate() {
         say!("{}. {}", i + 1, describe(w));

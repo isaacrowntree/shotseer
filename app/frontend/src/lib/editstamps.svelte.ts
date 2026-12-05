@@ -1,5 +1,5 @@
 // Edit-aware thumbnails (stream D2, PIPE): which edit each shot's pictures are drawn with. Shots arrive
-// with `edit_stamp` (`develop::effective_stamp`: Siftshot's edit, else Lightroom's read back); every saved
+// with `edit_stamp` (`develop::effective_stamp`: Shotseer's edit, else Lightroom's read back); every saved
 // edit, whatever saved it (the panel, undo, paste, Remove dust, match), sends `edit-saved` with the shot's
 // key file and its new stamp, kept here so every tile, filmstrip and loupe of that shot redraws.
 import { SvelteMap } from "svelte/reactivity";

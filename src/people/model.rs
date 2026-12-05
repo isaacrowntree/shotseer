@@ -2,8 +2,8 @@
 //!
 //! * **ArcFace** (InsightFace `buffalo_l` recognition model, IResNet-50 trained on WebFace600K):
 //!   the most accurate; its weights are licensed for non-commercial research only, so it's used
-//!   only by people who said they don't use siftshot for paid work, and downloaded from
-//!   InsightFace's own release (never hosted by siftshot).
+//!   only by people who said they don't use shotseer for paid work, and downloaded from
+//!   InsightFace's own release (never hosted by shotseer).
 //! * **SFace** (OpenCV Zoo, Apache-2.0): for everyone else, and the fallback.
 //!
 //! Both take the same 112×112 aligned crop (`align`). macOS runs them on the GPU through MLX
@@ -75,7 +75,7 @@ impl Model {
     }
 }
 
-/// Which model the user's answer asks for: ArcFace unless they use siftshot commercially (or
+/// Which model the user's answer asks for: ArcFace unless they use shotseer commercially (or
 /// haven't accepted its licence).
 pub fn wanted(people: &crate::config::PeopleSettings) -> Model {
     if people.commercial == Some(false) && people.arcface_terms.is_some() { Model::ArcFace } else { Model::SFace }
@@ -105,7 +105,7 @@ fn e<T: std::fmt::Display>(x: T) -> anyhow::Error {
 }
 
 impl Recognizer {
-    /// Load `model` on the best route here: MLX on a Mac (`SIFTSHOT_EP=onnx` forces ONNX Runtime),
+    /// Load `model` on the best route here: MLX on a Mac (`SHOTSEER_EP=onnx` forces ONNX Runtime),
     /// ONNX Runtime elsewhere.
     pub fn load(model: Model) -> Result<Recognizer> {
         let path = model.path();
@@ -114,7 +114,7 @@ impl Recognizer {
         }
         let key = format!("{}:{}:{RULES}", model.file(), model.version());
         #[cfg(target_os = "macos")]
-        if std::env::var("SIFTSHOT_EP").as_deref() != Ok("onnx") {
+        if std::env::var("SHOTSEER_EP").as_deref() != Ok("onnx") {
             let net = super::mlx_net::Net::load(&path, false)?;
             return Ok(Recognizer { model, key, backend: "MLX (Apple GPU)".into(), run: Runner::Mlx(net) });
         }
@@ -196,11 +196,11 @@ pub struct Choice<R> {
 }
 
 /// The chain: the model the user's answer asks for, else SFace with a sentence why, else off.
-/// `force` (`SIFTSHOT_PEOPLE_MODEL=arcface|sface|off`) picks one step, for tests and comparisons.
+/// `force` (`SHOTSEER_PEOPLE_MODEL=arcface|sface|off`) picks one step, for tests and comparisons.
 pub fn chain<R>(want: Model, force: Option<&str>, mut load: impl FnMut(Model) -> Result<R>) -> Choice<R> {
     let off = |why: String| Choice { got: None, note: Some(why) };
     let want = match force {
-        Some("off") => return off("People is switched off (SIFTSHOT_PEOPLE_MODEL=off).".into()),
+        Some("off") => return off("People is switched off (SHOTSEER_PEOPLE_MODEL=off).".into()),
         Some("arcface") => Model::ArcFace,
         Some("sface") => Model::SFace,
         _ => want,
@@ -211,7 +211,7 @@ pub fn chain<R>(want: Model, force: Option<&str>, mut load: impl FnMut(Model) ->
             Ok(r) => Choice { got: Some(r), note: Some(format!("Using SFace: ArcFace couldn't load ({first:#}).")) },
             Err(_) => off(INSTALL.into()),
         },
-        Err(_) if force.is_some() => off(format!("{} isn't installed (forced by SIFTSHOT_PEOPLE_MODEL).", want.name())),
+        Err(_) if force.is_some() => off(format!("{} isn't installed (forced by SHOTSEER_PEOPLE_MODEL).", want.name())),
         Err(_) => off(INSTALL.into()),
     }
 }
@@ -233,7 +233,7 @@ mod tests {
         let c = chain(Model::ArcFace, None, sface_only);
         assert_eq!(c.got, Some(Model::SFace));
         assert!(c.note.unwrap().starts_with("Using SFace: ArcFace couldn't load"));
-        // Someone who uses siftshot commercially never falls "up" to ArcFace.
+        // Someone who uses shotseer commercially never falls "up" to ArcFace.
         let c = chain(Model::SFace, None, |m: Model| -> Result<Model> {
             if m == Model::ArcFace { Ok(m) } else { bail!("no") }
         });

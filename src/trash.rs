@@ -1,8 +1,8 @@
-//! The one way Siftshot deletes a photo (J9-05): to the OS Trash / Recycle Bin, never for good,
+//! The one way Shotseer deletes a photo (J9-05): to the OS Trash / Recycle Bin, never for good,
 //! from an explicit button or menu item with a confirm (never a key, ui-decisions D4). Only shots
 //! flagged Reject go ("Move Rejects to Trash", from any view: a day, a month, a year, the whole
 //! library, search results, a collection, the selection), each whole: RAW, JPEG and sidecars. Every batch is logged in
-//! `<library>/.siftshot/trash-<time>.tsv` (`original<TAB>where it went in the Trash`), so Put Back
+//! `<library>/.shotseer/trash-<time>.tsv` (`original<TAB>where it went in the Trash`), so Put Back
 //! works from the app: macOS moves the file back from where NSFileManager put it; Windows and
 //! Linux restore it through the Recycle Bin / freedesktop Trash. The photo's records (flags,
 //! stars, keywords, edits) are kept, so a file put back has them again.
@@ -158,7 +158,7 @@ pub fn rejects_of(days: &[PathBuf], shots: &[PathBuf]) -> Rejects {
 pub fn send_rejects(r: &Rejects) -> Result<Trashed> {
     let mut by_lib: std::collections::BTreeMap<PathBuf, Vec<PathBuf>> = Default::default();
     for f in &r.files {
-        let lib = crate::library::root_of(f).with_context(|| format!("{} isn't in a Siftshot library", f.display()))?;
+        let lib = crate::library::root_of(f).with_context(|| format!("{} isn't in a Shotseer library", f.display()))?;
         by_lib.entry(lib).or_default().push(f.clone());
     }
     let mut out = Trashed { shots: r.shots, ..Default::default() };
@@ -253,7 +253,7 @@ mod tests {
         let t = tempfile::tempdir_in(std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir)).unwrap();
         let lib = t.path().join("Photos");
         std::fs::create_dir_all(lib.join(crate::library::STATE_DIR)).unwrap();
-        let f = lib.join("siftshot-trash-test.ARW");
+        let f = lib.join("shotseer-trash-test.ARW");
         std::fs::write(&f, b"round trip").unwrap();
         let out = send_all(&lib, std::slice::from_ref(&f), 1).unwrap();
         assert!(out.errors.is_empty() && out.files == 1, "{:?}", out.errors);
@@ -274,7 +274,7 @@ mod tests {
         for f in ["DSC1.ARW", "DSC1.JPG", "DSC1.xmp", "DSC2.ARW"] {
             std::fs::write(day.join(f), b"not really a photo").unwrap();
         }
-        std::fs::write(lib.join(".siftshot/flags.json"), r#"{"2026/2026-11-21/DSC1.ARW":"reject","2026/2026-11-21/DSC2.ARW":"pick"}"#)
+        std::fs::write(lib.join(".shotseer/flags.json"), r#"{"2026/2026-11-21/DSC1.ARW":"reject","2026/2026-11-21/DSC2.ARW":"pick"}"#)
             .unwrap();
         let (shots, mut files, bytes) = rejects_in(&day);
         files.sort();
@@ -301,7 +301,7 @@ mod tests {
             std::fs::write(b.join(f), b"x").unwrap();
         }
         std::fs::write(
-            lib.join(".siftshot/flags.json"),
+            lib.join(".shotseer/flags.json"),
             r#"{"2026/2026-11-21/DSC1.ARW":"reject","2026/2026-11-21/DSC2.ARW":"pick","2026/2026-11-22/DSC3.ARW":"reject","2026/2026-11-22/DSC4.ARW":"reject"}"#,
         )
         .unwrap();

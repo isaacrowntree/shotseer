@@ -9,7 +9,7 @@
 //! clips handed to an editor (J11-02).
 
 use super::*;
-use siftshot::testkit::{Exif, burst_frame, photo_in, picture};
+use shotseer::testkit::{Exif, burst_frame, photo_in, picture};
 
 /// This area's steps, in order (the run's order across areas is in `ui()`).
 pub(super) async fn steps(mut c: &mut Ctx) {
@@ -62,7 +62,7 @@ fn tile(name: &str) -> String {
     format!("[...document.querySelectorAll('#main .tile')].find(e => e.querySelector('.name')?.textContent === {})", json!(name))
 }
 fn flags(c: &Ctx) -> String {
-    std::fs::read_to_string(c.s.run().join("Photos").join(".siftshot").join("flags.json")).unwrap_or_default()
+    std::fs::read_to_string(c.s.run().join("Photos").join(".shotseer").join("flags.json")).unwrap_or_default()
 }
 fn flag_of(c: &Ctx, name: &str) -> Option<String> {
     let v: Value = serde_json::from_str(&flags(c)).unwrap_or_default();
@@ -224,7 +224,7 @@ async fn cull_stack_by_hand(c: &mut Ctx) {
     s.wait_js(TILES, 10, |v| v == &json!(TILES_CLOSED - 1)).await;
     let badge = s.wait_js(&format!("{}?.querySelector('.stack')?.textContent", tile("ONE2")), 10, Value::is_string).await;
     assert_eq!(badge, json!("Stack ×2"), "the focused photo is on top");
-    let tsv = std::fs::read_to_string(c.s.run().join("Photos").join(".siftshot").join("stacks.tsv")).unwrap();
+    let tsv = std::fs::read_to_string(c.s.run().join("Photos").join(".shotseer").join("stacks.tsv")).unwrap();
     assert!(tsv.lines().filter(|l| l.contains("/ONE1.ARW\t") || l.contains("/ONE2.ARW\t")).count() == 2, "{tsv}");
     let t = tag(s, &tile("ONE2"), "stack").await;
     s.press_on(&t, "Mod+Shift+g").await;
@@ -290,7 +290,7 @@ async fn cull_coverage_list(c: &mut Ctx) {
         .await;
     assert_eq!(rows, json!(["unknown Ann", "unknown Zed"]));
     let kept: Value =
-        serde_json::from_str(&std::fs::read_to_string(c.s.run().join("Photos").join(".siftshot").join("coverage.json")).unwrap()).unwrap();
+        serde_json::from_str(&std::fs::read_to_string(c.s.run().join("Photos").join(".shotseer").join("coverage.json")).unwrap()).unwrap();
     assert!(kept.as_object().unwrap().iter().any(|(k, v)| k.ends_with(DAY) && v == &json!(["Ann", "Zed"])), "{kept}");
     s.click("#coverage-btn").await;
 }
@@ -308,11 +308,11 @@ async fn cull_match_exposure(c: &mut Ctx) {
         v.as_str().is_some_and(|t| t.contains("Matched exposure and white balance of 1 photo to ONE1"))
     })
     .await;
-    let edits = std::fs::read_to_string(c.s.run().join("Photos").join(".siftshot").join("edits.json")).unwrap_or_default();
+    let edits = std::fs::read_to_string(c.s.run().join("Photos").join(".shotseer").join("edits.json")).unwrap_or_default();
     assert!(edits.contains("ONE2"), "ONE2 has an edit now: {edits}");
     s.press("Mod+z").await;
     wait_for(10, || {
-        !std::fs::read_to_string(c.s.run().join("Photos").join(".siftshot").join("edits.json")).unwrap_or_default().contains("ONE2")
+        !std::fs::read_to_string(c.s.run().join("Photos").join(".shotseer").join("edits.json")).unwrap_or_default().contains("ONE2")
     })
     .await;
 }
@@ -424,13 +424,13 @@ async fn cull_compare_shows_the_edit(c: &mut Ctx) {
     s.wait_js("!document.querySelector('#compare')", 5, TRUE).await;
     s.press("Mod+z").await;
     wait_for(10, || {
-        !std::fs::read_to_string(c.s.run().join("Photos").join(".siftshot").join("edits.json")).unwrap_or_default().contains("ONE2")
+        !std::fs::read_to_string(c.s.run().join("Photos").join(".shotseer").join("edits.json")).unwrap_or_default().contains("ONE2")
     })
     .await;
 }
 
 fn clocks(c: &Ctx) -> Value {
-    serde_json::from_str(&std::fs::read_to_string(c.s.run().join("Photos").join(".siftshot").join("clocks.json")).unwrap_or_default())
+    serde_json::from_str(&std::fs::read_to_string(c.s.run().join("Photos").join(".shotseer").join("clocks.json")).unwrap_or_default())
         .unwrap_or(json!({}))
 }
 

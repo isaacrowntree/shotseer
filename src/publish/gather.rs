@@ -1,6 +1,6 @@
 //! A photo made ready to publish: which file goes (the original, its JPEG twin, or a render with
 //! its edit in a temporary folder), its idempotency key, and the metadata the user agreed to send,
-//! read from Siftshot's own stores: shot time and offset (EXIF), keywords and captions (the
+//! read from Shotseer's own stores: shot time and offset (EXIF), keywords and captions (the
 //! per-photo records), people's names and face boxes (People's store, else the cull's faces),
 //! quality (Apple Vision's aesthetics score, where the face engine has it). Nothing here writes to
 //! the library.
@@ -80,13 +80,13 @@ pub fn content_key(
     }
     // A render: keyed by the photo, how it's rendered and its edit, so the same render is
     // recognised without rendering it again… but rendered anyway to send it.
-    // The effective edit (Siftshot's, else Lightroom's read-back), as every render.
+    // The effective edit (Shotseer's, else Lightroom's read-back), as every render.
     let (edit, source, not_carried) = crate::develop::initial_edit(photo);
     if let Some(n) = crate::develop::approximate_note(source, &not_carried) {
         tracing::info!("{}: {n}", photo.display());
     }
     let mut h = blake3::Hasher::new();
-    h.update(b"siftshot publish render v1\0");
+    h.update(b"shotseer publish render v1\0");
     // What renders it: a change to the develop maths makes a new file to send (and replace).
     h.update(crate::develop::RENDER_VERSION.to_le_bytes().as_slice());
     h.update(hash_file(photo)?.as_bytes());

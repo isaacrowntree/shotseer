@@ -1,5 +1,5 @@
 //! Entry points for the fuzz targets (`fuzz/`, `cargo xtask fuzz <target> [secs]`): each feeds untrusted
-//! bytes to one parser the way siftshot meets them (sidecars from anywhere, files on cards, models
+//! bytes to one parser the way shotseer meets them (sidecars from anywhere, files on cards, models
 //! downloaded from the web, requests from the LAN). Built only for fuzzing and tests; any panic is a bug.
 //! `tests::entry_points_take_their_seeds` runs every seed in `fuzz/seeds/` through them in `cargo test`.
 
@@ -26,7 +26,7 @@ pub fn onnx(data: &[u8]) {
 pub fn media(data: &[u8]) {
     thread_local! {
         static DIR: PathBuf = {
-            let d = std::env::temp_dir().join(format!("siftshot-fuzz-media-{}", std::process::id()));
+            let d = std::env::temp_dir().join(format!("shotseer-fuzz-media-{}", std::process::id()));
             let _ = std::fs::create_dir_all(&d);
             d
         };
@@ -145,7 +145,7 @@ mod tests {
         put(
             "sync_request",
             "have.http",
-            b"POST /v2/have HTTP/1.1\r\nContent-Length: 40\r\nX-Siftshot-Device: abc\r\n\r\n{\"stream\":\"photos\",\"files\":[]}",
+            b"POST /v2/have HTTP/1.1\r\nContent-Length: 40\r\nX-Shotseer-Device: abc\r\n\r\n{\"stream\":\"photos\",\"files\":[]}",
         );
         put(
             "sync_request",

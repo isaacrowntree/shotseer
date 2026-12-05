@@ -227,7 +227,7 @@
   }
   const noEdit = (e: Edit) => SLIDERS.every((x) => !e[x.id]) && !e.crop && (e.lens ?? "auto") === "auto" && !e.spots?.length;
   /** The history list and the export size follow each save. */
-  /** Stream D2: where the panel's settings come from (Siftshot's edit, or Lightroom's read back: the badge). */
+  /** Stream D2: where the panel's settings come from (Shotseer's edit, or Lightroom's read back: the badge). */
   let origin = $state<EditOrigin | null>(null);
   function refreshOrigin(path: string) {
     commands.editOrigin(path).then((o) => { if (editFor?.view === path) origin = o; }).catch(() => {});
@@ -770,7 +770,7 @@
     if (developing !== on) toggleDevelop();
   }
   const clipNote = () => say.note("Clips can't be edited here: Edit, crop and export are for photos.");
-  // A link's view (siftshot://open?path=…&view=edit|loupe): Edit on or off for the photo it opened.
+  // A link's view (shotseer://open?path=…&view=edit|loupe): Edit on or off for the photo it opened.
   $effect(() => {
     const v = app.openView;
     if (!v) return;

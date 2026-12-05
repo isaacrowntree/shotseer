@@ -27,7 +27,7 @@ macro_rules! find_commands {
     };
 }
 pub(crate) use find_commands;
-use siftshot::{catalog, collections, ml};
+use shotseer::{catalog, collections, ml};
 
 type Job = (String, std::sync::mpsc::Sender<anyhow::Result<Vec<f32>>>);
 
@@ -99,7 +99,7 @@ fn shots_for(lib: &Path, files: &[Vec<String>]) -> Vec<Shot> {
             Some(make_shot(&first.group, &refs))
         })
         .collect();
-    siftshot::browse::fill_marks(&mut shots); // your marks travel with every result (D2, R18)
+    shotseer::browse::fill_marks(&mut shots); // your marks travel with every result (D2, R18)
     shots
 }
 
@@ -130,7 +130,7 @@ pub(crate) struct Searched {
     /// The query as read: save it as a smart collection as it is.
     query: collections::Query,
     /// How each part was read, shown as chips.
-    understood: Vec<siftshot::find::Understood>,
+    understood: Vec<shotseer::find::Understood>,
     results: Vec<FoundShot>,
     /// Photos in the library, and how many the AI has analysed (a partial index is said, J4-10).
     photos: usize,
@@ -155,7 +155,7 @@ fn found_shots(lib: &Path, found: Vec<collections::Found>) -> Vec<FoundShot> {
         })
         .collect();
     let mut shots: Vec<Shot> = out.iter().map(|f| f.shot.clone()).collect();
-    siftshot::browse::fill_marks(&mut shots); // your marks travel with every result (D2, R18)
+    shotseer::browse::fill_marks(&mut shots); // your marks travel with every result (D2, R18)
     for (f, s) in out.iter_mut().zip(shots) {
         f.shot = s;
     }
@@ -173,14 +173,14 @@ pub(crate) async fn search(query: String) -> Res<Searched> {
         let cat = catalog::Catalog::refresh_in(&catalog::default_dir(), &lib).map_err(err)?;
         let l2 = lib.clone();
         let text = move |t: &str| phrase_hits(&l2, t);
-        let mut a = siftshot::find::search(&lib, &cat, &query, chrono::Local::now().date_naive(), &text).map_err(err)?;
+        let mut a = shotseer::find::search(&lib, &cat, &query, chrono::Local::now().date_naive(), &text).map_err(err)?;
         // G-X5: the video library's clips too, when it's a library of its own.
-        if let Some(v) = Settings::load().videos.dest.filter(|v| *v != lib && v.join(siftshot::library::STATE_DIR).is_dir())
+        if let Some(v) = Settings::load().videos.dest.filter(|v| *v != lib && v.join(shotseer::library::STATE_DIR).is_dir())
             && let Ok(vcat) = catalog::Catalog::refresh_in(&catalog::default_dir(), &v)
         {
             let vl = v.clone();
             let vtext = move |t: &str| phrase_hits(&vl, t);
-            siftshot::find::also_in(&mut a, &v, &vcat, &vtext).map_err(err)?;
+            shotseer::find::also_in(&mut a, &v, &vcat, &vtext).map_err(err)?;
         }
         let ai = if ml::text_available() {
             "phrase"
@@ -196,7 +196,7 @@ pub(crate) async fn search(query: String) -> Res<Searched> {
             photos: a.shots,
             analysed: a.analysed,
             clips: a.clips,
-            text_reader: siftshot::ocr::reader_name().map(String::from),
+            text_reader: shotseer::ocr::reader_name().map(String::from),
             ai: ai.into(),
         })
     })
@@ -210,7 +210,7 @@ pub(crate) async fn search(query: String) -> Res<Searched> {
 pub(crate) async fn find_similar(path: String) -> Res<Vec<Shot>> {
     tauri::async_runtime::spawn_blocking(move || {
         let p = PathBuf::from(&path);
-        let root = siftshot::library::root_of(&p).ok_or("not in a library")?;
+        let root = shotseer::library::root_of(&p).ok_or("not in a library")?;
         let rel = p.strip_prefix(&root).map_err(err)?.to_string_lossy().replace('\\', "/");
         let store = ml::Store::open(&root).map_err(err)?;
         let hits = ml::similar(&store, &rel, 200).map_err(err)?;
@@ -238,14 +238,14 @@ pub(crate) async fn near_duplicates() -> Res<Vec<ml::DupGroup>> {
 /// the technical checks; None where the cull has no such score (other systems, not analysed yet).
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn aesthetic_hint(app: AppHandle, path: String) -> Option<siftshot::find::AestheticHint> {
+pub(crate) async fn aesthetic_hint(app: AppHandle, path: String) -> Option<shotseer::find::AestheticHint> {
     tauri::async_runtime::spawn_blocking(move || {
-        let key = siftshot::cull::key_of(Path::new(&path));
+        let key = shotseer::cull::key_of(Path::new(&path));
         let state = app.state::<crate::AppState>();
         let mut guard = state.cull_cache.lock().unwrap_or_else(|p| p.into_inner());
-        let cache = guard.get_or_insert_with(siftshot::cull::Cache::load);
+        let cache = guard.get_or_insert_with(shotseer::cull::Cache::load);
         let s = cache.lookup(&[key]).pop().flatten()?;
-        siftshot::find::aesthetic_hint(s.scene.as_ref())
+        shotseer::find::aesthetic_hint(s.scene.as_ref())
     })
     .await
     .ok()
@@ -263,9 +263,9 @@ pub(crate) struct NearGroup {
 /// The same photo in several places (G-X3).
 #[derive(Serialize, specta::Type)]
 pub(crate) struct Duplicates {
-    /// Where Siftshot looked: the library, other libraries plugged in, the cards in.
+    /// Where Shotseer looked: the library, other libraries plugged in, the cards in.
     places: Vec<String>,
-    exact: Vec<siftshot::duplicates::ExactGroup>,
+    exact: Vec<shotseer::duplicates::ExactGroup>,
     near: Vec<NearGroup>,
     /// Look-alikes need the AI's index.
     near_available: bool,
@@ -279,8 +279,8 @@ pub(crate) async fn duplicates(places: Vec<String>) -> Res<Duplicates> {
     tauri::async_runtime::spawn_blocking(move || {
         let lib = photo_library().ok_or("Set a photo library first")?;
         let extra: Vec<PathBuf> = places.into_iter().map(PathBuf::from).collect();
-        let places = siftshot::duplicates::default_places(&lib, &extra);
-        let exact = siftshot::duplicates::exact(&places, &|| false).map_err(err)?;
+        let places = shotseer::duplicates::default_places(&lib, &extra);
+        let exact = shotseer::duplicates::exact(&places, &|| false).map_err(err)?;
         let near_available = ml::available();
         let near = if near_available {
             let cat = catalog::Catalog::refresh_in(&catalog::default_dir(), &lib).map_err(err)?;
@@ -329,8 +329,8 @@ pub(crate) async fn collection_shots(query: collections::Query) -> Res<Vec<Found
         let cat = catalog::Catalog::refresh_in(&catalog::default_dir(), &lib).map_err(err)?;
         let l2 = lib.clone();
         let text = move |t: &str| phrase_hits(&l2, t);
-        let people = siftshot::find::Directory::load(&lib);
-        let found = siftshot::find::run(&lib, &cat, &query, &text, &people).map_err(err)?;
+        let people = shotseer::find::Directory::load(&lib);
+        let found = shotseer::find::run(&lib, &cat, &query, &text, &people).map_err(err)?;
         Ok(found_shots(&lib, found))
     })
     .await
@@ -341,18 +341,18 @@ pub(crate) async fn collection_shots(query: collections::Query) -> Res<Vec<Found
 #[derive(Serialize, specta::Type)]
 pub(crate) struct PhotoInfo {
     keywords: Vec<String>,
-    iptc: siftshot::library::Iptc,
+    iptc: shotseer::library::Iptc,
 }
 
 #[tauri::command]
 #[specta::specta]
 pub(crate) fn photo_info(path: String) -> Res<PhotoInfo> {
     let p = PathBuf::from(&path);
-    let root = siftshot::library::root_of(&p).ok_or("not in a library")?;
+    let root = shotseer::library::root_of(&p).ok_or("not in a library")?;
     let rel = p.strip_prefix(&root).map_err(err)?.to_string_lossy().replace('\\', "/");
     Ok(PhotoInfo {
-        keywords: siftshot::library::load_keywords(&root).remove(&rel).unwrap_or_default(),
-        iptc: siftshot::library::load_iptc(&root).remove(&rel).unwrap_or_default(),
+        keywords: shotseer::library::load_keywords(&root).remove(&rel).unwrap_or_default(),
+        iptc: shotseer::library::load_iptc(&root).remove(&rel).unwrap_or_default(),
     })
 }
 
@@ -365,7 +365,7 @@ pub(crate) async fn edit_keywords(paths: Vec<String>, add: Vec<String>, remove: 
         let norm = |v: &[String]| v.iter().map(|k| collections::keyword_path(k)).filter(|k| !k.is_empty()).collect::<Vec<_>>();
         let (add, remove) = (norm(&add), norm(&remove));
         for p in paths {
-            siftshot::library::edit_keywords(Path::new(&p), &add, &remove).map_err(err)?;
+            shotseer::library::edit_keywords(Path::new(&p), &add, &remove).map_err(err)?;
         }
         Ok(())
     })
@@ -376,10 +376,10 @@ pub(crate) async fn edit_keywords(paths: Vec<String>, add: Vec<String>, remove: 
 /// The keyword sheet for some photos (J10-15, G-X2): what they have, and a few suggestions.
 #[derive(Serialize, specta::Type)]
 pub(crate) struct KeywordSheet {
-    have: Vec<siftshot::keywords::KeywordUse>,
-    suggested: Vec<siftshot::keywords::KeywordUse>,
+    have: Vec<shotseer::keywords::KeywordUse>,
+    suggested: Vec<shotseer::keywords::KeywordUse>,
     /// Every keyword in the library, for completing what's typed.
-    library: Vec<siftshot::keywords::KeywordUse>,
+    library: Vec<shotseer::keywords::KeywordUse>,
     /// Suggestions are on in this library (and the AI has analysed the photos).
     suggest_on: bool,
     ai: bool,
@@ -390,20 +390,20 @@ pub(crate) struct KeywordSheet {
 pub(crate) async fn keyword_sheet(paths: Vec<String>) -> Res<KeywordSheet> {
     tauri::async_runtime::spawn_blocking(move || {
         let p0 = PathBuf::from(paths.first().ok_or("No photos")?);
-        let root = siftshot::library::root_of(&p0).ok_or("not in a library")?;
+        let root = shotseer::library::root_of(&p0).ok_or("not in a library")?;
         let rel = |p: &str| Path::new(p).strip_prefix(&root).map(|r| r.to_string_lossy().replace('\\', "/")).ok();
         let rels: Vec<String> = paths.iter().filter_map(|p| rel(p)).collect();
-        let all = siftshot::library::load_keywords(&root);
-        let have = siftshot::keywords::of(&all, &rels);
+        let all = shotseer::library::load_keywords(&root);
+        let have = shotseer::keywords::of(&all, &rels);
         let every: Vec<String> = all.keys().cloned().collect();
-        let library = siftshot::keywords::of(&all, &every);
-        let suggest_on = siftshot::keywords::library_settings(&root).suggest_keywords;
+        let library = shotseer::keywords::of(&all, &every);
+        let suggest_on = shotseer::keywords::library_settings(&root).suggest_keywords;
         let ai = crate::ai::tagger().is_some();
         let suggested = match (suggest_on, crate::ai::tagger(), ml::Store::open(&root)) {
             (true, Some(t), Ok(store)) => {
                 let described: Vec<Vec<ml::TagScore>> =
                     paths.iter().filter_map(|p| store.get(Path::new(p))).map(|e| t.describe(&e)).collect();
-                siftshot::keywords::suggest(&described, &have)
+                shotseer::keywords::suggest(&described, &have)
             }
             _ => vec![],
         };
@@ -418,13 +418,13 @@ pub(crate) async fn keyword_sheet(paths: Vec<String>) -> Res<KeywordSheet> {
 #[specta::specta]
 pub(crate) fn set_keyword_suggestions(on: bool) -> Res<()> {
     let lib = photo_library().ok_or("Set a photo library first")?;
-    siftshot::keywords::set_library_settings(&lib, &siftshot::keywords::LibrarySettings { suggest_keywords: on }).map_err(err)
+    shotseer::keywords::set_library_settings(&lib, &shotseer::keywords::LibrarySettings { suggest_keywords: on }).map_err(err)
 }
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn set_iptc(path: String, iptc: siftshot::library::Iptc) -> Res<()> {
-    tauri::async_runtime::spawn_blocking(move || siftshot::library::set_iptc(Path::new(&path), &iptc).map_err(err)).await.map_err(err)?
+pub(crate) async fn set_iptc(path: String, iptc: shotseer::library::Iptc) -> Res<()> {
+    tauri::async_runtime::spawn_blocking(move || shotseer::library::set_iptc(Path::new(&path), &iptc).map_err(err)).await.map_err(err)?
 }
 
 /// A library that isn't plugged in, browsable from its catalog.
@@ -461,17 +461,17 @@ pub(crate) async fn offline_day(id: String, day: String) -> Vec<catalog::Offline
 /// Stream G (G-X4): read the text in photos not read yet (race bibs, signs), so search finds them.
 /// Only where this computer has a reader (Apple Vision on macOS); elsewhere nothing happens.
 pub(crate) fn read_text_in_photos() {
-    let (Some(lib), Some(reader)) = (photo_library(), siftshot::ocr::reader()) else { return };
+    let (Some(lib), Some(reader)) = (photo_library(), shotseer::ocr::reader()) else { return };
     let cat = match catalog::Catalog::refresh_in(&catalog::default_dir(), &lib) {
         Ok(c) => c,
-        Err(e) => return tracing::warn!("siftshot: text in photos not read: {e:#}"),
+        Err(e) => return tracing::warn!("shotseer: text in photos not read: {e:#}"),
     };
     let rels: Vec<String> =
         cat.shots().into_iter().filter_map(|(_, f)| f.iter().find(|r| r.kind != "video").map(|r| r.rel.clone())).collect();
-    match siftshot::ocr::index(&lib, &rels, reader.as_ref(), &|| false) {
-        Ok(n) if n > 0 => tracing::info!("siftshot: read the text in {n} photos"),
+    match shotseer::ocr::index(&lib, &rels, reader.as_ref(), &|| false) {
+        Ok(n) if n > 0 => tracing::info!("shotseer: read the text in {n} photos"),
         Ok(_) => {}
-        Err(e) => tracing::warn!("siftshot: text in photos not read: {e:#}"),
+        Err(e) => tracing::warn!("shotseer: text in photos not read: {e:#}"),
     }
 }
 
@@ -480,6 +480,6 @@ pub(crate) fn refresh_catalog() {
     if let Some(lib) = photo_library()
         && let Err(e) = catalog::Catalog::refresh_in(&catalog::default_dir(), &lib)
     {
-        tracing::warn!("siftshot: library catalog not refreshed: {e:#}");
+        tracing::warn!("shotseer: library catalog not refreshed: {e:#}");
     }
 }

@@ -17,13 +17,13 @@ pub struct ComponentsOut {
 #[derive(Serialize, JsonSchema)]
 pub struct InstallOut {
     pub installed: Vec<String>,
-    /// Downloaded; swapped in when siftshot next starts (in use now).
+    /// Downloaded; swapped in when shotseer next starts (in use now).
     pub restart: Vec<String>,
     pub errors: Vec<String>,
 }
 
 pub fn components(install: bool, only: Option<String>) -> Result<()> {
-    use siftshot::components as c;
+    use shotseer::components as c;
     // Finish installs that were waiting for a restart (or undo interrupted ones) before reporting.
     c::recover_all();
     say!("NVIDIA GPU: {}\nChecking for the latest versions…", if c::has_nvidia() { "yes" } else { "no" });
@@ -69,7 +69,7 @@ pub fn components(install: bool, only: Option<String>) -> Result<()> {
     let nothing = report.installed.is_empty() && report.restart.is_empty() && report.errors.is_empty();
     say!("Installed: {}", if nothing { "nothing to do".into() } else { report.installed.join(", ") });
     if !report.restart.is_empty() {
-        say!("Downloaded, swapped in when siftshot next starts (in use now): {}", report.restart.join(", "));
+        say!("Downloaded, swapped in when shotseer next starts (in use now): {}", report.restart.join(", "));
     }
     o.install = Some(InstallOut { installed: report.installed.clone(), restart: report.restart.clone(), errors: report.errors.clone() });
     if out::json() {

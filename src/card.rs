@@ -58,9 +58,9 @@ pub fn card_brand(root: &Path) -> &'static str {
 }
 
 /// Every camera card currently mounted (Sony, DJI, GoPro, phones in mass-storage mode…).
-/// Honours `SIFTSHOT_CARD_ROOTS` like [`find_sony_cards`].
+/// Honours `SHOTSEER_CARD_ROOTS` like [`find_sony_cards`].
 pub fn find_cards() -> Vec<PathBuf> {
-    let roots = match std::env::var("SIFTSHOT_CARD_ROOTS") {
+    let roots = match std::env::var("SHOTSEER_CARD_ROOTS") {
         Ok(v) if !v.is_empty() => v.split(';').filter(|s| !s.is_empty()).map(PathBuf::from).collect(),
         _ => candidate_roots(),
     };
@@ -167,10 +167,10 @@ fn local_removable_candidate(p: &Path) -> bool {
 
 /// All Sony cards currently mounted.
 ///
-/// `SIFTSHOT_CARD_ROOTS` (paths separated by `;`) limits detection to those
+/// `SHOTSEER_CARD_ROOTS` (paths separated by `;`) limits detection to those
 /// roots, which keeps tests away from real cards that happen to be inserted.
 pub fn find_sony_cards() -> Vec<PathBuf> {
-    let roots = match std::env::var("SIFTSHOT_CARD_ROOTS") {
+    let roots = match std::env::var("SHOTSEER_CARD_ROOTS") {
         Ok(v) if !v.is_empty() => v.split(';').filter(|s| !s.is_empty()).map(PathBuf::from).collect(),
         _ => candidate_roots(),
     };
@@ -388,7 +388,7 @@ fn leftover_group(rel: &str) -> String {
 
 /// Everything on a camera card that an import of `imported` (the files [`scan`] found) leaves
 /// behind, except the camera's and the computer's own housekeeping: other formats (WAV, MXF,
-/// BRAW, GPR…), proxies, files outside the folders Siftshot imports from, and files or folders
+/// BRAW, GPR…), proxies, files outside the folders Shotseer imports from, and files or folders
 /// that can't be read. A card that isn't a camera card (any folder) has none: formatting it
 /// isn't the question there.
 pub fn leftovers(root: &Path, imported: &std::collections::HashSet<PathBuf>) -> Vec<Leftover> {

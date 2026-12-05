@@ -6,7 +6,7 @@
 ## Context
 
 Photographers expect lenses to be recognised and corrected (distortion, vignetting, lateral
-chromatic aberration) without choosing a profile. Siftshot edits the camera's own rendering of an
+chromatic aberration) without choosing a profile. Shotseer edits the camera's own rendering of an
 ARW (its embedded full-size JPEG), which the camera has usually corrected already; DNGs without a
 usable preview are developed from raw by `dng.rs`, which corrects nothing. Correction data exists in
 three places: inside the files (Sony's raw correction parameters, DNG opcodes), in the open lensfun
@@ -20,17 +20,17 @@ database (CC BY-SA 3.0 data, LGPL code), and in Adobe's proprietary profiles. Th
    without a focal length, is unknown: **unknown is never corrected**.
 2. **Never twice.** A camera-rendered picture (a raw's embedded preview, a JPEG/HEIF) is corrected
    only for the parts the file says the camera had off; when it doesn't say, nothing. A DNG preview
-   counts as corrected (its renderer applied the opcodes); siftshot's own raw development, and an
+   counts as corrected (its renderer applied the opcodes); shotseer's own raw development, and an
    ARW raw develop when it exists, needs everything. Exports and edited files are left alone.
 3. **Sources, in order**: (a) the file's own data (Sony 0x7032/0x7035/0x7037 decoded as darktable
    does; DNG WarpRectilinear / FixVignetteRadial), (b) **lensfun as the "lens-profiles"
    component** for what the file lacks, (c) nothing, with the reason shown in the viewer and in
-   `siftshot info`.
+   `shotseer info`.
 4. **lensfun is data, not code.** Its models are re-implemented from its documentation; no lensfun
    code is linked or shipped, so LGPL doesn't apply. The database is downloaded by the user's copy
    at the repository's newest commit (ADR 0003: latest, never bundled or pinned), each file checked
    against the git blob id GitHub lists, swapped in like every component, and credited (name,
-   CC BY-SA 3.0, link) in the component's description. Siftshot doesn't modify or republish it, so
+   CC BY-SA 3.0, link) in the component's description. Shotseer doesn't modify or republish it, so
    ShareAlike has nothing to attach to. Adobe's LCP profiles are never bundled or downloaded (see the addendum for the ones the owner supplies). Licence rules (agreed with the OSS audit): never link lensfun's LGPL-3
    library; parse the XML in Rust; prefer the checksum-verified download at latest; if the database
    is ever shipped, it stays separate data files with attribution and its licence, and any adapted
@@ -43,7 +43,7 @@ database (CC BY-SA 3.0 data, LGPL code), and in Adobe's proprietary profiles. Th
 6. **Per photo**: `Edit.lens` = `auto` (default) | `off`.
 7. **Lightroom**: an edited photo's sidecar gets `crs:LensProfileEnable`, `crs:LensProfileSetup =
    "LensDefaults"` and `crs:AutoLateralCA` (1 in Auto, 0 when off), merged like every other
-   setting. Profile names are never written (siftshot can't know Adobe's).
+   setting. Profile names are never written (shotseer can't know Adobe's).
 8. **Dust stays in sensor coordinates**; `Correction::sensor_to_output` maps a speck through the
    orientation and the distortion.
 
@@ -78,10 +78,10 @@ Profiles (`.lcp`, one for raw files and one for the camera's JPEGs) for Lightroo
 
 **Decision.**
 
-1. **Profiles the owner supplies are data the owner provides.** `siftshot lens add-profile FILE.lcp`
-   checks the file parses and copies it into `<data>/siftshot/lens-profiles/` (beside the settings
-   under `SIFTSHOT_TEST_INSTANCE`, `SIFTSHOT_LENS_PROFILES` overrides); `lens profiles` lists and
-   `lens remove-profile` removes them. Siftshot **never bundles, downloads or republishes** an LCP,
+1. **Profiles the owner supplies are data the owner provides.** `shotseer lens add-profile FILE.lcp`
+   checks the file parses and copies it into `<data>/shotseer/lens-profiles/` (beside the settings
+   under `SHOTSEER_TEST_INSTANCE`, `SHOTSEER_LENS_PROFILES` overrides); `lens profiles` lists and
+   `lens remove-profile` removes them. Shotseer **never bundles, downloads or republishes** an LCP,
    Adobe's own profiles included: no LCP is in the repository (the tests use synthetic ones), and
    none ships with the app or a component.
 2. **The model is implemented from Adobe's published description** ("Adobe Camera Model", Lens
@@ -99,7 +99,7 @@ Profiles (`.lcp`, one for raw files and one for the camera's JPEGs) for Lightroo
    as lensfun names are compared, a leading maker name ignored); a profile made on the photo's
    camera beats one made on another body, which is used only when its SensorFormatFactor matches
    the photo's crop (Lightroom's behaviour: lens makers calibrate on one body; Viltrox's JPEG
-   profile names an ILCE-7RM5). Raw profiles (`CameraRawProfile` True) serve siftshot's raw
+   profile names an ILCE-7RM5). Raw profiles (`CameraRawProfile` True) serve shotseer's raw
    develops; the others what the camera rendered.
 4. **Order**: a matching profile of the owner's comes **before** the file's own data and lensfun,
    for the parts the picture still needs (point 2 is unchanged: a camera-rendered picture gets only

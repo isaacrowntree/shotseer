@@ -2,14 +2,14 @@
 
 - Status: accepted (stream UICLUB, 2026-12-01; owner's request: do in the app what an agent did from the
   CLI on the night's picks, the club look, its checks and publishing to a gallery bracket; then "rework the
-  Club look button into a Looks system", on the model of Lightroom's presets and profiles in Siftshot's own
+  Club look button into a Looks system", on the model of Lightroom's presets and profiles in Shotseer's own
   words)
 - Date: 2026-12-01
 - Amends: ADR 0019 addendum (suggested edits), ADR 0026 (the check), ADR 0027 (the lift), ADR 0023 (raw develop)
 
 ## Context
 
-The club look existed only as `siftshot suggest-edit --auto --style club`: faces from the cull, the look from
+The club look existed only as `shotseer suggest-edit --auto --style club`: faces from the cull, the look from
 the frame's stats, who the people lift follows (`people::roles_for`), keep-outs found, checked and fixed
 (`autoface`), stored as a suggestion the owner shows with Y and applies with Shift+Y. An agent ran it photo by
 photo. `examples/liftscan.rs` found what a `people` lift draws that the photo doesn't have (hard edges across
@@ -34,7 +34,7 @@ render is sized on the crop, at 768 px: at 512 a small hole on the old lift was 
 much again. Measured (docs/research/matteedge.md): 0 of the 69 club picks and 0 of the night's 11 on today's
 lift; on 05ba64e's lift every one of the 11 photos the old scan flagged is still flagged; ~0.22 s a photo.
 
-### Looks (`develop::looks`, Edit's Looks panel, `siftshot looks`)
+### Looks (`develop::looks`, Edit's Looks panel, `shotseer looks`)
 
 - **Built-in**: Club, Club soft, Natural. Each is *adaptive*: made per photo when applied (exposure from the
   faces, who is lifted, faces kept out and fixed, both checks), never just sliders.
@@ -49,7 +49,7 @@ lift; on 05ba64e's lift every one of the 11 photos the old scan flagged is still
   cached per photo, edit and look); hovering or focusing one draws it in the loupe through the GPU path. A
   click makes it in full and applies it. **Amount** (0–200%) scales the change from the edit it was applied to:
   each slider moved that share of the way (held in its range), the lift's EV likewise; live, one undo step per
-  drag. The same maths serve `siftshot looks apply --amount`.
+  drag. The same maths serve `shotseer looks apply --amount`.
 
 **A look applies directly, with Undo; suggestions stay for agents.** The owner picks a look in the panel or
 for a selection because they want it now; a suggestion is a proposal from someone else, which is why it waits
@@ -76,7 +76,7 @@ the camera fit; an unfitted scene-referred rendering would need its own tone cur
 
 The Publish sheet has a Bracket field (the brackets sent to that gallery before offered, the last one filled
 in, remembered per gallery in Settings; the device API doesn't list a gallery's brackets), a "Replace photos
-already in the gallery that changed" switch (on when the gallery has photos from Siftshot) and the plan's
+already in the gallery that changed" switch (on when the gallery has photos from Shotseer) and the plan's
 counts before sending. Planning is the library's (`replace::plan_against`), shared with the CLI.
 
 ## Consequences

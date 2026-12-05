@@ -1,5 +1,5 @@
 //! A day's dust removal as an HTML contact sheet, for checking by eye on real photos
-//! (`siftshot dust <day> --sheet <dir>`): for every speck, every photo that shows it or where it
+//! (`shotseer dust <day> --sheet <dir>`): for every speck, every photo that shows it or where it
 //! is predicted, sorted by aperture: the photo · removed · "Visualize spots" of both. Nothing
 //! is saved to the library; the crops come from the same half-size decode the analysis uses.
 

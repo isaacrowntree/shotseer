@@ -169,8 +169,8 @@ async fn tether_calls_a_soft_frame(c: &mut Ctx) {
     let now = chrono::Local::now().format("%Y:%m:%d %H:%M:%S").to_string();
     let dir = s.run().join("e2e-burst");
     let frame = |name: &str, ms: u32, blur: f32| {
-        let img = siftshot::testkit::burst_frame(11, 1200, 800, ms / 50, blur);
-        siftshot::testkit::photo_in(&dir, name, &img, &siftshot::testkit::Exif::at(&now).ms(ms));
+        let img = shotseer::testkit::burst_frame(11, 1200, 800, ms / 50, blur);
+        shotseer::testkit::photo_in(&dir, name, &img, &shotseer::testkit::Exif::at(&now).ms(ms));
         std::fs::read(dir.join(format!("{name}.ARW"))).unwrap()
     };
     let (sharp, soft) = (frame("E2E00101", 0, 0.0), frame("E2E00102", 200, 6.0));
@@ -373,15 +373,15 @@ async fn tether_phone_calls_a_soft_frame(c: &mut Ctx) {
     let (status, paired) = phone.pair(&code);
     assert_eq!(status, 200, "{paired}");
     let token = paired["secret"].as_str().unwrap().to_string();
-    assert!(paired["peer"].as_str().unwrap().starts_with("Siftshot on "), "{paired}");
+    assert!(paired["peer"].as_str().unwrap().starts_with("Shotseer on "), "{paired}");
     assert_eq!(tether_state(s, "connected").await, "Connected · E2E Phone");
 
     // Shots as a phone sends them: JPEGs taken now, a sharp frame then a soft one of its burst.
     let now = chrono::Local::now().format("%Y:%m:%d %H:%M:%S").to_string();
     let dir = s.run().join("e2e-phone-burst");
     let frame = |name: &str, ms: u32, blur: f32| {
-        let img = siftshot::testkit::burst_frame(23, 1200, 800, ms / 50, blur);
-        siftshot::testkit::photo_in(&dir, name, &img, &siftshot::testkit::Exif::at(&now).ms(ms));
+        let img = shotseer::testkit::burst_frame(23, 1200, 800, ms / 50, blur);
+        shotseer::testkit::photo_in(&dir, name, &img, &shotseer::testkit::Exif::at(&now).ms(ms));
         std::fs::read(dir.join(format!("{name}.JPG"))).unwrap()
     };
     let (sharp, soft) = (frame("PHONE1", 0, 0.0), frame("PHONE2", 200, 6.0));

@@ -27,7 +27,7 @@
   const note = document.getElementById("dl-note");
   if (os === "windows") {
     btn.textContent = "Download for Windows";
-    btn.href = "https://github.com/isaacrowntree/siftshot/releases/latest/download/SiftshotApp-win-Setup.exe";
+    btn.href = "https://github.com/isaacrowntree/shotseer/releases/latest/download/ShotseerApp-win-Setup.exe";
     note.textContent = "Free. Windows 10 and 11, x64. Installs without admin and updates itself.";
   } else if (os === "mac") {
     btn.textContent = "Get it for Mac";

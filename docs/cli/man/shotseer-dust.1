@@ -1,0 +1,37 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-dust 1  "dust " 
+.SH NAME
+shotseer\-dust \- Find sensor dust: per camera body, specks that stay put across a day\*(Aqs photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library\*(Aqs .shotseer
+.SH SYNOPSIS
+\fBshotseer dust\fR [\fB\-\-state\fR] [\fB\-\-no\-save\fR] [\fB\-\-remove\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-y\fR|\fB\-\-yes\fR] [\fB\-\-sheet\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIDIR\fR> 
+.SH DESCRIPTION
+Find sensor dust: per camera body, specks that stay put across a day\*(Aqs photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library\*(Aqs .shotseer
+.SH OPTIONS
+.TP
+\fB\-\-state\fR \fI<DIR>\fR
+Keep the cache in this folder instead of the library\*(Aqs .shotseer
+.TP
+\fB\-\-no\-save\fR
+Write no cache
+.TP
+\fB\-\-remove\fR
+Take the dust out: save each photo\*(Aqs spots in its edit (spots placed by hand stay). Asks first
+.TP
+\fB\-n\fR, \fB\-\-dry\-run\fR
+With \-\-remove: say how many spots would go into which photos; change no edit
+.TP
+\fB\-y\fR, \fB\-\-yes\fR
+With \-\-remove: don\*(Aqt ask
+.TP
+\fB\-\-sheet\fR \fI<DIR>\fR
+Write an HTML sheet of every speck before and after removal into DIR (saves nothing)
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fIDIR\fR>
+A day folder or a library

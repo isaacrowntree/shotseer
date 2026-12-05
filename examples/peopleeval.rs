@@ -5,24 +5,24 @@
 //! ```text
 //! cargo run --release --example peopleeval -- embed <lfw dir> <cache.json> [--model arcface|sface] [--limit N]
 //!     Find, align and embed the face nearest each image's centre with the shipped pipeline
-//!     (detector: SIFTSHOT_FACES, route: SIFTSHOT_EP=onnx for ONNX Runtime on a Mac); timings
+//!     (detector: SHOTSEER_FACES, route: SHOTSEER_EP=onnx for ONNX Runtime on a Mac); timings
 //!     per stage and peak memory.
 //! cargo run --release --example peopleeval -- verify <cache.json> <pairs.txt>
 //!     LFW's 10-fold verification accuracy (threshold picked on 9 folds, tested on the 10th); a
 //!     pair whose face wasn't found counts as wrong.
 //! cargo run --release --example peopleeval -- cluster <cache.json> [--join 0.3,0.35,…]
-//!     siftshot's clustering of every embedded face at each threshold: pairwise precision,
+//!     shotseer's clustering of every embedded face at each threshold: pairwise precision,
 //!     recall and F1 against the identities, persons made, faces left unassigned.
 //! cargo run --release --example peopleeval -- parity <lfw dir> [n] [--model …]
 //!     The same n crops through MLX and ONNX Runtime (needs both here): cosine of each pair, and
 //!     speed per face on each (batched and one at a time).
 //! ```
-//! A Mac with both routes: `SIFTSHOT_MODELS=<dir with libonnxruntime.dylib, the face models and
+//! A Mac with both routes: `SHOTSEER_MODELS=<dir with libonnxruntime.dylib, the face models and
 //! the identity .onnx files>`.
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 
 use rayon::prelude::*;
-use siftshot::people::{self, Model, Recognizer, cluster};
+use shotseer::people::{self, Model, Recognizer, cluster};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -63,7 +63,7 @@ fn images(root: &Path, limit: Option<usize>) -> Vec<(String, PathBuf)> {
 }
 
 /// The face nearest the picture's centre (LFW centres the named person).
-fn centre_face(engine: &siftshot::faces::Engine, p: &Path) -> Option<image::RgbImage> {
+fn centre_face(engine: &shotseer::faces::Engine, p: &Path) -> Option<image::RgbImage> {
     let img = image::open(p).ok()?.to_rgb8();
     let found = people::find(engine, &img).ok()?;
     let d = |f: &people::Found| (f.rect[0] + f.rect[2] / 2.0 - 0.5).powi(2) + (f.rect[1] + f.rect[3] / 2.0 - 0.5).powi(2);
@@ -82,7 +82,7 @@ struct Cache {
 
 fn embed(root: &Path, out: &Path, a: &[String]) {
     let m = model(a);
-    let engine = siftshot::faces::Engine::load().expect("no face detector");
+    let engine = shotseer::faces::Engine::load().expect("no face detector");
     let mut rec = Recognizer::load(m).unwrap_or_else(|e| panic!("{e:#}"));
     let imgs = images(root, arg(a, "--limit").and_then(|n| n.parse().ok()));
     eprintln!("{} images, {} on {}, detector {}", imgs.len(), m.name(), rec.backend, engine.id());
@@ -227,7 +227,7 @@ fn cluster_eval(cache: &Path, a: &[String]) {
 
 fn parity(root: &Path, n: usize, a: &[String]) {
     let m = model(a);
-    let engine = siftshot::faces::Engine::load().expect("no face detector");
+    let engine = shotseer::faces::Engine::load().expect("no face detector");
     let imgs = images(root, None);
     let step = (imgs.len() / n.max(1)).max(1);
     let crops: Vec<image::RgbImage> = imgs.iter().step_by(step).take(n).par_bridge().filter_map(|(_, p)| centre_face(&engine, p)).collect();
@@ -235,8 +235,8 @@ fn parity(root: &Path, n: usize, a: &[String]) {
         // SAFETY: set before the recognizer loads, on this thread only (no other threads read it now).
         unsafe {
             match ep {
-                Some(v) => std::env::set_var("SIFTSHOT_EP", v),
-                None => std::env::remove_var("SIFTSHOT_EP"),
+                Some(v) => std::env::set_var("SHOTSEER_EP", v),
+                None => std::env::remove_var("SHOTSEER_EP"),
             }
         }
         let mut rec = Recognizer::load(m).unwrap_or_else(|e| panic!("{e:#}"));
@@ -276,7 +276,7 @@ fn main() {
         Some("landmarks") => {
             // Vision's 76 landmarks beside YuNet's five points, for faces both find (by box overlap).
             let (v, o) =
-                (siftshot::faces::Engine::load_vision().expect("Vision"), siftshot::faces::Engine::load_onnx().expect("ONNX face models"));
+                (shotseer::faces::Engine::load_vision().expect("Vision"), shotseer::faces::Engine::load_onnx().expect("ONNX face models"));
             let rows: Vec<String> = images(Path::new(&a[1]), None)
                 .par_iter()
                 .filter_map(|(rel, p)| {
@@ -304,7 +304,7 @@ fn main() {
             std::fs::write(&a[2], rows.join("\n") + "\n").unwrap();
         }
         Some("probe") => {
-            let engine = siftshot::faces::Engine::load().expect("no face detector");
+            let engine = shotseer::faces::Engine::load().expect("no face detector");
             for (rel, p) in images(Path::new(&a[1]), None).into_iter().step_by(40).take(60) {
                 let img = image::open(&p).unwrap().to_rgb8();
                 let raw = engine.identity_faces(&img).unwrap_or_default();

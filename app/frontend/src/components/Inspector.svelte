@@ -70,7 +70,7 @@
     .filter((g) => g.count);
   /** The failures as plain text: for the clipboard and the saved log. */
   function logText(d: ImportDone) {
-    const lines = [`Siftshot import from ${imp.card.label}, ${new Date().toLocaleString()}`, d.verdict.text];
+    const lines = [`Shotseer import from ${imp.card.label}, ${new Date().toLocaleString()}`, d.verdict.text];
     if (d.stopped) lines.push(d.stopped);
     for (const g of groups(d)) {
       lines.push("", `${g.title} (${fmtN(g.count)}):`);

@@ -1,4 +1,4 @@
-//! What a library was shot with and what was kept (`siftshot stats --json`): cameras, lenses and
+//! What a library was shot with and what was kept (`shotseer stats --json`): cameras, lenses and
 //! focal lengths by photo count, each with its keep rate (picks among flagged photos), from the
 //! catalog and your marks; no photo is read.
 

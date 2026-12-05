@@ -1,6 +1,6 @@
 //! "Open in Lightroom Classic / LightCraft" for the selection (ADR 0019): which of the two editors are
 //! installed, found where their installers put them (never searched for across the disk), and handing
-//! them photos. Siftshot culls; these develop. Both read the sidecars Siftshot writes (`xmp`).
+//! them photos. Shotseer culls; these develop. Both read the sidecars Shotseer writes (`xmp`).
 //!
 //! | | macOS | Windows | Linux |
 //! |---|---|---|---|
@@ -9,7 +9,7 @@
 //!
 //! Lightroom takes the files into its Import dialog. LightCraft takes files as launch arguments only: on
 //! macOS, when it is already running, it comes forward without them (it declares no document types).
-//! `SIFTSHOT_TEST_EDITORS=<dir>` (tests): the editors are `<dir>/lightroom` and `<dir>/lightcraft`
+//! `SHOTSEER_TEST_EDITORS=<dir>` (tests): the editors are `<dir>/lightroom` and `<dir>/lightcraft`
 //! programs if present, run with the files as arguments; nothing else is looked at.
 
 use anyhow::{Context, Result, bail};
@@ -90,7 +90,7 @@ pub fn installed() -> Vec<Installed> {
 }
 
 fn find(e: Editor) -> Option<Launch> {
-    if let Some(dir) = std::env::var_os("SIFTSHOT_TEST_EDITORS") {
+    if let Some(dir) = std::env::var_os("SHOTSEER_TEST_EDITORS") {
         let p = Path::new(&dir).join(e.id());
         return p.is_file().then_some(Launch::Program(p));
     }

@@ -74,10 +74,10 @@ pub enum Naming {
 pub struct Include {
     /// Camera, lens and exposure settings.
     pub camera: bool,
-    /// Title, caption, creator and copyright (the photo's IPTC in Siftshot).
+    /// Title, caption, creator and copyright (the photo's IPTC in Shotseer).
     pub caption: bool,
     pub keywords: bool,
-    /// The IPTC place (sublocation, city, state, country). Siftshot never writes GPS into exports.
+    /// The IPTC place (sublocation, city, state, country). Shotseer never writes GPS into exports.
     pub location: bool,
 }
 
@@ -488,7 +488,7 @@ fn exif(photo: &Path, inc: Include) -> little_exif::metadata::Metadata {
             md.set_tag(ExifTag::ImageDescription(v));
         }
     }
-    md.set_tag(ExifTag::Software("siftshot".into()));
+    md.set_tag(ExifTag::Software("shotseer".into()));
     md
 }
 

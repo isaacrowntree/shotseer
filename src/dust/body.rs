@@ -116,7 +116,7 @@ pub fn build(days: &[DayDust]) -> Vec<BodyMap> {
     maps
 }
 
-/// Every cached day result of a library's state folder (`.siftshot`), current version only.
+/// Every cached day result of a library's state folder (`.shotseer`), current version only.
 pub fn cached_days(state: &Path) -> Vec<DayDust> {
     let dir = state.join(format!("dust-v{VERSION}"));
     let mut out: Vec<DayDust> = std::fs::read_dir(dir)

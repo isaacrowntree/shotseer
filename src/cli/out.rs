@@ -100,15 +100,15 @@ macro_rules! codes {
 
 codes! {
     Usage => Usage, "usage", "The arguments don't parse or don't make sense together (see --help).";
-    NoLibrary => Usage, "no_library", "No library was given and none is set: pass --library/--photos, or choose one in Siftshot ▸ Settings.";
-    NotALibrary => Usage, "not_a_library", "The folder isn't a Siftshot library (no .siftshot folder), or isn't plugged in.";
+    NoLibrary => Usage, "no_library", "No library was given and none is set: pass --library/--photos, or choose one in Shotseer ▸ Settings.";
+    NotALibrary => Usage, "not_a_library", "The folder isn't a Shotseer library (no .shotseer folder), or isn't plugged in.";
     NotFound => Usage, "not_found", "A file, collection, person, tool or job named in the arguments doesn't exist.";
     NoCard => CantRun, "no_card", "No camera card is inserted (or several are, and none was named).";
     NoSpace => CantRun, "no_space", "Not enough free space on the destination.";
     NoHardware => CantRun, "no_hardware", "A tool can't run on this machine (missing hardware or model; the message says which).";
-    NoModels => CantRun, "no_models", "The local AI models (or another component the command needs) aren't installed: siftshot components --install.";
+    NoModels => CantRun, "no_models", "The local AI models (or another component the command needs) aren't installed: shotseer components --install.";
     CatalogOpen => CantRun, "catalog_open", "Lightroom has the catalog open (a .lrcat.lock beside it) and the command would change it: quit Lightroom, then run it again.";
-    NotInstalled => CantRun, "not_installed", "The app the command hands photos to (Lightroom Classic, LightCraft) isn't installed here: siftshot editors lists what is.";
+    NotInstalled => CantRun, "not_installed", "The app the command hands photos to (Lightroom Classic, LightCraft) isn't installed here: shotseer editors lists what is.";
     NotSignedIn => CantRun, "not_signed_in", "Not signed in to the site, or the site refused the sign-in.";
     Unreachable => CantRun, "unreachable", "A computer or site the command needs isn't reachable.";
     NeedsConfirmation => Refused, "needs_confirmation", "The command would ask before changing things and can't (no terminal, or --json): pass --yes.";

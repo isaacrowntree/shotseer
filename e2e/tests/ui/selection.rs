@@ -70,7 +70,7 @@ async fn shift_click_range_then_p(c: &mut Ctx) {
     s.shot("17-range-picked").await;
     s.press("Mod+z").await;
     s.wait_js(&picks, 5, |v| v == &json!([])).await;
-    s.press(if s.route.platform == siftshot_e2e::Platform::Mac { "Mod+Shift+z" } else { "Ctrl+y" }).await;
+    s.press(if s.route.platform == shotseer_e2e::Platform::Mac { "Mod+Shift+z" } else { "Ctrl+y" }).await;
     s.wait_js(&picks, 5, |v| v == &json!([0, 1, 2, 3, 5])).await;
     s.press("u").await;
     s.wait_js(&picks, 5, |v| v == &json!([])).await;

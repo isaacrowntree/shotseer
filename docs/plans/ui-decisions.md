@@ -24,7 +24,7 @@ of its burst") show as a hollow dot labelled Suggested, never ★, never counted
 **D4. Keys** (ADR 0011; Lightroom Classic defaults unless listed):
 - Tab is never a shortcut (keyboard navigation). Side panels: F7 (left: sidebar) and F8 (right: inspector/develop),
   as in Lightroom.
-- Backspace/Delete do nothing (Lightroom deletes; siftshot never deletes from a shortcut). Back = Alt+← (Windows),
+- Backspace/Delete do nothing (Lightroom deletes; shotseer never deletes from a shortcut). Back = Alt+← (Windows),
   ⌘[ (Mac); Forward = Alt+→ / ⌘]. The one exception (stream DUST2, J5-11): in Edit's Spot tool they remove the
   selected hand spot, as in Lightroom (an undoable edit; never a file).
 - G grid, E loupe, D develop (no toggling), R crop, Z zoom, F full screen, `\` before.

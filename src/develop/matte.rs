@@ -14,8 +14,8 @@
 //! clamped, as a GL texture does. It is computed once per photo from the camera's picture, lifted
 //! where dark (`autoface::lift`; the same frame for every render, so thumbnails, the Edit view and
 //! exports agree), with Vision's accurate person segmentation, and cached by content in
-//! `<cache>/siftshot/matte/v1` ([`for_photo`]). Off a Mac there is none: a `people` mask lifts
-//! its ellipses only, as before. `SIFTSHOT_TEST_MATTE=<png>` gives every photo that matte (tests).
+//! `<cache>/shotseer/matte/v1` ([`for_photo`]). Off a Mac there is none: a `people` mask lifts
+//! its ellipses only, as before. `SHOTSEER_TEST_MATTE=<png>` gives every photo that matte (tests).
 
 use super::Geometry;
 use image::GrayImage;
@@ -380,9 +380,9 @@ pub fn pop_hold(person: f32, dark: f32) -> f32 {
 }
 
 fn cache_dir() -> PathBuf {
-    std::env::var_os("SIFTSHOT_MATTE_CACHE")
+    std::env::var_os("SHOTSEER_MATTE_CACHE")
         .map(PathBuf::from)
-        .unwrap_or_else(|| dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("siftshot").join("matte"))
+        .unwrap_or_else(|| dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("shotseer").join("matte"))
         .join(format!("v{VERSION}"))
 }
 
@@ -399,7 +399,7 @@ static MEMORY: Mutex<Option<HashMap<String, Option<Arc<Matte>>>>> = Mutex::new(N
 pub fn for_photo(file: &Path) -> Option<Arc<Matte>> {
     let file = super::edit_key(file);
     let aspect = super::subjects::aspect_of(&file)?;
-    if let Some(p) = std::env::var_os("SIFTSHOT_TEST_MATTE") {
+    if let Some(p) = std::env::var_os("SHOTSEER_TEST_MATTE") {
         // Already a matte (red; green the surroundings' darkness), stretched to the photo by fractions.
         let _ = aspect;
         return Some(Arc::new(Matte::from_rgb(&image::open(p).ok()?.to_rgb8())));
@@ -444,7 +444,7 @@ pub fn for_photo(file: &Path) -> Option<Arc<Matte>> {
 fn compute(file: &Path, aspect: f32) -> Option<Option<Matte>> {
     #[cfg(target_os = "macos")]
     {
-        if matches!(std::env::var("SIFTSHOT_FACES").as_deref(), Ok("onnx") | Ok("off")) || !crate::faces::vision::available() {
+        if matches!(std::env::var("SHOTSEER_FACES").as_deref(), Ok("onnx") | Ok("off")) || !crate::faces::vision::available() {
             return None;
         }
         let d = super::decode_base(file, 1024, super::Base::Camera)?;

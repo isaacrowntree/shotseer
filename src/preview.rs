@@ -57,7 +57,7 @@ pub fn embedded(path: &Path, want: u32) -> Option<Preview> {
     if have > 0 && (have >= want || want == 0) || crate::media::confirmed(path) == Some(crate::media::Format::Dng) {
         return own;
     }
-    // Files whose previews Siftshot's TIFF walk doesn't find, or finds only a thumbnail of (Canon CR3, Fujifilm
+    // Files whose previews Shotseer's TIFF walk doesn't find, or finds only a thumbnail of (Canon CR3, Fujifilm
     // RAF, Panasonic RW2's JpgFromRaw): LightCraft's craft-raw reads them, the whole file once.
     let bytes = std::fs::read(path).ok()?;
     let theirs = if want > 0 { craft_raw::embedded_jpeg_preview_covering(&bytes, want) } else { craft_raw::embedded_jpeg_preview(&bytes) };
@@ -65,7 +65,7 @@ pub fn embedded(path: &Path, want: u32) -> Option<Preview> {
     if big(&theirs) > have { theirs } else { own }
 }
 
-/// [`embedded`] through Siftshot's own TIFF walk: IFDs, SubIFDs and JPEGInterchangeFormat, a few reads.
+/// [`embedded`] through Shotseer's own TIFF walk: IFDs, SubIFDs and JPEGInterchangeFormat, a few reads.
 fn own_embedded(path: &Path, want: u32) -> Option<Preview> {
     let (mut r, t) = open_tiff(path)?;
     let mut todo: Vec<u32> = vec![t.ifd0];
@@ -332,7 +332,7 @@ pub fn undecodable(path: &Path) -> Option<&'static str> {
     }
     let bytes = std::fs::read(path).ok()?;
     matches!(craft_heif::probe(&bytes), Err(craft_heif::Error::Unsupported(_)))
-        .then_some("Siftshot can't show this kind of HEIF photo yet. It's imported and kept; open it in another app.")
+        .then_some("Shotseer can't show this kind of HEIF photo yet. It's imported and kept; open it in another app.")
 }
 
 /// `C0001M01.XML` → `C0001.MP4` beside it.
@@ -342,7 +342,7 @@ fn video_for_sidecar(xml: &Path) -> Option<PathBuf> {
     ["MP4", "mp4", "MOV", "mov"].iter().map(|e| xml.with_file_name(format!("{base}.{e}"))).find(|p| p.is_file())
 }
 
-/// Clips copied into a library carry their card thumbnail in `.siftshot/thumbs`.
+/// Clips copied into a library carry their card thumbnail in `.shotseer/thumbs`.
 fn library_video_thumb(video: &Path) -> Option<PathBuf> {
     video
         .ancestors()

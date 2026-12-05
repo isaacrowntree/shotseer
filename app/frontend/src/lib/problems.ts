@@ -8,10 +8,10 @@ export type { Problem, ProblemKind };
 /** Each kind of trouble in words: what it means, and what to do. `Said` and `Other` aren't here:
  *  a said problem is its own sentence; another one is the action that failed, with Details. */
 const KIND_WORDS: Partial<Record<ProblemKind, { why: string; todo: string }>> = {
-  offline: { why: "Siftshot couldn't reach the network.", todo: "Check the connection, then Try again." },
+  offline: { why: "Shotseer couldn't reach the network.", todo: "Check the connection, then Try again." },
   stalled: { why: "It stopped: nothing arrived for a while.", todo: "Check the connection, then Try again." },
   space: { why: "The disk is full.", todo: "Free some space, then Try again." },
-  denied: { why: "Siftshot wasn't allowed to do it (permissions, a read-only drive or security software).", todo: "Check the drive and your security software, then Try again." },
+  denied: { why: "Shotseer wasn't allowed to do it (permissions, a read-only drive or security software).", todo: "Check the drive and your security software, then Try again." },
   missing: { why: "A file or drive it needs isn't there any more.", todo: "Reconnect the drive, or Try again if it moved." },
   busy: { why: "Something else is using the file.", todo: "Close the other app, then Try again." },
   damaged: { why: "The data was damaged on the way.", todo: "Try again." },

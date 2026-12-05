@@ -9,7 +9,7 @@ fn main() {
     for a in std::env::args().skip(1).map(PathBuf::from) {
         if a.is_dir() {
             let mut v: Vec<_> =
-                std::fs::read_dir(&a).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| siftshot::preview::is_heif(p)).collect();
+                std::fs::read_dir(&a).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| shotseer::preview::is_heif(p)).collect();
             v.sort();
             files.extend(v);
         } else {
@@ -19,7 +19,7 @@ fn main() {
     for f in files {
         let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let t = Instant::now();
-        let Some(h) = siftshot::heif::decode(&f, 2048) else {
+        let Some(h) = shotseer::heif::decode(&f, 2048) else {
             let why = std::fs::read(&f).map(|b| craft_heif::decode(&b, &craft_heif::Options::default()).err());
             println!("{name}: craft-heif FAILED: {why:?}");
             continue;
@@ -27,7 +27,7 @@ fn main() {
         let ms = t.elapsed().as_millis();
         print!("{name}: {}x{} hdr {} gain {} in {ms} ms", h.image.width(), h.image.height(), h.hdr, h.gain.is_some());
         #[cfg(target_os = "macos")]
-        if let Some((a, o)) = siftshot::apple::imageio::decode(&f, 2048) {
+        if let Some((a, o)) = shotseer::apple::imageio::decode(&f, 2048) {
             if a.dimensions() == h.image.dimensions() {
                 let (mut sum, mut worst, mut n) = (0u64, 0u8, 0u64);
                 for (p, q) in h.image.pixels().zip(a.pixels()) {

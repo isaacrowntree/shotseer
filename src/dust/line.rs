@@ -176,7 +176,7 @@ impl Stack {
             // streaks along a stack's seams are not.
             let md = comp.iter().map(|&i| a.d[i] - b.d[i]).sum::<f32>() / n;
             let mq = comp.iter().map(|&i| q[i]).sum::<f32>() / n / mad.max(0.05);
-            if std::env::var_os("SIFTSHOT_DUST_DEBUG").is_some() {
+            if std::env::var_os("SHOTSEER_DUST_DEBUG").is_some() {
                 eprintln!("dust line: at {mx:.0},{my:.0} length {length:.0} px, {} px, mean depth {md:.4}, mean q {mq:.1}", comp.len());
             }
             if pts.len() >= 3 && md < -0.015 && mq < -8.0 {

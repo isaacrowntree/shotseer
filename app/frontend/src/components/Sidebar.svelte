@@ -38,7 +38,7 @@
 </script>
 
 <aside class="sidebar chrome" class:on-stage={stage} aria-label="Sources">
-  <div class="brand"><img src="/logo.svg" alt="" width="22" height="22" /><span>Siftshot</span>{#if platform === "linux"}<span class="grow"></span><ReachBadge />{/if}</div>
+  <div class="brand"><img src="/logo.svg" alt="" width="22" height="22" /><span>Shotseer</span>{#if platform === "linux"}<span class="grow"></span><ReachBadge />{/if}</div>
   <nav bind:this={nav} class:more onscroll={edge}>
     <Panel id="devices" title="Devices">
       <ul id="cards" class="nav-list">
@@ -134,13 +134,13 @@
   </nav>
   {#if people.progress}
     {@const [d, t] = people.progress}
-    <div class="ai" title="Siftshot is looking for faces in your photos, on this computer.">
+    <div class="ai" title="Shotseer is looking for faces in your photos, on this computer.">
       <span>Finding people {fmtN(d)} / {fmtN(t)}</span><div class="bar"><i style:width={`${(100 * d) / Math.max(t, 1)}%`}></i></div>
     </div>
   {/if}
   {#if app.ai.progress}
     {@const [d, t] = app.ai.progress}
-    <div class="ai" title="Siftshot is analysing your photos on this computer for search, tags and suggestions.">
+    <div class="ai" title="Shotseer is analysing your photos on this computer for search, tags and suggestions.">
       <span>Analysing photos {fmtN(d)} / {fmtN(t)}</span><div class="bar"><i style:width={`${(100 * d) / Math.max(t, 1)}%`}></i></div>
     </div>
   {/if}

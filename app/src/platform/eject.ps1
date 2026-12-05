@@ -1,4 +1,4 @@
-# Eject a card reader's volume on Windows (run by Siftshot with __LETTER__ replaced by the drive letter).
+# Eject a card reader's volume on Windows (run by Shotseer with __LETTER__ replaced by the drive letter).
 # Removable readers get the shell's Eject verb. Readers that report as fixed disks (e.g. ProGrade
 # CFexpress/SD) have no Eject verb, so this asks Plug and Play to eject the reader's USB device, like
 # "Safely Remove Hardware". Prints "ejected" once the volume is gone, else "busy".

@@ -17,10 +17,10 @@ expected steps, a walkthrough, a findings table (id, severity, evidence, fix, ow
 | 8 | Travel and sync | [08-travel-sync.md](08-travel-sync.md) | 18 | **Freeing travel copies deletes keywords/captions**; "all sent" after a stopped send |
 | 9 | Tidy and reclaim space | [09-tidy.md](09-tidy.md) | 16 | **Originals on other drives deleted, backup skipped, unsaid**; Undo unreachable and overwrites the LR catalog |
 | 10 | Organise | [10-organise.md](10-organise.md) | 22 | No day rename (Finder renames orphan marks/edits); LR catalog never set |
-| 11 | Video clips | [11-video.md](11-video.md) | 15 | Clip marks never leave siftshot; no ffprobe → nothing plays; proxies/LRF skipped yet "safe" |
+| 11 | Video clips | [11-video.md](11-video.md) | 15 | Clip marks never leave shotseer; no ffprobe → nothing plays; proxies/LRF skipped yet "safe" |
 | 12 | Keep it healthy | [12-health.md](12-health.md) | 21 | Stalled download locks the app; update offers vanish; no Windows log or Report a Problem |
 | 13 | Keyboard and accessibility | [13-keyboard-a11y.md](13-keyboard-a11y.md) | 17 | Screen readers can't cull on Windows; `e.key` matching breaks ⌥ and AltGr layouts |
-| 14 | Automate with the CLI | [14-cli.md](14-cli.md) | 13 | `siftshot` opens the app on Windows; unattended first import switches photos off and exits 0 |
+| 14 | Automate with the CLI | [14-cli.md](14-cli.md) | 13 | `shotseer` opens the app on Windows; unattended first import switches photos off and exits 0 |
 
 ## What cuts across the jobs
 
@@ -33,7 +33,7 @@ expected steps, a walkthrough, a findings table (id, severity, evidence, fix, ow
    tether diagnostics and component states exist in Rust but have no visible entry, no status, or a dead-end message.
 3. **Honest status everywhere.** Verdicts, sync results, tether state, update offers and component failures must say
    what is true now and offer the next step (D10), and stay visible until dealt with (no 9 s toasts for decisions).
-4. **One path per job.** Picks → shared, card → safe → ejected, laptop → home → freed, Lightroom ⇄ siftshot: each needs
+4. **One path per job.** Picks → shared, card → safe → ejected, laptop → home → freed, Lightroom ⇄ shotseer: each needs
    one obvious flow with a finish line (Day done, Import done, Sync done).
 5. **First run and recovery have no owner** in the UI plan: new stream ONBOARD.
 

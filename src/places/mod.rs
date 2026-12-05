@@ -247,7 +247,7 @@ pub struct Tagging {
     pub outcome: Outcome,
     /// The place found from its GPS.
     pub place: Option<Place>,
-    /// The place it already had ("Sydney, Australia") and who set it ("Siftshot", "its sidecar",
+    /// The place it already had ("Sydney, Australia") and who set it ("Shotseer", "its sidecar",
     /// "the photo itself").
     pub existing: Option<String>,
     pub existing_from: Option<String>,
@@ -275,7 +275,7 @@ fn others_place(path: &Path) -> Option<(String, &'static str)> {
 }
 
 /// Name each photo's place from its GPS, never over a place it has (yours or another app's).
-/// `dry_run` writes nothing. Photos outside a Siftshot library are reported, not written.
+/// `dry_run` writes nothing. Photos outside a Shotseer library are reported, not written.
 pub fn tag_many(photos: &[PathBuf], gaz: &Gazetteer, dry_run: bool) -> Result<Vec<Tagging>> {
     let mut iptc_of: HashMap<PathBuf, HashMap<String, crate::library::Iptc>> = HashMap::new();
     let mut out = Vec::with_capacity(photos.len());
@@ -289,7 +289,7 @@ pub fn tag_many(photos: &[PathBuf], gaz: &Gazetteer, dry_run: bool) -> Result<Ve
         .unwrap_or_default();
         let mut t =
             Tagging { path: photo.display().to_string(), outcome: Outcome::NoGps, place: None, existing: None, existing_from: None };
-        let existing = has_place(&mine).map(|p| (p, "Siftshot")).or_else(|| others_place(photo));
+        let existing = has_place(&mine).map(|p| (p, "Shotseer")).or_else(|| others_place(photo));
         let place = gps_of(photo).map(|g| gaz.locate(g, TAG_KM));
         t.outcome = match (&existing, &place) {
             (Some(_), _) => Outcome::HasPlace,

@@ -1,10 +1,10 @@
 //! Coverage list (E-A2): the people who must appear in a shoot, named beforehand (from People, or
 //! typed or pasted per shoot), and who still has no sharp, eyes-open keeper. It works during
 //! tethering (each batch re-checks the day), after import, and from the CLI
-//! (`siftshot coverage <day> --json`), offline.
+//! (`shotseer coverage <day> --json`), offline.
 //!
-//! The lists are kept per day folder in `<library>/.siftshot/coverage.json` (registered with
-//! `photo_state` as `CoverageLists`, so a day renamed in Siftshot keeps its list). Who is in a photo
+//! The lists are kept per day folder in `<library>/.shotseer/coverage.json` (registered with
+//! `photo_state` as `CoverageLists`, so a day renamed in Shotseer keeps its list). Who is in a photo
 //! comes from People's named faces; eyes and focus from the cull's face measurements of the same
 //! face (boxes matched by overlap) and its verdicts.
 

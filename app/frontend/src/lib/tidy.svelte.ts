@@ -107,7 +107,7 @@ export class TidyFeature {
     this.heldAsked = true;
     this.app.confirm = {
       title: "Lightroom already has these photos",
-      body: "Siftshot didn't create a sidecar (.xmp) for them yet: if Lightroom then reads metadata from files, work that lives only in its catalog could be replaced. In Lightroom, first select them and use Metadata › Save Metadata to Files. Your marks are safe in Siftshot either way.",
+      body: "Shotseer didn't create a sidecar (.xmp) for them yet: if Lightroom then reads metadata from files, work that lives only in its catalog could be replaced. In Lightroom, first select them and use Metadata › Save Metadata to Files. Your marks are safe in Shotseer either way.",
       items: [],
       go: "Write sidecars anyway",
       onGo: () => this.heldChoice(true),

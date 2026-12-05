@@ -85,7 +85,7 @@
   <div class="empty">
     <div class="frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
     <h2>{p?.dest ? `Nothing in ${stream} yet` : `Choose where ${stream} go`}</h2>
-    <p id="library-empty-hint">{p?.dest ? `Insert a camera card (or plug in a card reader) and it appears under Devices on the left. Siftshot copies it into ${p.dest}, one folder per shooting day.` : "Open Settings to pick a folder. Siftshot files everything by the day it was shot."}</p>
+    <p id="library-empty-hint">{p?.dest ? `Insert a camera card (or plug in a card reader) and it appears under Devices on the left. Shotseer copies it into ${p.dest}, one folder per shooting day.` : "Open Settings to pick a folder. Shotseer files everything by the day it was shot."}</p>
     {#if !p?.dest}<button class="btn primary" type="button" onclick={() => (app.settingsOpen = "library")}>Open Settings</button>
     {:else}<div class="acts"><button class="btn" type="button" id="library-open-folder" onclick={openFolder}>Open a folder…</button>
       {#if app.tidy.old?.dumps.length}<button class="btn" type="button" onclick={() => app.tidy.show()}>Tidy {app.tidy.old.dumps.length} old camera folders</button>{/if}</div>{/if}

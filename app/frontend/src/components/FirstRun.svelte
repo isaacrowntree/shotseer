@@ -65,7 +65,7 @@
     }
   }
   async function chooseNew() {
-    const p = await commands.pickFolder("Where should Siftshot keep your photos?", work.photos.dest);
+    const p = await commands.pickFolder("Where should Shotseer keep your photos?", work.photos.dest);
     if (p) { work.photos.dest = p; found = null; }
   }
   async function chooseVideos() {
@@ -180,7 +180,7 @@
 
   <div class="body">
     {#if step === "welcome"}
-      <h1 class="moment">Welcome to Siftshot</h1>
+      <h1 class="moment">Welcome to Shotseer</h1>
       <p class="lead">A few quick choices and you're ready; you can change any of them later in Settings ({kbd("settings")}).</p>
       <ul class="points">
         <li><b>Copies your camera cards</b> into a folder per shooting day, and checks every copy. It never deletes or changes anything on the card.</li>
@@ -202,7 +202,7 @@
       <div class="choices" role="radiogroup" aria-label="Library">
         <label class="choice" class:on={mode === "new"}>
           <input type="radio" name="lib" id="fr-lib-new" checked={mode === "new"} onchange={useNew} />
-          <span><b>Start a new library</b><span class="muted">A Siftshot folder of its own; nothing else in your Pictures folder is touched.</span></span>
+          <span><b>Start a new library</b><span class="muted">A Shotseer folder of its own; nothing else in your Pictures folder is touched.</span></span>
         </label>
         {#if mode === "new"}
           <div class="sub">
@@ -212,7 +212,7 @@
         {/if}
         <label class="choice" class:on={mode === "existing"}>
           <input type="radio" name="lib" id="fr-lib-existing" checked={mode === "existing"} onchange={chooseExisting} />
-          <span><b>Use a folder I already have</b><span class="muted">Your photos stay where they are; new imports join them. Already used Siftshot? Choose its library folder: flags, edits and search come with it.</span></span>
+          <span><b>Use a folder I already have</b><span class="muted">Your photos stay where they are; new imports join them. Already used Shotseer? Choose its library folder: flags, edits and search come with it.</span></span>
         </label>
         {#if mode === "existing" || mode === "lightroom"}
           <div class="sub">
@@ -221,7 +221,7 @@
             {#if lookError}<span class="hint err">{lookError}</span>{/if}
             {#if found}
               <p class="found" id="fr-found">
-                {#if found.siftshot}This is a Siftshot library: its flags, stars, edits and search index come with it.<br />{/if}
+                {#if found.shotseer}This is a Shotseer library: its flags, stars, edits and search index come with it.<br />{/if}
                 Found {plural(found.photos, "photo")}{found.clips ? ` and ${plural(found.clips, "clip")}` : ""} in {plural(found.folders, "folder")}{years ? `, ${years}` : ""}.
                 {#if found.layout_words}Organised {found.layout_words}: new imports will follow that layout.{:else if found.photos}Its folders don't share one layout, so new imports go into Year / Date folders.{/if}
                 {#if found.camera_folders}<br />{plural(found.camera_folders, "camera folder")} (like 100MSDCF) can be sorted into day folders later, from Tidy up › Old imports.{/if}
@@ -234,7 +234,7 @@
           {@const top = cat.folders[0]}
           <label class="choice" class:on={mode === "lightroom" && work.photos.dest === top[0]}>
             <input type="radio" name="lib" data-catalog={cat.catalog} data-folder={top[0]} checked={mode === "lightroom" && work.photos.dest === top[0]} onchange={() => useCatalog(top[0])} />
-            <span><b>Use my Lightroom Classic folder</b><span class="muted">“{cat.name}” keeps {fmtN(top[1])} photos in {top[0]}. Siftshot files new shoots there, and Lightroom reads your picks and stars from the sidecars (Metadata › Read Metadata from Files).</span></span>
+            <span><b>Use my Lightroom Classic folder</b><span class="muted">“{cat.name}” keeps {fmtN(top[1])} photos in {top[0]}. Shotseer files new shoots there, and Lightroom reads your picks and stars from the sidecars (Metadata › Read Metadata from Files).</span></span>
           </label>
         {/each}
       </div>
@@ -244,7 +244,7 @@
 
     {:else if step === "backup"}
       <h1>Keep a second copy?</h1>
-      <p>Until you format the card, it's often the only other copy of a shoot. Siftshot can copy every import to a second drive as well, and checks that copy too.</p>
+      <p>Until you format the card, it's often the only other copy of a shoot. Shotseer can copy every import to a second drive as well, and checks that copy too.</p>
       <div class="row">
         <span class="lbl">Backup drive</span>
         <PathButton path={work.photos.backup ?? null} placeholder="No backup" action={work.photos.backup ? "Change" : "Choose…"} onpick={chooseBackup} />
@@ -255,17 +255,17 @@
 
     {:else if step === "ready"}
       <h1>Stay ready for cards</h1>
-      <p>Siftshot notices a card the moment it goes in, as long as it's running.</p>
+      <p>Shotseer notices a card the moment it goes in, as long as it's running.</p>
       <label class="check"><input type="checkbox" id="fr-autostart" bind:checked={autostart} disabled={!app.info?.autostart_possible} />
         {os.openAtLogin}, so cards are noticed after a restart</label>
       {#if !app.info?.autostart_possible}<span class="hint">{os.loginNeedsInstall}</span>{/if}
       {#if app.info?.autostart_note}<span class="hint">{app.info.autostart_note}</span>{/if}
       <p class="where" id="fr-tray-hint">{app.info?.tray_hint}</p>
-      {#if platform === "mac"}<p class="muted">The first time a card goes in, macOS asks whether Siftshot may read removable volumes: choose Allow, or the card won't show up.</p>{/if}
+      {#if platform === "mac"}<p class="muted">The first time a card goes in, macOS asks whether Shotseer may read removable volumes: choose Allow, or the card won't show up.</p>{/if}
 
     {:else}
       <h1>Optional downloads</h1>
-      <p>Siftshot works without these. Pick what you want: they download in the background while you use Siftshot, and you can add or remove them later in Settings › Updates & components.</p>
+      <p>Shotseer works without these. Pick what you want: they download in the background while you use Shotseer, and you can add or remove them later in Settings › Updates & components.</p>
       {#if c.checking && !c.rows}<div class="loading"><div class="spinner"></div>Checking what's available…</div>{/if}
       {#if offline}<p class="banner" id="fr-offline">You're offline, or the download sites can't be reached. Carry on without them and install them later from Settings › Updates & components. <button class="link" type="button" onclick={() => c.check()}>Try again</button></p>{/if}
       <ul class="dl">
@@ -290,7 +290,7 @@
     {#if at > 0}<button class="btn" type="button" onclick={back} disabled={saving}>Back</button>{/if}
     <span class="spacer"></span>
     {#if step === "downloads"}
-      <button class="btn" type="button" id="fr-skip" onclick={() => finish(false)} disabled={saving}>{chosen.length ? "Not now" : "Start using Siftshot"}</button>
+      <button class="btn" type="button" id="fr-skip" onclick={() => finish(false)} disabled={saving}>{chosen.length ? "Not now" : "Start using Shotseer"}</button>
       {#if chosen.length}<button class="btn primary" type="button" id="fr-finish" onclick={() => finish(true)} disabled={saving}>Download {gb(total)} and start</button>{/if}
     {:else}
       <button class="btn primary" type="button" id="fr-next" onclick={next} disabled={looking || !work.photos.dest}>{step === "backup" && !work.photos.backup ? "Skip for now" : "Continue"}</button>

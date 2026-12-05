@@ -4,7 +4,7 @@
 //! JPEGs (7008 px: a 33 MP Sony's embedded preview) with known specks, EXIF f-number and shot time,
 //! then `cargo run --release --example dustbench -- run <dir>` runs `dust::day` on them (no cache) and
 //! prints the time and what it found against the truth. Peak memory: run it under `/usr/bin/time -l`
-//! (macOS) or `/usr/bin/time -v` (Linux). Real photos: `siftshot dust <day> --no-save` the same way.
+//! (macOS) or `/usr/bin/time -v` (Linux). Real photos: `shotseer dust <day> --no-save` the same way.
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 use image::RgbImage;
 use rayon::prelude::*;
@@ -69,7 +69,7 @@ fn photo(seed: u64, w: u32, h: u32, fnum: f32) -> RgbImage {
             for &(sx, sy, r, a) in &specks {
                 let d2 = (fx - sx).powi(2) + (fy - sy).powi(2);
                 if d2 < (4.0 * r).powi(2) {
-                    l *= (-a * siftshot::dust::profile(d2.sqrt() / r, 1.0)).exp();
+                    l *= (-a * shotseer::dust::profile(d2.sqrt() / r, 1.0)).exp();
                 }
             }
             let mut enc = |v: f32| {
@@ -97,7 +97,7 @@ fn main() {
                 let fnum = [8.0, 11.0, 2.8, 8.0, 5.6, 2.0][i as usize % 6];
                 let img = photo(i, w, h, fnum);
                 let p = dir.join(format!("DSC{:05}.JPG", 1000 + i));
-                std::fs::write(&p, siftshot::preview::encode_jpeg(&img, 92).unwrap()).unwrap();
+                std::fs::write(&p, shotseer::preview::encode_jpeg(&img, 92).unwrap()).unwrap();
                 use little_exif::exif_tag::ExifTag;
                 use little_exif::rational::uR64;
                 let mut md = little_exif::metadata::Metadata::new();
@@ -111,7 +111,7 @@ fn main() {
         }
         Some("run") => {
             let t = Instant::now();
-            let d = siftshot::dust::day(dir, None, false).unwrap();
+            let d = shotseer::dust::day(dir, None, false).unwrap();
             let el = t.elapsed();
             for b in &d.bodies {
                 println!("{} ({} photos): {} specks", b.body, b.photos, b.specks.len());

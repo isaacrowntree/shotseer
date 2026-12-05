@@ -6,7 +6,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 publish = false
-description = "siftshot's project tasks: `cargo xtask help`"
+description = "shotseer's project tasks: `cargo xtask help`"
 
 [lints]
 workspace = true

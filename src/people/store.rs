@@ -1,4 +1,4 @@
-//! People per library, in SQLite (`<library>/.siftshot/people.db`, beside the AI index): the
+//! People per library, in SQLite (`<library>/.shotseer/people.db`, beside the AI index): the
 //! faces found in each photo (box, the aligned crop, the identity vector and which model made
 //! it), the persons they're grouped into, and the user's corrections. Photos are only read.
 
@@ -634,7 +634,7 @@ mod tests {
         forget_all(d.path()).unwrap();
         assert!(!Store::path(d.path()).exists());
         assert!(
-            std::fs::read_dir(d.path().join(".siftshot"))
+            std::fs::read_dir(d.path().join(".shotseer"))
                 .unwrap()
                 .flatten()
                 .all(|e| !e.file_name().to_string_lossy().starts_with("people"))

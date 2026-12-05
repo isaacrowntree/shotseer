@@ -19,7 +19,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub enum Refusal {
     /// The right user name with a wrong password.
     WrongPassword,
-    /// A user name siftshot doesn't expect (what the camera sent).
+    /// A user name shotseer doesn't expect (what the camera sent).
     UnknownUser(String),
 }
 

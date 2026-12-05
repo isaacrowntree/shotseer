@@ -3,7 +3,7 @@
 //! macOS: ImageIO, which hands baseline JPEGs to the Apple Silicon media engine and scales in the
 //! DCT (`kCGImageSourceSubsampleFactor` 2): a 33 MP preview in ~30 ms of mostly idle CPU, about
 //! a fifth of the CPU time of the Rust decoder. Everywhere else, and whenever ImageIO declines
-//! (or `SIFTSHOT_CPU_DECODE` is set, for tests and comparisons), `jpeg-decoder` with DCT scaling:
+//! (or `SHOTSEER_CPU_DECODE` is set, for tests and comparisons), `jpeg-decoder` with DCT scaling:
 //! the same pixels within the decoders' rounding, the same size. Windows can gain the same
 //! through WIC's scaled decode later (see docs/research/dust/README.md); until then it takes the
 //! CPU path, which is what it always did.
@@ -17,7 +17,7 @@ pub fn half_jpeg(bytes: &[u8]) -> Option<RgbImage> {
     let (w, h) = crate::preview::jpeg_size(bytes)?;
     let (tw, th) = (w.div_ceil(2), h.div_ceil(2));
     #[cfg(target_os = "macos")]
-    if std::env::var_os("SIFTSHOT_CPU_DECODE").is_none()
+    if std::env::var_os("SHOTSEER_CPU_DECODE").is_none()
         && let Some(img) = imageio::half(bytes, tw.max(th))
         && img.width().abs_diff(tw) <= 1
         && img.height().abs_diff(th) <= 1
@@ -29,7 +29,7 @@ pub fn half_jpeg(bytes: &[u8]) -> Option<RgbImage> {
 
 /// Which decoder `half_jpeg` uses here (for reports).
 pub fn route() -> &'static str {
-    if cfg!(target_os = "macos") && std::env::var_os("SIFTSHOT_CPU_DECODE").is_none() { "ImageIO (hardware)" } else { "jpeg-decoder (CPU)" }
+    if cfg!(target_os = "macos") && std::env::var_os("SHOTSEER_CPU_DECODE").is_none() { "ImageIO (hardware)" } else { "jpeg-decoder (CPU)" }
 }
 
 #[cfg(target_os = "macos")]
@@ -112,7 +112,7 @@ mod imageio {
         fn take() -> Slot {
             let mut n = BUSY.lock().unwrap_or_else(|e| e.into_inner());
             static MAX: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-            let max = *MAX.get_or_init(|| std::env::var("SIFTSHOT_HW_DECODES").ok().and_then(|v| v.parse().ok()).unwrap_or(SLOTS).max(1));
+            let max = *MAX.get_or_init(|| std::env::var("SHOTSEER_HW_DECODES").ok().and_then(|v| v.parse().ok()).unwrap_or(SLOTS).max(1));
             while *n >= max {
                 n = FREED.wait(n).unwrap_or_else(|e| e.into_inner());
             }

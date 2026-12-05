@@ -6,7 +6,7 @@
 //! URL: tile://localhost/<z>/<x>/<y>
 
 use crate::prelude::*;
-use siftshot::places::{self, tiles};
+use shotseer::places::{self, tiles};
 use tauri::UriSchemeResponder;
 use tauri::http::{Request, Response};
 
@@ -58,7 +58,7 @@ pub(crate) struct MapPoints {
 pub(crate) async fn map_points() -> Res<MapPoints> {
     tauri::async_runtime::spawn_blocking(|| {
         let lib = photo_library().ok_or("Set a photo library first")?;
-        let cat = siftshot::catalog::Catalog::refresh_in(&siftshot::catalog::default_dir(), &lib).map_err(err)?;
+        let cat = shotseer::catalog::Catalog::refresh_in(&shotseer::catalog::default_dir(), &lib).map_err(err)?;
         let g = places::gazetteer();
         let shots = cat.shots();
         let points = shots
@@ -104,7 +104,7 @@ pub(crate) async fn map_shots(groups: Vec<Vec<String>>) -> Res<Vec<Shot>> {
                 Some(make_shot(&first.group, &refs))
             })
             .collect();
-        siftshot::browse::fill_marks(&mut shots);
+        shotseer::browse::fill_marks(&mut shots);
         Ok(shots)
     })
     .await
@@ -153,7 +153,7 @@ pub(crate) fn open_map_credit(app: AppHandle, which: String) -> Res<()> {
         "names" => "https://www.geonames.org",
         _ => return Err("unknown credit".into()),
     };
-    if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() {
+    if std::env::var_os("SHOTSEER_TEST_INSTANCE").is_some() {
         return Ok(()); // a UI test never opens a browser
     }
     app.opener().open_url(url, None::<&str>).map_err(err)

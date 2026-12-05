@@ -1,11 +1,11 @@
 # Tethering: brands, connections and shortcuts
 
-siftshot receives shots; it never controls the camera (decided 2026-11-24). Two ways a camera can hand
+shotseer receives shots; it never controls the camera (decided 2026-11-24). Two ways a camera can hand
 over each shot as it's taken:
 
 ## 1. FTP transfer (built: `src/tether.rs`)
 
-The camera is the FTP client and siftshot the server, over Wi-Fi, Ethernet or USB-Ethernet. Generic, so
+The camera is the FTP client and shotseer the server, over Wi-Fi, Ethernet or USB-Ethernet. Generic, so
 any camera that can upload to an FTP server works, once Secure Protocol / FTPS / SFTP is off.
 
 | Brand | Bodies with built-in FTP (from the makers' manuals and support forums) | Notes |
@@ -30,7 +30,7 @@ Sources: [Nikon Z6III: FTP over Wi-Fi](https://onlinemanual.nikonimglib.com/z6II
 ## 2. USB, any PTP camera (next)
 
 Almost every camera speaks PTP over USB, including the consumer bodies without FTP. Both operating
-systems can receive shots without siftshot controlling anything and without replacing drivers (which
+systems can receive shots without shotseer controlling anything and without replacing drivers (which
 libgphoto2 needs on Windows):
 
 - **Windows: Windows Portable Devices.** Keep the camera open and listen for `WPD_EVENT_OBJECT_ADDED`
@@ -50,7 +50,7 @@ rules and the ledger behave identically. Built: `src/tether/usb.rs` (see section
 
 ## Shortcuts other tethering tools use
 
-| Action | Lightroom Classic | Capture One | siftshot |
+| Action | Lightroom Classic | Capture One | shotseer |
 |---|---|---|---|
 | New shot / segment while tethered | Ctrl/⌘+Shift+T ("Segment photos by shots") | none by default; "Set as Capture Folder" can be assigned a custom shortcut | **Space**, and Ctrl/⌘+Shift+T |
 | Show/hide the tether bar | Ctrl/⌘+T | — | (always shown while tethered) |
@@ -71,9 +71,9 @@ Sources: [Lightroom: import from a tethered camera](https://helpx.adobe.com/ligh
 | [ShutterSnitch](https://apps.apple.com/us/app/shuttersnitch/id364176211) | commercial (iOS) | Built-in FTP server for cameras and transmitters; also PTP/IP, Wi-Fi SD cards | Its own listing warns that most of the work is camera-side setup: guided, per-brand setup matters more than the server. Shots go into "Collections" (like segments). |
 | [Fujifilm Tether App](https://www.fujifilm-x.com/en-au/support/download/software/x-acquire/) (was X Acquire) | free, proprietary | USB or Wi-Fi with the camera in "PC shoot mode" / USB tether shooting auto; saves to a chosen folder | Fujifilm bodies need that mode set for auto-transfer. |
 | [Cascable](https://apps.apple.com/us/app/cascable/id974193500) | commercial | USB import from "any camera that supports the industry-standard PTP protocol"; Wi-Fi via vendor APIs (Sony Camera Remote API) | Confirms generic PTP over USB is enough for receiving across brands. |
-| Lightroom Classic, Capture One, Smart Shooter, NX Tether, EOS Utility, Imaging Edge | commercial | Vendor SDKs, full camera control | Out of scope (siftshot doesn't control the camera). |
+| Lightroom Classic, Capture One, Smart Shooter, NX Tether, EOS Utility, Imaging Edge | commercial | Vendor SDKs, full camera control | Out of scope (shotseer doesn't control the camera). |
 
-Takeaways for siftshot:
+Takeaways for shotseer:
 1. **Receive-only over generic PTP is proven** (Cascable, digiCamControl, gphoto's tethered mode) and the most reliable mode.
 2. **Wi-Fi beyond FTP is PTP/IP** (Nikon, Canon; ShutterSnitch and libgphoto2 support it): a possible third channel after USB.
 3. **Setup is the hard part** (ShutterSnitch): per-brand, step-by-step setup in the app beats a bare server address.
@@ -93,7 +93,7 @@ How it works, per platform:
   staging under the `.part` name. Thumbnails and metadata are declined to keep the link free.
   `requestEnableTethering` isn't called: Apple deprecated it ("third party cameras that support the standard take
   picture command will have the capability enabled by default. This call will have no effect"). Delegates run on
-  the main thread: the app's run loop serves them; `siftshot tether` hands its main thread to `usb::run_main_loop`.
+  the main thread: the app's run loop serves them; `shotseer tether` hands its main thread to `usb::run_main_loop`.
   A developer report says Nikon bodies can take up to a minute before the catalog completes; nothing times out.
 - **Shared** (`usb.rs`): per camera connection, each object id is fetched once; the `.part` is fsynced and renamed
   to the camera's file name (`_1` if a different file of that name is still waiting), then handed to the same
@@ -102,7 +102,7 @@ How it works, per platform:
   both on, or a card import) is recognised by the ledger and set aside, not filed twice.
 - **Linux**: not built; the receiver reports "needs Windows or macOS" and FTP carries on.
 - **Default**: on, alongside FTP, whenever receiving is switched on (`tether.usb`, Settings checkbox,
-  `siftshot tether --no-usb` for one run). Nothing is sent to the camera except what the OS stack does to open a
+  `shotseer tether --no-usb` for one run). Nothing is sent to the camera except what the OS stack does to open a
   session and read files: no capture, no settings.
 
 ### What the cameras do (why some brands may not deliver)
@@ -119,7 +119,7 @@ protocol knowledge only, no code taken) shows most bodies announce new shots dif
 
 So the receiver is built for the generic case and needs a real body to prove which brands it reaches. If only
 Nikon works, the options are (a) recommend FTP for the others (current advice in the Settings hint and
-`siftshot tether --help`), or (b) listen to the vendor events / poll the newest folder, which needs a decision on
+`shotseer tether --help`), or (b) listen to the vendor events / poll the newest folder, which needs a decision on
 whether a vendor "event mode" handshake counts as camera control.
 
 Prior art: see the table above (digiCamControl, gphoto2 `--capture-tethered`, Cascable, Fujifilm Tether App).
@@ -140,16 +140,16 @@ Sources: [Sony A7 IV: USB Connection Mode](https://helpguide.sony.net/ilc/2110/v
 
 ### Manual test plan (with a real camera)
 
-Use a throwaway library (`SIFTSHOT_CONFIG=<scratch settings.json>` with `photos.dest` in a scratch folder), never
+Use a throwaway library (`SHOTSEER_CONFIG=<scratch settings.json>` with `photos.dest` in a scratch folder), never
 the real one. Per body (Nikon Z first, then Sony, Canon, Fujifilm), per OS:
 
 1. **Stack only:** `usbcams 120 <scratch dir>` (Windows: cross-built exe copied to `%TEMP%`; Mac: built there).
    Plug in: expect `Connected { name: "Nikon Z 8" }`. Take a RAW+JPEG shot: expect two `Added` and two downloaded
    files, sizes equal to the card's. Note the delay to the first event (Nikon on macOS: up to a minute).
-2. **Receiver:** `siftshot tether` (or the app with receiving on). Expect "USB: <camera> connected", then per shot
+2. **Receiver:** `shotseer tether` (or the app with receiving on). Expect "USB: <camera> connected", then per shot
    "received … over USB" and "filed 1 into <day>"; the tether bar says "· <camera> on USB".
 3. **RAW+JPEG and segments:** with "keep JPEG companions" off, only the RAW is filed and the JPEG lands in
-   `.siftshot/tether/left-out`. Press Space: next shots go to `<day>/01`.
+   `.shotseer/tether/left-out`. Press Space: next shots go to `<day>/01`.
 4. **Burst:** 20 frames at high speed: every frame filed once, nothing left in staging but `left-out/`.
 5. **Large files:** a long 4K/8K clip: filed whole (compare checksums with the card copy).
 6. **Unplug mid-transfer:** pull the cable during a burst; no `.part` left; status shows the error; plug back in:
@@ -164,13 +164,13 @@ the real one. Per body (Nikon Z first, then Sony, Canon, Fujifilm), per OS:
 ## 4. Phones: Shutterdrop's receiver protocol (built 2026-11-29: `src/tether/phone.rs`)
 
 [Shutterdrop](https://github.com/isaacrowntree/shutterdrop)'s iOS and Android apps send each shot to a receiver
-found over Bonjour (`_shutterdrop._tcp`). Siftshot speaks that receiver's protocol, so the apps work unchanged:
+found over Bonjour (`_shutterdrop._tcp`). Shotseer speaks that receiver's protocol, so the apps work unchanged:
 choose **Phone (Shutterdrop)** in Settings › Tethering (one source at a time: FTP, USB or Phone), or run
-`siftshot tether --source phone`; pair with the code shown (`siftshot phone pair`), then tap the preview on the phone.
+`shotseer tether --source phone`; pair with the code shown (`shotseer phone pair`), then tap the preview on the phone.
 
-| | Shutterdrop's `receiver.py` | Siftshot |
+| | Shutterdrop's `receiver.py` | Shotseer |
 |---|---|---|
-| Bonjour | always, while running | only while Phone is the source and tethering is on; never under `SIFTSHOT_TEST_INSTANCE` (loopback, no Local Network prompt) |
+| Bonjour | always, while running | only while Phone is the source and tethering is on; never under `SHOTSEER_TEST_INSTANCE` (loopback, no Local Network prompt) |
 | Token | one shared secret for every phone, in a 0600 file | one per phone, only its BLAKE3-derived hash stored (`tether-phones.json` beside the settings, 0600); Forget per phone |
 | Pairing | 6 digits, 5 min, 5 wrong tries lock it 5 min | 6 digits, 5 min, once; the 5th wrong try burns the code (show a new one) |
 | Upload | whole body in memory, every lone LF byte rewritten to CR LF (corrupts most photos) | streamed to a hidden `.part`, never rewritten, fsynced, renamed |
@@ -179,23 +179,23 @@ choose **Phone (Shutterdrop)** in Settings › Tethering (one source at a time: 
 
 **Security.** Plain HTTP: the token crosses the Wi-Fi in clear when pairing and with every upload, as a camera's FTP
 password does, so anyone reading the network's traffic can copy it and send shots (never read any). A protocol v2 would
-pair with SPAKE2 over the code and sign each request (as Siftshot's sync does), so the secret never travels. The apps
+pair with SPAKE2 over the code and sign each request (as Shotseer's sync does), so the secret never travels. The apps
 ping `/health` without their token, so presence is told by the address a paired phone last used.
 
-**Not verifiable without a phone:** discovery over Bonjour, the apps' pairing and upload against Siftshot, the
+**Not verifiable without a phone:** discovery over Bonjour, the apps' pairing and upload against Shotseer, the
 outbox flushing after a pause (503) or a forgotten pairing (401). Manual plan: choose Phone, pair an iPhone and an
 Android phone, shoot ten frames each, walk out of range mid-shot and back, Pause and resume, Forget one phone.
 
 ## The rest of Lightroom's keys (2026-11-26)
 
 Checked against Adobe's [Lightroom Classic keyboard shortcuts](https://helpx.adobe.com/lightroom-classic/help/keyboard-shortcuts.html)
-(helpx answers 403 to scripts; read through the Wayback Machine copy of 2025-12-28). siftshot's table is
-`app/frontend/src/lib/keys.ts`, published as `site/shortcuts.html`. Taken where siftshot has the feature: 0–5 and
+(helpx answers 403 to scripts; read through the Wayback Machine copy of 2025-12-28). shotseer's table is
+`app/frontend/src/lib/keys.ts`, published as `site/shortcuts.html`. Taken where shotseer has the feature: 0–5 and
 Shift+0–5, `]` / `[` (one star more / less), 6–9 and Shift+6–9 (red, yellow, green, blue; Lightroom has no purple
 key), P X U and their Shift forms, `` ` `` (cycle flag), Ctrl/⌘+↑/↓, Z, `\` (before only), Ctrl/⌘+Shift+C/V,
-Ctrl/⌘+Shift+E, Ctrl/⌘+Z, Tab, F (Lightroom cycles screen modes; siftshot toggles full screen), = / −, G, E, D, R, F6,
+Ctrl/⌘+Shift+E, Ctrl/⌘+Z, Tab, F (Lightroom cycles screen modes; shotseer toggles full screen), = / −, G, E, D, R, F6,
 Ctrl/⌘+/. Caps Lock auto advance is Lightroom's Photo → Auto Advance (not on that page).
 
-Not taken: Ctrl/⌘+[ ] rotate (no 90° rotation in `develop::Edit` yet, and siftshot's Mac menu uses ⌘[ ⌘] for Back /
+Not taken: Ctrl/⌘+[ ] rotate (no 90° rotation in `develop::Edit` yet, and shotseer's Mac menu uses ⌘[ ⌘] for Back /
 Forward), Y / Alt+Y / Shift+Y before-after layouts and J clipping (preview work, not keys), Shift+Tab, L lights out,
 redo, paste from previous (Ctrl/⌘+Alt+V). Capture One's defaults were not compared.

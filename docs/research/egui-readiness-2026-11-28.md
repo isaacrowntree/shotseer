@@ -1,6 +1,6 @@
-# siftshot: how hard is a move to an egui UI, and what to build now so the UI stays swappable
+# shotseer: how hard is a move to an egui UI, and what to build now so the UI stays swappable
 
-Date: 2026-11-28. Read-only assessment of `~/src/personal/siftshot`. Nothing was built or changed. Line counts come from `wc -l`. The Svelte files have long lines, so bytes are given as well where they matter. LightCraft was only glanced at, because another agent is studying it.
+Date: 2026-11-28. Read-only assessment of `~/src/personal/shotseer`. Nothing was built or changed. Line counts come from `wc -l`. The Svelte files have long lines, so bytes are given as well where they matter. LightCraft was only glanced at, because another agent is studying it.
 
 ## TL;DR
 
@@ -59,10 +59,10 @@ It is **not a thin adapter**. It holds real logic, global state, threads and cac
 | File | Logic / state that isn't glue |
 |---|---|
 | `main.rs` | `AppState` (Tauri-managed): `cards`, `scans` (card scan cache), `progress`, `merge_plan`, `pending_open`, `cull_cache`, `pair`, `mdns`, `sync_cancel`. Several startup threads. |
-| `cull.rs` | statics `FACE_PASSES`, `RUNS` (per-day cancel flags), `face_engine()` OnceLock, `retrain_taste_later` RUNNING flag. **`cull_day` contains business logic**: the taste-model trimming of suggested picks to `keep_count` (lines ~127–150) belongs in `siftshot::cull`/`ml`. |
+| `cull.rs` | statics `FACE_PASSES`, `RUNS` (per-day cancel flags), `face_engine()` OnceLock, `retrain_taste_later` RUNNING flag. **`cull_day` contains business logic**: the taste-model trimming of suggested picks to `keep_count` (lines ~127–150) belongs in `shotseer::cull`/`ml`. |
 | `ai.rs` | statics `TAGGER`, `INDEXING`, `INDEX_AGAIN` (a run-again-after singleton job); `search_tag_now` builds shots and sorts by relevance (fine as a library fn). |
 | `find.rs` | static `TEXT: Mutex<Option<Sender<Job>>>`: a text-encoder worker thread. |
-| `thumbs.rs` | statics `POOL_QUEUE`, `cache()`; n+1 worker threads; **the `thumb://` URI scheme handler** (Tauri `UriSchemeResponder`, CORS, 503 cancellation semantics). The queue and caches themselves are already in `siftshot::thumbs`. |
+| `thumbs.rs` | statics `POOL_QUEUE`, `cache()`; n+1 worker threads; **the `thumb://` URI scheme handler** (Tauri `UriSchemeResponder`, CORS, 503 cancellation semantics). The queue and caches themselves are already in `shotseer::thumbs`. |
 | `media.rs` | statics `MEDIA`, `CLIP_FAILS`, `PIPE_FAILS` (pipeline demotion policy: give up after 3 clips), `LIVE`; a **tiny_http server** for `/file` (ranges), `/live` (ffmpeg fMP4), `/story` (sprites): this exists only because the player is an HTML `<video>`. |
 | `develop.rs` | static `DEV_CACHE`; `develop_preview` (Rust render → JPEG → base64 data URL: **already a Rust preview path**, used when WebGL2 is missing, `Loupe.svelte:181`); **`export_photos` decides the export folder policy** (`Exports/{year}/{day}`, "Undated"), which belongs in the library. |
 | `library.rs` | `serial_writes`: **an `Invoke` middleware that orders writes on a writer thread**. This is Tauri-specific, and it is also duplicated by the per-file promise chain in `marks.svelte.ts`. |
@@ -93,7 +93,7 @@ All of these are bound to `AppHandle`/`tauri::State` or to process statics.
      - data-URL JPEGs from `develop_preview` and `people` face crops (`people.rs:50 data_url`);
      - the 503-means-retry contract.
 
-     In egui these become "give me a texture handle for (path, width, lane)", so the queue API in `siftshot::thumbs` is the right level, and the HTTP framing is not.
+     In egui these become "give me a texture handle for (path, width, lane)", so the queue API in `shotseer::thumbs` is the right level, and the HTTP framing is not.
 
 ## 3. Web-specific rendering paths, and whether a Rust/wgpu twin exists
 
@@ -101,7 +101,7 @@ All of these are bound to `AppHandle`/`tauri::State` or to process statics.
 |---|---|---|---|
 | Develop preview | WebGL2 fragment shader `gldevelop.ts` FS, with `LENS_GLSL` (`glens.ts`) and `SPOTS_FS` (`gldust.ts`) spliced in | **Yes, CPU**: `src/develop.rs` (`geometry`, `tone`, `spots`), `src/lens` (`apply`), `src/dust/remove.rs`; `develop_preview` already composes them. No GPU (wgpu) twin. | Port GLSL→WGSL once (~250 lines of shader), render through an `egui_wgpu` paint callback. Medium. |
 | Shader duplication | **Three copies** of the develop maths: GLSL (TS), Rust CPU, and TS helpers (`fillScale`, clamp crop, spot placement). CLAUDE.md: "Change both". Parity: `scripts/glparity.mjs` (headless Chrome vs `examples/dustparity.rs`; **manual, not in `check`**), `gldust-check.mjs`, and a UI e2e pixel check (R5). | | One WGSL source removes the GLSL copy for either shell (§7 M4). |
-| Thumbnails | `thumb://` URI scheme into the bounded lane queue (`siftshot::thumbs`); `<img>` tiles retry on 503 | Queue + caches **already library code** (stream H) | Replace the URI scheme with a texture loader over the same queue. Low-medium. |
+| Thumbnails | `thumb://` URI scheme into the bounded lane queue (`shotseer::thumbs`); `<img>` tiles retry on 503 | Queue + caches **already library code** (stream H) | Replace the URI scheme with a texture loader over the same queue. Low-medium. |
 | Video | `<video>` (native codecs; WKWebView plays Sony 10-bit 4:2:2 HEVC, ADR 0014) + **MSE** fMP4 from ffmpeg `/live`, storyboard sprites, 14 player keys | ffmpeg pipelines + `video::codec_mime` in Rust; **no Rust decoder-to-texture player** | **High.** Needs AVFoundation (Mac) / Media Foundation (Windows) / ffmpeg decode into wgpu textures, A/V sync, audio output, seeking. This is the single biggest egui item. |
 | Layout | CSS (`styles/global.css`), justified grid; `rowNeighbour` uses DOM rects | none | egui has no flexbox/grid; a justified grid and virtual scrolling are custom (`ScrollArea::show_viewport`). Medium. |
 | Accessibility | 49 `aria-label`, 27 `aria-pressed`, listbox/option grid with roving tabindex, progressbar, radiogroup, live regions; axe-core in the UI test (plan stream F) | none | AccessKit gives roles and names on Mac and Windows, but custom widgets (tile grid as listbox, slider, crop) need hand-made nodes; no axe equivalent (kittest queries the AccessKit tree, which is a partial substitute). Medium-high to reach today's level. |
@@ -127,7 +127,7 @@ All of these are bound to `AppHandle`/`tauri::State` or to process statics.
 - **Accessibility.** eframe integrates AccessKit (Windows UIA, macOS NSAccessibility, Linux AT-SPI). Built-in widgets expose roles, labels and values. Custom painted widgets (the tile grid, crop overlay, histogram) need explicit `WidgetInfo`/AccessKit nodes. Coverage is good for forms and buttons and weaker for complex composite widgets; there is no axe-style linter. Source: egui `docs/accessibility.md`.
 - **IME / text.** IME composition handling and visuals were overhauled in egui 0.35 (underlined composition, a visible cursor, `owns_ime_events`). This is usable, but historically the weakest area on macOS and Windows, so test CJK input in the name, IPTC and search fields. Rich text, BiDi and RTL are limited compared with a browser.
 - **Native menus.** egui has none; use `muda` (Tauri's own menu crate) for the Mac menu bar and Windows menus, and `tray-icon` for the tray. Accelerators would then come from the same keymap table (§7 M1).
-- **Large virtualised grids.** `ScrollArea::show_rows` / `show_viewport` virtualise; textures are managed by hand (load, evict, and lane priority are yours, which matches `siftshot::thumbs`). A justified, variable-width grid is custom layout.
+- **Large virtualised grids.** `ScrollArea::show_rows` / `show_viewport` virtualise; textures are managed by hand (load, evict, and lane priority are yours, which matches `shotseer::thumbs`). A justified, variable-width grid is custom layout.
 - **Video playback.** Not in egui. Community crates exist (ffmpeg- or GStreamer-based players). For HEVC 10-bit 4:2:2 on a Mac you want AVFoundation hardware decode into a Metal/wgpu texture, which is platform code per OS. The biggest gap against today's webview.
 - **GPU image pipeline.** Strong: an `egui_wgpu` paint callback runs your own WGSL pipeline in the egui frame. The same WGSL could also render exports headless through wgpu. LightCraft is a whole non-destructive editor in this shape (GitHub: Rust plus ~145 KB of WGSL, updated 2026-11-28).
 - **Theming.** `Style`/`Visuals`: tokens, rounding, spacing. Far less expressive than CSS. Fine for a pro-tool look; a lot of work for today's custom look.
@@ -214,7 +214,7 @@ RUSTQ already plans most of what swappability needs. Aim it:
 - **"No hidden global state … context passed in" (item 3)** *is* M2. Name the context `app_core::Context` and put the event sink and the job registry in it.
 - **"Per-module `macro_rules!` command lists" (App commands row)**: generate the `#[tauri::command]` wrappers from app-core functions with the same macro, so app-core never depends on Tauri.
 - **"Generic `Hook<F>` and `JsonStore<T>`, then remove the globals"**: the `xmp::on_failed`/`on_held` hooks become `EventSink` events (`LightroomFailed`, `LightroomHeld`) rather than process-wide setters.
-- **Crate split (item 8)**: add `app-core` (depends on `siftshot` sub-crates, not on Tauri) beside the media/ml/xmp/sync/people seams. Heavy dependencies behind features help an egui binary too.
+- **Crate split (item 8)**: add `app-core` (depends on `shotseer` sub-crates, not on Tauri) beside the media/ml/xmp/sync/people seams. Heavy dependencies behind features help an egui binary too.
 - **"Settings: field + default + form + bindings type in four places"** is M1's settings-form table, generated to TS.
 - **Generated files merge driver** covers the new generated tables, GLSL and vectors.
 - **Errors (`thiserror` in the library, `anyhow` at the edge)**: app-core is "the edge" for the shells. Give it a typed `CoreError` so egui and Tauri map it the same way (today every command returns `Res<T> = Result<T, String>`).

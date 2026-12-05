@@ -4,19 +4,19 @@ Accepted, 2026-11-27 (proposed 2026-11-26; implemented by the streams of docs/pl
 
 ## Context
 
-Photographers arrive with Lightroom Classic habits; siftshot's table is `app/frontend/src/lib/keys.ts`. Some Lightroom
-defaults conflict with keyboard accessibility or siftshot's features.
+Photographers arrive with Lightroom Classic habits; shotseer's table is `app/frontend/src/lib/keys.ts`. Some Lightroom
+defaults conflict with keyboard accessibility or shotseer's features.
 
 ## Decision
 
 Lightroom's defaults, except:
 - **Tab** is never a shortcut (it must move focus, WCAG 2.1.1/2.1.2); panels use F7 (left) and F8 (right),
   Lightroom's per-panel keys. The grid is one tab stop (a listbox with a roving tabindex).
-- **Backspace/Delete** do nothing (siftshot never deletes from a key), except in Edit's Spot tool, where they
+- **Backspace/Delete** do nothing (shotseer never deletes from a key), except in Edit's Spot tool, where they
   remove the selected hand spot as in Lightroom (an undoable edit, never a file; stream DUST2). The Spot tool
   keeps Lightroom's keys: Q (the tool), H (hide the spots' circles), `[` `]` (spot size; they come before the
   star keys they share, which work as usual whenever the Spot tool is off); Back/Forward are Alt+←/→ on Windows and
-  ⌘[ / ⌘] on the Mac, the Finder/Safari habit. In Lightroom ⌘[ ⌘] rotate; siftshot has no 90° rotation yet. If one
+  ⌘[ / ⌘] on the Mac, the Finder/Safari habit. In Lightroom ⌘[ ⌘] rotate; shotseer has no 90° rotation yet. If one
   is added it takes ⌘[ ⌘] (Ctrl+[ ] on Windows) and Back/Forward move to ⌥⌘← / ⌥⌘→.
 - **Space** zooms in the loupe and opens the selection from the grid, as in Lightroom, but while tethering it
   starts a new segment (Z still zooms; Ctrl/⌘+Shift+T, Lightroom's "new shot", works too).
@@ -34,7 +34,7 @@ Lightroom's defaults, except:
   ⌃↑ is Mission Control) and Control-click is the context menu (ADR 0010).
 - **Mac (Lightroom Classic's Mac keys)**: ⌘R shows the selected photo's RAW in Finder (Ctrl+R in File Explorer),
   ⌘D selects none (Ctrl+D), ⇧⌘R resets the edit (Ctrl+Shift+R), ⌘A selects all. ⌘S (Save Metadata to Files) is not
-  bound yet: siftshot writes flags, stars, labels and edits to the sidecars on every change when that setting is on,
+  bound yet: shotseer writes flags, stars, labels and edits to the sidecars on every change when that setting is on,
   and there is no command to rewrite them for a selection (ROADMAP "refresh sidecars"; when it exists it takes ⌘S /
   Ctrl+S). The Edit ▸ Undo/Redo menu items call `perform("undo")` / `perform("redo")` (`lib/keys.ts`) and label
   themselves from `undo.top()` / `undo.next()` (`lib/undo.ts`); ⌘Z/⇧⌘Z typed in the page reach the app's undo
@@ -57,5 +57,5 @@ theirs (not compared yet).
 
 ## Addendum (2026-11-30, owner): D toggles Edit
 
-Lightroom's D only enters Develop. In Siftshot, D pressed in Edit goes back to the loupe (keeping a crop being
+Lightroom's D only enters Develop. In Shotseer, D pressed in Edit goes back to the loupe (keeping a crop being
 drawn, as E does): the owner reached for D to leave Edit on the first real night's edit.

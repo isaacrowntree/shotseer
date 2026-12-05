@@ -67,11 +67,11 @@
       case "pairing": return `In Shutterdrop, tap ${t.phone?.name ?? "this computer"} and type ${spaced(s.code)}${s.wrong ? ` (${s.wrong} wrong ${s.wrong === 1 ? "try" : "tries"} so far)` : ""}`;
       case "unpaired": return "A phone sent a shot without a key from this computer: pair it again in Settings › Tethering";
       case "code-burned": return "The code no longer works: show a new one in Settings › Tethering";
-      case "login-refused": return s.user != null ? `Siftshot expects the user "${t.user}"` : "The camera's password doesn't match Settings";
+      case "login-refused": return s.user != null ? `Shotseer expects the user "${t.user}"` : "The camera's password doesn't match Settings";
       case "locked": return "Too many wrong passwords from this camera: it's turned away for 5 minutes, or let it try again now";
       case "gave-up": return "It connected and closed without logging in: on the camera, turn Secure Protocol (FTPS/SFTP) off";
       case "out-of-reach": return isPhone ? "A shot stopped mid-transfer. The phone keeps it and sends it again when back in range" : "A shot stopped mid-transfer. The camera sends it again when back in range: check its transfer list";
-      case "usb-no-shot-yet": return "Sony, Canon and Fujifilm cameras may not send over USB to Siftshot: if no shot arrives, use FTP (Settings)";
+      case "usb-no-shot-yet": return "Sony, Canon and Fujifilm cameras may not send over USB to Shotseer: if no shot arrives, use FTP (Settings)";
       case "paused": return "Cameras are turned away until you resume";
       default: return "";
     }
@@ -149,7 +149,7 @@
         {#if bad.length}{#each bad as c (c.path)}<span class="call" data-name={c.name}><b>{c.name}</b> {c.calls.join(", ").toLowerCase()}</span>{/each}
         {:else}{calls.length === 1 ? `${calls[0].name} looks good` : `Last ${calls.length} look good`}{/if}</span>{/if}
       {#if st.filing}<span class="problem" id="tether-filing" title={st.filing.reason}>{st.filing.waiting} waiting to be filed: {st.filing.reason}</span>{/if}
-      {#if st.left_out}<span class="last" id="tether-left-out" title="Already in the library, or left out by your import rules (JPEGs when RAW only). Kept in the library's .siftshot/tether/left-out folder.">{st.left_out} left out <span class="aside">(already in the library, or by your import rules)</span></span>{/if}
+      {#if st.left_out}<span class="last" id="tether-left-out" title="Already in the library, or left out by your import rules (JPEGs when RAW only). Kept in the library's .shotseer/tether/left-out folder.">{st.left_out} left out <span class="aside">(already in the library, or by your import rules)</span></span>{/if}
     </div>
   {/if}
   <div class="controls">

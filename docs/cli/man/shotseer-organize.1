@@ -1,0 +1,55 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-organize 1  "organize " 
+.SH NAME
+shotseer\-organize \- Move an existing folder (e.g. an old DCIM dump) into the dated library layout. Duplicates already in the library are left where they are and reported
+.SH SYNOPSIS
+\fBshotseer organize\fR [\fB\-\-recursive\fR] [\fB\-\-photos\fR] [\fB\-\-videos\fR] [\fB\-\-no\-photos\fR] [\fB\-\-no\-videos\fR] [\fB\-\-raw\-only\fR] [\fB\-\-jpeg\fR] [\fB\-\-no\-sidecars\fR] [\fB\-\-video\-event\fR] [\fB\-\-save\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-y\fR|\fB\-\-yes\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fISOURCE\fR> 
+.SH DESCRIPTION
+Move an existing folder (e.g. an old DCIM dump) into the dated library layout. Duplicates already in the library are left where they are and reported
+.SH OPTIONS
+.TP
+\fB\-\-recursive\fR
+Also take files from subfolders (off by default so curated folders stay put)
+.TP
+\fB\-\-photos\fR \fI<DIR>\fR
+Photo library folder for this run (\-\-save keeps it as the app\*(Aqs)
+.TP
+\fB\-\-videos\fR \fI<DIR>\fR
+Video library folder for this run (\-\-save keeps it as the app\*(Aqs)
+.TP
+\fB\-\-no\-photos\fR
+Skip photos this time
+.TP
+\fB\-\-no\-videos\fR
+Skip videos this time
+.TP
+\fB\-\-raw\-only\fR
+RAW only: leave camera JPEGs that have a RAW twin
+.TP
+\fB\-\-jpeg\fR
+Keep camera JPEGs next to RAWs
+.TP
+\fB\-\-no\-sidecars\fR
+Don\*(Aqt copy Sony video XML sidecars
+.TP
+\fB\-\-video\-event\fR \fI<[DATE=]NAME>\fR
+Name the new video day folders after the event, e.g. "Beach Wedding \- Byron Bay" → 2026/2026\-11\-21 Beach Wedding \- Byron Bay. Prefix "YYYY\-MM\-DD=" to name one day only (repeatable). Photos keep plain dated folders
+.TP
+\fB\-\-save\fR
+Remember \-\-photos, \-\-videos and the RAW/JPEG/sidecar switches as the app\*(Aqs settings
+.TP
+\fB\-n\fR, \fB\-\-dry\-run\fR
+Show what would move; change nothing
+.TP
+\fB\-y\fR, \fB\-\-yes\fR
+Don\*(Aqt ask "are you sure?"
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fISOURCE\fR>
+The folder to move photos and videos out of

@@ -35,7 +35,7 @@
 //!
 //! **Paths.** An id is `p.` or `v.` (photo or video library) and the base64url of a path inside that
 //! library. It is read as a [`crate::relpath::RelPath`] (no `..`, no absolute paths, no drive
-//! letters), no part may start with a dot (`.siftshot` and other hidden things stay hidden), the real
+//! letters), no part may start with a dot (`.shotseer` and other hidden things stay hidden), the real
 //! path (links followed) must still be inside the library, and it must be a photo or clip file (or,
 //! for a day, a folder). Nothing lists a folder that isn't a library day.
 //!
@@ -69,7 +69,7 @@ impl Shell for NoShell {
         (path == "/index.html").then(|| {
             (
                 std::borrow::Cow::Borrowed(
-                    &b"<!doctype html><meta charset=utf-8><title>Siftshot</title><p>Siftshot's phone app isn't in this build.</p>"[..],
+                    &b"<!doctype html><meta charset=utf-8><title>Shotseer</title><p>Shotseer's phone app isn't in this build.</p>"[..],
                 ),
                 "text/html; charset=utf-8",
             )
@@ -111,9 +111,9 @@ pub struct Api {
     pub devices: Devices,
     /// The settings file (libraries, watermarks), re-read per request.
     pub config: PathBuf,
-    /// What the phone lists this computer as ("Siftshot on Studio MacBook Pro").
+    /// What the phone lists this computer as ("Shotseer on Studio MacBook Pro").
     pub name: String,
-    /// The names this server answers to (`siftshot.zackdesign.biz`, with `:port` when not 443).
+    /// The names this server answers to (`shotseer.zackdesign.biz`, with `:port` when not 443).
     /// Empty: any (tests).
     pub hosts: Vec<String>,
     pub thumbs: Arc<Thumbnails>,
@@ -225,7 +225,7 @@ impl Api {
         let Ok(ask) = serde_json::from_slice::<Ask>(&req.body) else { return Response::error(400, "send {\"code\", \"name\"}") };
         match self.devices.pair(&ask.code, &ask.name, peer) {
             Ok(Ok((token, device))) => {
-                tracing::info!("siftshot: phone library: {} paired from {peer}", device.name);
+                tracing::info!("shotseer: phone library: {} paired from {peer}", device.name);
                 Response::json(&serde_json::json!({ "token": token, "device": device, "server": self.name }))
             }
             Ok(Err(Refusal::Closed)) => Response::error(410, "no code is being shown: open Settings › Phone on the computer for a new one"),
@@ -516,7 +516,7 @@ impl Api {
             watermarks: marks,
             ..Options::default()
         };
-        let tmp = std::env::temp_dir().join(format!("siftshot-phone-{}", uuid::Uuid::new_v4().simple()));
+        let tmp = std::env::temp_dir().join(format!("shotseer-phone-{}", uuid::Uuid::new_v4().simple()));
         let r = (|| -> anyhow::Result<Vec<u8>> {
             let edit = crate::develop::effective_edit(path);
             match export(path, &edit, &tmp, &opts, 0)? {

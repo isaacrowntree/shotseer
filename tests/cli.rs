@@ -1,6 +1,6 @@
 //! The command line's contract with scripts and agents (docs/cli/json.md; J14 in
 //! docs/research/jobs/14-cli.md), run as a script would: the real binary, no terminal (stdin is
-//! /dev/null, output piped), its own settings file (`SIFTSHOT_CONFIG`), home, catalogs and a
+//! /dev/null, output piped), its own settings file (`SHOTSEER_CONFIG`), home, catalogs and a
 //! synthetic card in a scratch folder. Nothing here touches the user's settings or media.
 
 use serde_json::Value;
@@ -29,12 +29,12 @@ impl Scratch {
         fs::write(self.cfg(), json).unwrap();
     }
     fn cmd(&self) -> Command {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_siftshot"));
-        c.env("SIFTSHOT_CONFIG", self.cfg())
-            .env("SIFTSHOT_CATALOGS", self.path("catalogs"))
-            .env("SIFTSHOT_TEST_INSTANCE", "1")
+        let mut c = Command::new(env!("CARGO_BIN_EXE_shotseer"));
+        c.env("SHOTSEER_CONFIG", self.cfg())
+            .env("SHOTSEER_CATALOGS", self.path("catalogs"))
+            .env("SHOTSEER_TEST_INSTANCE", "1")
             .env("HOME", self.path("home"))
-            .env("SIFTSHOT_LOG", "warn")
+            .env("SHOTSEER_LOG", "warn")
             .stdin(Stdio::null());
         c
     }
@@ -43,7 +43,7 @@ impl Scratch {
     }
     fn card(&self) -> PathBuf {
         let card = self.path("card");
-        siftshot::testkit::Card::new(&card)
+        shotseer::testkit::Card::new(&card)
             .shot("DSC00001", "2026:11:21 10:00:00", true, "a")
             .shot("DSC00002", "2026:11:21 10:00:05", false, "b")
             .lone_jpeg("DSC00003", "2026:11:21 11:00:00", "c");
@@ -78,7 +78,7 @@ fn photos_in(dir: &Path) -> usize {
     walkdir::WalkDir::new(dir)
         .into_iter()
         .flatten()
-        .filter(|e| e.file_type().is_file() && !e.path().components().any(|c| c.as_os_str() == ".siftshot"))
+        .filter(|e| e.file_type().is_file() && !e.path().components().any(|c| c.as_os_str() == ".shotseer"))
         .count()
 }
 
@@ -147,7 +147,7 @@ fn a_confirmation_without_a_terminal_refuses_and_a_dry_run_is_the_whole_plan() {
     assert_eq!(photos_in(&lib), 0);
 }
 
-/// J14-04: usage errors are exit 2 (JSON under --json); a bare `siftshot` prints help, not an
+/// J14-04: usage errors are exit 2 (JSON under --json); a bare `shotseer` prints help, not an
 /// endless card wait (J14-09); bad enum values are refused, not silently treated as "ask" (J14-13).
 #[test]
 fn usage_errors_exit_2() {
@@ -167,7 +167,7 @@ fn usage_errors_exit_2() {
     let o = sc.run(&["--help"]);
     let help = String::from_utf8_lossy(&o.stdout);
     assert!(
-        o.status.success() && help.contains("EXIT STATUS") && help.contains("SIFTSHOT_CONFIG") && help.contains("needs_confirmation"),
+        o.status.success() && help.contains("EXIT STATUS") && help.contains("SHOTSEER_CONFIG") && help.contains("needs_confirmation"),
         "{help}"
     );
 }
@@ -180,10 +180,10 @@ fn a_failed_sidecar_is_exit_1() {
     let sc = Scratch::new();
     let lib = sc.path("Photos");
     let day = lib.join("2026/2026-11-21");
-    fs::create_dir_all(lib.join(".siftshot")).unwrap();
+    fs::create_dir_all(lib.join(".shotseer")).unwrap();
     fs::create_dir_all(&day).unwrap();
     fs::write(day.join("DSC1.ARW"), b"raw").unwrap();
-    fs::write(lib.join(".siftshot/flags.json"), r#"{"2026/2026-11-21/DSC1.ARW": "pick"}"#).unwrap();
+    fs::write(lib.join(".shotseer/flags.json"), r#"{"2026/2026-11-21/DSC1.ARW": "pick"}"#).unwrap();
     fs::set_permissions(&day, fs::Permissions::from_mode(0o555)).unwrap();
     let o = sc.run(&["xmp", "--json", s(&lib)]);
     fs::set_permissions(&day, fs::Permissions::from_mode(0o755)).unwrap();
@@ -203,7 +203,7 @@ fn a_failed_sidecar_is_exit_1() {
 fn secrets_are_never_printed() {
     let sc = Scratch::new();
     let lib = sc.path("Photos");
-    fs::create_dir_all(lib.join(".siftshot")).unwrap();
+    fs::create_dir_all(lib.join(".shotseer")).unwrap();
     sc.settings(&format!(
         r#"{{"photos": {{"dest": {:?}}}, "tether": {{"password": "hunter2-camera"}},
             "sync": {{"peers": [{{"id": "x", "name": "Main", "token": "sekrit-token", "addr": null}}]}}}}"#,
@@ -254,13 +254,13 @@ fn cull_json_says_suggested_and_carries_your_marks() {
     let sc = Scratch::new();
     let root = sc.path("Photos");
     let day = root.join("DCIM/100MSDCF");
-    siftshot::testkit::Card::new(&root)
+    shotseer::testkit::Card::new(&root)
         .photo("DSC1", "2026:11:21 10:00:00", 1, (320, 240), 0)
         .photo("DSC2", "2026:11:21 10:00:01", 2, (320, 240), 0)
         .photo("DSC3", "2026:11:21 12:00:00", 3, (320, 240), 0);
-    fs::create_dir_all(root.join(".siftshot")).unwrap();
-    fs::write(root.join(".siftshot/flags.json"), r#"{"DCIM/100MSDCF/DSC2.ARW": "pick"}"#).unwrap();
-    fs::write(root.join(".siftshot/ratings.json"), r#"{"DCIM/100MSDCF/DSC2.ARW": 4}"#).unwrap();
+    fs::create_dir_all(root.join(".shotseer")).unwrap();
+    fs::write(root.join(".shotseer/flags.json"), r#"{"DCIM/100MSDCF/DSC2.ARW": "pick"}"#).unwrap();
+    fs::write(root.join(".shotseer/ratings.json"), r#"{"DCIM/100MSDCF/DSC2.ARW": 4}"#).unwrap();
     let o = sc.run(&["cull", "--no-faces", "--json", s(&day)]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let v = stdout_json(&o);
@@ -282,7 +282,7 @@ fn dry_runs_change_nothing_and_unknown_people_are_refused() {
     let sc = Scratch::new();
     let lib = sc.path("Photos");
     let day = lib.join("2026/2026-11-21");
-    fs::create_dir_all(lib.join(".siftshot")).unwrap();
+    fs::create_dir_all(lib.join(".shotseer")).unwrap();
     fs::create_dir_all(day.join("02")).unwrap();
     fs::write(day.join("DSC1.ARW"), b"raw").unwrap();
     sc.settings(r#"{"xmp": {"sidecars": false}}"#);
@@ -326,7 +326,7 @@ fn marks_can_be_set_from_a_script() {
     let sc = Scratch::new();
     let lib = sc.path("Photos");
     let day = lib.join("2026/2026-11-21");
-    fs::create_dir_all(lib.join(".siftshot")).unwrap();
+    fs::create_dir_all(lib.join(".shotseer")).unwrap();
     fs::create_dir_all(&day).unwrap();
     fs::write(day.join("DSC1.ARW"), b"raw").unwrap();
     fs::write(day.join("DSC2.ARW"), b"raw").unwrap();
@@ -335,40 +335,40 @@ fn marks_can_be_set_from_a_script() {
     let o = sc.run(&["mark", "--flag", "reject", "--stars", "2", "--dry-run", "--json", s(&a), s(&b)]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert_eq!(stdout_json(&o)["photos"][1]["flag"], "reject");
-    assert!(siftshot::library::load_flags(&lib).is_empty(), "dry run");
+    assert!(shotseer::library::load_flags(&lib).is_empty(), "dry run");
     let o = sc.run(&["mark", "--flag", "reject", "--stars", "2", "--label", "red", "--json", s(&a), s(&b)]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    assert_eq!(siftshot::library::load_flags(&lib).len(), 2);
-    assert_eq!(siftshot::library::load_labels(&lib).get("2026/2026-11-21/DSC1.ARW").map(String::as_str), Some("Red"));
+    assert_eq!(shotseer::library::load_flags(&lib).len(), 2);
+    assert_eq!(shotseer::library::load_labels(&lib).get("2026/2026-11-21/DSC1.ARW").map(String::as_str), Some("Red"));
     let o = sc.run(&["mark", "--flag", "none", "--stars", "0", s(&a)]);
     assert!(o.status.success());
-    assert_eq!(siftshot::library::load_flags(&lib).len(), 1);
-    assert!(!siftshot::library::load_ratings(&lib).contains_key("2026/2026-11-21/DSC1.ARW"));
+    assert_eq!(shotseer::library::load_flags(&lib).len(), 1);
+    assert!(!shotseer::library::load_ratings(&lib).contains_key("2026/2026-11-21/DSC1.ARW"));
     assert_eq!(sc.run(&["mark", s(&a)]).status.code(), Some(2), "nothing to set is a usage error");
     assert_eq!(sc.run(&["mark", "--stars", "6", s(&a)]).status.code(), Some(2));
 }
 
 /// Stream LIVEPUB: `publish nexxara live` checks the sign-in and the gallery, `--dry-run` is the
 /// plan alone, without a terminal it needs `--yes`; then a phone's shot over loopback (Shutterdrop's
-/// protocol, never Bonjour under `SIFTSHOT_TEST_INSTANCE`) is filed, waits until it's picked with
+/// protocol, never Bonjour under `SHOTSEER_TEST_INSTANCE`) is filed, waits until it's picked with
 /// `mark`, and goes to the (fake) gallery once, without People's names; stopping says what's left.
 #[test]
 fn publish_live_sends_a_tethered_frame_once_it_is_picked() {
-    use siftshot::publish::Publisher;
+    use shotseer::publish::Publisher;
     let sc = Scratch::new();
     let lib = sc.path("Photos");
-    fs::create_dir_all(lib.join(".siftshot")).unwrap();
+    fs::create_dir_all(lib.join(".shotseer")).unwrap();
     sc.settings(&format!(r#"{{"photos": {{"dest": {:?}, "enabled": true}}, "tether": {{"phone_port": 0}}}}"#, s(&lib)));
-    let fake = siftshot::publish::fake::FakeNexxara::start();
+    let fake = shotseer::publish::fake::FakeNexxara::start();
     let keychain = sc.path("secrets.json");
-    let n = siftshot::publish::nexxara::Nexxara::new(&fake.url, Box::new(siftshot::publish::secrets::FileStore::new(keychain.clone())))
+    let n = shotseer::publish::nexxara::Nexxara::new(&fake.url, Box::new(shotseer::publish::secrets::FileStore::new(keychain.clone())))
         .with_poll(std::time::Duration::from_millis(20));
-    let code = n.begin_sign_in("Siftshot on test").unwrap();
+    let code = n.begin_sign_in("Shotseer on test").unwrap();
     assert!(fake.approve(&code.user_code, true));
-    n.finish_sign_in(&code, &siftshot::publish::Cancel::new()).unwrap();
+    n.finish_sign_in(&code, &shotseer::publish::Cancel::new()).unwrap();
     let live = |extra: &[&str]| {
         let mut c = sc.cmd();
-        c.env("SIFTSHOT_TEST_KEYCHAIN", &keychain).env("SIFTSHOT_NEXXARA_URL", &fake.url);
+        c.env("SHOTSEER_TEST_KEYCHAIN", &keychain).env("SHOTSEER_NEXXARA_URL", &fake.url);
         c.args(["publish", "nexxara", "live", "--json", "--source", "phone"]).args(extra);
         c
     };
@@ -424,11 +424,11 @@ fn publish_live_sends_a_tethered_frame_once_it_is_picked() {
     let secret: Value = serde_json::from_str(paired.split_once("\r\n\r\n").unwrap().1).unwrap();
     let token = secret["secret"].as_str().unwrap().to_string();
     let shots = sc.path("shots");
-    siftshot::testkit::photo_in(
+    shotseer::testkit::photo_in(
         &shots,
         "P1",
-        &siftshot::testkit::picture(5, 320, 240),
-        &siftshot::testkit::Exif::at("2026:11:29 20:00:00"),
+        &shotseer::testkit::picture(5, 320, 240),
+        &shotseer::testkit::Exif::at("2026:11:29 20:00:00"),
     );
     let jpg = fs::read(shots.join("P1.JPG")).unwrap();
     let mut form =
@@ -468,7 +468,7 @@ fn publish_live_sends_a_tethered_frame_once_it_is_picked() {
     assert!(n.account().unwrap().is_some());
 }
 
-/// `siftshot watermark`: two marks (a PNG logo bottom left, an SVG bottom right) kept as Siftshot's
+/// `shotseer watermark`: two marks (a PNG logo bottom left, an SVG bottom right) kept as Shotseer's
 /// own copies beside the test settings (the data folder for real users), so deleting the originals
 /// loses nothing; a dry run copies and saves nothing; switched off and on by name or number; a
 /// non-picture and a clashing name are usage errors; removing asks (refused without a terminal
@@ -548,8 +548,8 @@ fn watermark_add_list_set_remove_clear() {
     assert_eq!(stdout_json(&w.run(&["watermark", "list", "--json"]))["watermarks"].as_array().unwrap().len(), 0);
 }
 
-/// `siftshot lens add-profile|profiles|remove-profile`: an Adobe .lcp from a lens maker is checked
-/// and kept as Siftshot's own copy beside the test settings (the data folder for real users); a dry
+/// `shotseer lens add-profile|profiles|remove-profile`: an Adobe .lcp from a lens maker is checked
+/// and kept as Shotseer's own copy beside the test settings (the data folder for real users); a dry
 /// run copies nothing; adding the same file again changes nothing, a different file of the same
 /// name and a file that isn't a lens profile are usage errors; removing asks (refused without a
 /// terminal unless --yes).
@@ -642,16 +642,16 @@ fn lens_profiles_add_list_remove() {
 #[test]
 fn publish_create_edition_watermark_and_brackets_from_the_cli() {
     let sc = Scratch::new();
-    let fake = siftshot::publish::fake::FakeNexxara::start();
+    let fake = shotseer::publish::fake::FakeNexxara::start();
     let keychain = sc.path("secrets.json");
-    let n = siftshot::publish::nexxara::Nexxara::new(&fake.url, Box::new(siftshot::publish::secrets::FileStore::new(keychain.clone())))
+    let n = shotseer::publish::nexxara::Nexxara::new(&fake.url, Box::new(shotseer::publish::secrets::FileStore::new(keychain.clone())))
         .with_poll(std::time::Duration::from_millis(20));
-    let code = siftshot::publish::Publisher::begin_sign_in(&n, "Siftshot on test").unwrap();
+    let code = shotseer::publish::Publisher::begin_sign_in(&n, "Shotseer on test").unwrap();
     assert!(fake.approve(&code.user_code, true));
-    siftshot::publish::Publisher::finish_sign_in(&n, &code, &siftshot::publish::Cancel::new()).unwrap();
+    shotseer::publish::Publisher::finish_sign_in(&n, &code, &shotseer::publish::Cancel::new()).unwrap();
     let run = |args: &[&str]| {
         let mut c = sc.cmd();
-        c.env("SIFTSHOT_TEST_KEYCHAIN", &keychain).env("SIFTSHOT_NEXXARA_URL", &fake.url);
+        c.env("SHOTSEER_TEST_KEYCHAIN", &keychain).env("SHOTSEER_NEXXARA_URL", &fake.url);
         c.args(["publish", "nexxara"]).args(args).output().unwrap()
     };
     let ok = |o: &Output| assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -721,11 +721,11 @@ fn publish_create_edition_watermark_and_brackets_from_the_cli() {
     // Brackets per photo from a manifest, --bracket for the rest.
     let shots = sc.path("shots");
     for (i, name) in ["A", "B", "C", "D"].iter().enumerate() {
-        siftshot::testkit::photo_in(
+        shotseer::testkit::photo_in(
             &shots,
             name,
-            &siftshot::testkit::picture(i as u64 * 40, 64, 48),
-            &siftshot::testkit::Exif::at("2026:12:05 19:00:00"),
+            &shotseer::testkit::picture(i as u64 * 40, 64, 48),
+            &shotseer::testkit::Exif::at("2026:12:05 19:00:00"),
         );
     }
     let manifest = shots.join("brackets.json");
@@ -755,22 +755,22 @@ fn publish_create_edition_watermark_and_brackets_from_the_cli() {
 }
 
 /// Nexxara contract v1.2 from the CLI: `upload --replace --dry-run` reads the gallery and says
-/// what would be replaced (a changed photo, by Siftshot's record or by its name), skipped (as it
+/// what would be replaced (a changed photo, by Shotseer's record or by its name), skipped (as it
 /// is in the gallery) or new, sending nothing; `match` remembers the name matches; `upload
 /// --replace` then replaces in place and adds only the new photo.
 #[test]
 fn publish_upload_replace_from_the_cli() {
     let sc = Scratch::new();
-    let fake = siftshot::publish::fake::FakeNexxara::start();
+    let fake = shotseer::publish::fake::FakeNexxara::start();
     let keychain = sc.path("secrets.json");
-    let n = siftshot::publish::nexxara::Nexxara::new(&fake.url, Box::new(siftshot::publish::secrets::FileStore::new(keychain.clone())))
+    let n = shotseer::publish::nexxara::Nexxara::new(&fake.url, Box::new(shotseer::publish::secrets::FileStore::new(keychain.clone())))
         .with_poll(std::time::Duration::from_millis(20));
-    let code = siftshot::publish::Publisher::begin_sign_in(&n, "Siftshot on test").unwrap();
+    let code = shotseer::publish::Publisher::begin_sign_in(&n, "Shotseer on test").unwrap();
     assert!(fake.approve(&code.user_code, true));
-    siftshot::publish::Publisher::finish_sign_in(&n, &code, &siftshot::publish::Cancel::new()).unwrap();
+    shotseer::publish::Publisher::finish_sign_in(&n, &code, &shotseer::publish::Cancel::new()).unwrap();
     let run = |args: &[&str]| {
         let mut c = sc.cmd();
-        c.env("SIFTSHOT_TEST_KEYCHAIN", &keychain).env("SIFTSHOT_NEXXARA_URL", &fake.url);
+        c.env("SHOTSEER_TEST_KEYCHAIN", &keychain).env("SHOTSEER_NEXXARA_URL", &fake.url);
         c.args(["publish", "nexxara"]).args(args).output().unwrap()
     };
     let ok = |o: &Output| assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -781,21 +781,21 @@ fn publish_upload_replace_from_the_cli() {
             .find(|v| v["event"] == event)
             .unwrap_or_else(|| panic!("no {event} line in {}", String::from_utf8_lossy(&o.stdout)))
     };
-    let edition = siftshot::publish::fake::EDITION;
+    let edition = shotseer::publish::fake::EDITION;
     let shots = sc.path("shots");
     let shoot = |name: &str, seed: u64| {
-        siftshot::testkit::photo_in(
+        shotseer::testkit::photo_in(
             &shots,
             name,
-            &siftshot::testkit::picture(seed, 64, 48),
-            &siftshot::testkit::Exif::at("2026:12:05 19:00:00"),
+            &shotseer::testkit::picture(seed, 64, 48),
+            &shotseer::testkit::Exif::at("2026:12:05 19:00:00"),
         )
     };
     for (i, name) in ["E", "F", "H", "I"].iter().enumerate() {
         shoot(name, i as u64 * 40);
     }
     let file = |n: &str| shots.join(format!("{n}.JPG")).canonicalize().unwrap();
-    // E and F went through Siftshot; H is in the gallery from before records (matched by name).
+    // E and F went through Shotseer; H is in the gallery from before records (matched by name).
     ok(&run(&["upload", "--edition", edition, "--no-ai", "--json", s(&file("E")), s(&file("F"))]));
     let h = fake.seed_photo(edition, "h.jpg", "blake3:old-h", serde_json::json!({}));
     shoot("E", 200); // a new look for E

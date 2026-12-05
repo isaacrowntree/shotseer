@@ -7,7 +7,7 @@
 
 The owner wants Google Photos' people filter: faces grouped by person, a People view, and "Picks with Maria" in
 the day, month and search views. Faces are biometric data, so this has to be opt-in and local, and forgetting must
-be one step. Siftshot is MIT OR Apache-2.0 (ADR 0017) and is used personally by its owner.
+be one step. Shotseer is MIT OR Apache-2.0 (ADR 0017) and is used personally by its owner.
 
 Identity models that align on five points and are small enough for a laptop:
 
@@ -23,18 +23,18 @@ hundreds of photos); profiles, age gaps and low light separate the models more, 
 
 ## Decision
 
-1. **Opt-in**: People is off by default. Switching it on (Settings → People, `siftshot people setup on`) asks one
-   question: *Do you use Siftshot for paid or commercial work?* (default No).
+1. **Opt-in**: People is off by default. Switching it on (Settings → People, `shotseer people setup on`) asks one
+   question: *Do you use Shotseer for paid or commercial work?* (default No).
    - **No → ArcFace.** Settings shows InsightFace's licence in one line ("non-commercial research use only";
      personal photo organising is the user's call) and records the answer with the version of that summary and
      when (`PeopleSettings::arcface_terms`). The model is downloaded only then, from InsightFace's own GitHub
      release, checksum-verified (GitHub's digest, or the SHA-256 recorded in `components::INSIGHTFACE_KNOWN` for
-     assets uploaded before GitHub kept digests; an unverifiable newer asset is refused). Siftshot never hosts,
+     assets uploaded before GitHub kept digests; an unverifiable newer asset is refused). Shotseer never hosts,
      bundles or mirrors it; THIRD_PARTY_NOTICES lists it as a user-downloaded component with its terms.
      `components::install` refuses it without the recorded answer.
    - **Yes → SFace** (Apache-2.0), the same feature.
 2. **Fallback chain** (`people::model::chain`): the model asked for → SFace with a sentence why (ArcFace missing or
-   failing to load) → off with "Install components". `SIFTSHOT_PEOPLE_MODEL=arcface|sface|off` forces a step (no
+   failing to load) → off with "Install components". `SHOTSEER_PEOPLE_MODEL=arcface|sface|off` forces a step (no
    fallback when forced). SFace is installed whenever People is on, so the fallback is there.
 3. **Pipeline** (`src/people/`): the culling face engine finds faces (ADR 0006: Vision on macOS, YuNet elsewhere)
    with five points; Vision's 76 landmarks are mapped to YuNet's five points by fitted weights
@@ -56,7 +56,7 @@ hundreds of photos); profiles, age gaps and low light separate the models more, 
    faces are grouped afresh, and each new group takes over the person (name, cover, hidden) most of its faces
    were in before. The cache key is the model file, its installed version and the alignment rules (ADR 0001: no
    compatibility shims).
-7. **Privacy**: everything is in `<library>/.siftshot/people.db`; sync sends a photo's faces and names only when
+7. **Privacy**: everything is in `<library>/.shotseer/people.db`; sync sends a photo's faces and names only when
    both computers allow it (`PeopleSettings::sync_names`, default off; ADR 0019). Copying photos into another of
    the user's libraries brings them, as it brings every other per-photo store. Names reach
    Lightroom only with `xmp_names` (`People|Name`, through the byte-preserving merge, ADR 0005). "Forget all faces"

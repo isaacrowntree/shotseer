@@ -1,7 +1,7 @@
 <script lang="ts">
   // stream ONBOARD (J12-04): Help › Report a Problem…. Everything the report would carry is shown and
   // editable here first; "Open the report" opens the prefilled GitHub issue in the browser, where the
-  // user submits it (or doesn't). Siftshot itself sends nothing.
+  // user submits it (or doesn't). Shotseer itself sends nothing.
   import { onMount } from "svelte";
   import { app } from "../lib/state.svelte";
   import { commands } from "../lib/bindings";
@@ -15,16 +15,16 @@
     const r = await commands.problemReport();
     meta = r;
     logs = `Components:\n${r.components}\n\nLog (last lines):\n${r.logs}${recentProblems()}`;
-    if (app.bootError) what = `Siftshot couldn't start: ${app.bootError}`;
+    if (app.bootError) what = `Shotseer couldn't start: ${app.bootError}`;
   });
   /** Your home folder as ~, like the log tail (Rust redacts that one): macOS, Linux and Windows homes. */
   const redact = (t: string) => t.replace(/[A-Za-z]:[\\/]Users[\\/][^\\/:"'\n]+/g, "~").replace(/\/(Users|home)\/[^/\s:"']+/g, "~");
-  /** The last few problems Siftshot showed this run (ADR 0030), newest last: what each said and its detail. */
+  /** The last few problems Shotseer showed this run (ADR 0030), newest last: what each said and its detail. */
   function recentProblems() {
     const last = say.history.slice(-5);
     if (!last.length) return "";
     const lines = last.map((m) => [m.text, m.todo, m.detail && m.detail !== m.text ? `(${m.detail})` : ""].filter(Boolean).join(" "));
-    return `\n\nWhat Siftshot said lately:\n${redact(lines.join("\n"))}`;
+    return `\n\nWhat Shotseer said lately:\n${redact(lines.join("\n"))}`;
   }
   function close() { dlg.close(); app.reportOpen = false; }
   async function send() {
@@ -38,12 +38,12 @@
 <dialog id="report" class="sheet" bind:this={dlg} oncancel={(e) => { e.preventDefault(); close(); }}>
   <header>
     <h1>Report a problem</h1>
-    <p>This opens a new issue on Siftshot's GitHub page in your browser, filled in with what's below. Read it and take out anything you'd rather not share: nothing is sent until you submit it there.</p>
+    <p>This opens a new issue on Shotseer's GitHub page in your browser, filled in with what's below. Read it and take out anything you'd rather not share: nothing is sent until you submit it there.</p>
   </header>
   <div class="body">
     <label for="report-what">What happened?</label>
-    <textarea id="report-what" rows="3" bind:value={what} placeholder="What you did, and what Siftshot did instead"></textarea>
-    {#if meta}<p class="meta">Siftshot {meta.version} · {meta.os}</p>{/if}
+    <textarea id="report-what" rows="3" bind:value={what} placeholder="What you did, and what Shotseer did instead"></textarea>
+    {#if meta}<p class="meta">Shotseer {meta.version} · {meta.os}</p>{/if}
     <label for="report-logs">Included with it (your home folder is shown as ~)</label>
     <textarea id="report-logs" class="mono" rows="10" bind:value={logs}></textarea>
     {#if meta?.log_path}<button class="link" type="button" onclick={() => commands.showLogs().catch(() => {})}>Show the full log</button>{/if}

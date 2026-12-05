@@ -63,7 +63,7 @@ pub enum CloudflareCleanup {
     Skipped,
 }
 
-/// What a forget did (`siftshot mobile forget --json`, Settings › Phone).
+/// What a forget did (`shotseer mobile forget --json`, Settings › Phone).
 #[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type, schemars::JsonSchema)]
 #[serde(rename = "MobileForgotten")]
 pub struct Forgotten {
@@ -96,7 +96,7 @@ pub struct ViaBroker {
 }
 
 impl ViaBroker {
-    /// An error under a test instance without `SIFTSHOT_TEST_DNS_BROKER` (no broker may be asked).
+    /// An error under a test instance without `SHOTSEER_TEST_DNS_BROKER` (no broker may be asked).
     pub fn new() -> Result<ViaBroker> {
         Ok(ViaBroker { url: broker::Broker::url()? })
     }
@@ -164,7 +164,7 @@ pub fn finish_pending(config: &Path, secrets: &dyn SecretStore, cf: &dyn Cloudfl
             Ok(()) => {
                 let _ = update_pending(config, |v| v.retain(|x| x.id != p.id));
                 let _ = secrets.delete(&name);
-                tracing::info!("siftshot: phone library: Cloudflare forgot {}", p.id);
+                tracing::info!("shotseer: phone library: Cloudflare forgot {}", p.id);
             }
             Err(e) => {
                 let _ = update_pending(config, |v| {
@@ -221,7 +221,7 @@ pub fn forget(config: &Path, secrets: &dyn SecretStore, cf: Option<&dyn Cloudfla
                     (
                         CloudflareCleanup::Pending,
                         format!(
-                            "Couldn't reach the DNS broker ({why}). Siftshot removes {id}'s tunnel and names at Cloudflare when it can: next time it starts or comes online."
+                            "Couldn't reach the DNS broker ({why}). Shotseer removes {id}'s tunnel and names at Cloudflare when it can: next time it starts or comes online."
                         ),
                     )
                 } else {

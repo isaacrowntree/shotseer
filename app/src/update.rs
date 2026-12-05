@@ -1,36 +1,36 @@
-//! Keeping Siftshot and its components current (see docs/adr/0001 and 0002).
+//! Keeping Shotseer and its components current (see docs/adr/0001 and 0002).
 //!
 //! * The app updates itself through Velopack: delta downloads from the release feed, applied
 //!   on restart. The feed is GitHub Releases (not public yet, so checks quietly find nothing),
-//!   or `SIFTSHOT_UPDATE_URL` (a URL or a local folder of `vpk pack` output, for testing).
-//! * Components (ffmpeg, AI runtime, AI model) come from `siftshot::components`.
+//!   or `SHOTSEER_UPDATE_URL` (a URL or a local folder of `vpk pack` output, for testing).
+//! * Components (ffmpeg, AI runtime, AI model) come from `shotseer::components`.
 //!
 //! Once a day, in the background, both are checked; anything newer is *offered*
 //! (an "updates available" event the UI turns into a prompt). Nothing installs unasked.
 
 use crate::events::{AppUpdateProgressEvent, UpdatesAvailableEvent};
-use siftshot::api::{AppUpdate, Available};
+use shotseer::api::{AppUpdate, Available};
 use std::time::Duration;
 use tauri::AppHandle;
 use tauri_specta::Event as _;
 use velopack::{UpdateCheck, UpdateInfo, UpdateManager, sources::AutoSource};
 
 /// Where releases will be published. Until the repository is public this finds nothing.
-pub const FEED: &str = "https://github.com/isaacrowntree/siftshot";
+pub const FEED: &str = "https://github.com/isaacrowntree/shotseer";
 
-/// Built from source on this Mac by `./build-mac.sh` (`cargo xtask mac-install` sets `SIFTSHOT_SELF_BUILT`
+/// Built from source on this Mac by `./build-mac.sh` (`cargo xtask mac-install` sets `SHOTSEER_SELF_BUILT`
 /// at compile time). The feed's official build would replace it, so this copy never checks the feed or
 /// updates itself; it says how to rebuild instead. Components still come at their latest (ADR 0003).
-pub const SELF_BUILT: bool = option_env!("SIFTSHOT_SELF_BUILT").is_some();
+pub const SELF_BUILT: bool = option_env!("SHOTSEER_SELF_BUILT").is_some();
 
 /// What a self-built copy says instead of offering updates.
 pub const SELF_BUILT_NOTE: &str = "Built from source: update with `git pull && ./build-mac.sh`.";
 
 fn feed() -> String {
-    std::env::var("SIFTSHOT_UPDATE_URL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| FEED.to_string())
+    std::env::var("SHOTSEER_UPDATE_URL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| FEED.to_string())
 }
 
-/// Installed by the Siftshot installer (not a dev build run from target/), or a self-built copy in
+/// Installed by the Shotseer installer (not a dev build run from target/), or a self-built copy in
 /// Applications: either may register itself with the OS (login item, CLI link, Finder service).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn installed() -> bool {
@@ -55,28 +55,28 @@ pub fn check_app() -> (AppUpdate, Option<UpdateInfo>) {
     (a, info)
 }
 
-/// What the Siftshot row says (stream ONBOARD, J12-12/13): a failed check is never "Up to date", and
+/// What the Shotseer row says (stream ONBOARD, J12-12/13): a failed check is never "Up to date", and
 /// each state that needs the user names what to do.
 pub fn describe(a: &mut AppUpdate) {
     let (status, note): (&str, Option<String>) = if a.self_built {
         ("self-built", Some(SELF_BUILT_NOTE.into()))
     } else if let Some(v) = &a.pending {
-        ("pending", Some(format!("Siftshot {v} is downloaded. Restart Siftshot to finish updating.")))
+        ("pending", Some(format!("Shotseer {v} is downloaded. Restart Shotseer to finish updating.")))
     } else if let Some(v) = &a.available {
-        ("available", Some(format!("Siftshot {v} is ready to download.")))
+        ("available", Some(format!("Shotseer {v} is ready to download.")))
     } else if a.error.is_some() {
         (
             "check-failed",
-            Some("Couldn't check for a new version of Siftshot: you may be offline. This version keeps working; Try again later.".into()),
+            Some("Couldn't check for a new version of Shotseer: you may be offline. This version keeps working; Try again later.".into()),
         )
     } else if a.installed {
         ("up-to-date", None)
     } else if cfg!(target_os = "macos") && !cfg!(debug_assertions) {
-        ("not-installed", Some("Move Siftshot to Applications to get updates and open at login.".into()))
+        ("not-installed", Some("Move Shotseer to Applications to get updates and open at login.".into()))
     } else if cfg!(debug_assertions) {
         ("dev", Some("A development build: it doesn't update itself.".into()))
     } else {
-        ("not-installed", Some("This copy wasn't installed by the Siftshot installer, so it can't update itself. Install it from the Siftshot website to get updates.".into()))
+        ("not-installed", Some("This copy wasn't installed by the Shotseer installer, so it can't update itself. Install it from the Shotseer website to get updates.".into()))
     };
     a.status = status.into();
     a.note = note;
@@ -140,11 +140,11 @@ pub fn install_app(app: &AppHandle) -> Result<(), String> {
     if SELF_BUILT {
         return Err(SELF_BUILT_NOTE.into());
     }
-    let um = manager().ok_or("This copy of Siftshot wasn't installed by its installer, so it can't update itself.")?;
+    let um = manager().ok_or("This copy of Shotseer wasn't installed by its installer, so it can't update itself.")?;
     let failed =
-        |e: velopack::Error| format!("The update didn't download. Siftshot is unchanged: check your connection, then Try again.\n\n{e}");
+        |e: velopack::Error| format!("The update didn't download. Shotseer is unchanged: check your connection, then Try again.\n\n{e}");
     let UpdateCheck::UpdateAvailable(info) = um.check_for_updates().map_err(failed)? else {
-        return Err("Siftshot is already up to date.".into());
+        return Err("Shotseer is already up to date.".into());
     };
     let (tx, rx) = std::sync::mpsc::channel::<i16>();
     let app2 = app.clone();
@@ -167,7 +167,7 @@ pub fn install_app(app: &AppHandle) -> Result<(), String> {
 /// Check once a day. The time of the last check is kept on disk, so restarts and reboots
 /// don't add checks: a minute after start (if a day has passed), then hourly looks at the clock.
 pub fn spawn_checker(app: AppHandle) {
-    if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() {
+    if std::env::var_os("SHOTSEER_TEST_INSTANCE").is_some() {
         return; // UI tests: never touch the network
     }
     std::thread::spawn(move || {
@@ -175,7 +175,7 @@ pub fn spawn_checker(app: AppHandle) {
         loop {
             if due() {
                 let (a, _, reach) = check_app_reach();
-                let rows = siftshot::components::check();
+                let rows = shotseer::components::check();
                 // Stamp once the internet answered (a missing feed or one source down still counts);
                 // fully offline, try again next hour.
                 let comps_reached = rows.iter().any(|s| s.latest.is_some());
@@ -209,7 +209,7 @@ const DAY: Duration = Duration::from_secs(24 * 3600);
 // ---------- what's waiting to be installed, kept between checks (stream ONBOARD, J12-02) ----------
 
 fn pending_file() -> std::path::PathBuf {
-    siftshot::components::root().with_file_name("updates-available.json")
+    shotseer::components::root().with_file_name("updates-available.json")
 }
 
 /// Remember what the last check found (an empty one clears it).
@@ -242,7 +242,7 @@ fn pending_in(f: &std::path::Path) -> Available {
 }
 
 /// Record a check's rows and app state as the pending list (a manual check counts as much as the daily one).
-pub fn record_check(app: &AppUpdate, rows: &[siftshot::components::Status]) {
+pub fn record_check(app: &AppUpdate, rows: &[shotseer::components::Status]) {
     // A failed check knows nothing new: keep what the last good one found.
     if app.error.is_some() && rows.iter().all(|r| r.latest.is_none()) {
         return;
@@ -252,7 +252,7 @@ pub fn record_check(app: &AppUpdate, rows: &[siftshot::components::Status]) {
 }
 
 fn stamp_file() -> std::path::PathBuf {
-    siftshot::components::root().with_file_name("last-update-check")
+    shotseer::components::root().with_file_name("last-update-check")
 }
 
 fn due() -> bool {
@@ -268,7 +268,7 @@ fn stamp() {
 /// What the last "updates available" offer was (the versions), beside the check stamp; its
 /// modification time is when it was made.
 fn announced_file() -> std::path::PathBuf {
-    siftshot::components::root().with_file_name("last-update-offer")
+    shotseer::components::root().with_file_name("last-update-offer")
 }
 
 fn should_announce(key: &str) -> bool {
@@ -298,13 +298,13 @@ pub fn velopack_hooks(unregister: fn(), cli_on_path: fn(bool)) {
             let run = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
                 .open_subkey_with_flags(r"Software\Microsoft\Windows\CurrentVersion\Run", winreg::enums::KEY_SET_VALUE);
             if let Ok(k) = run {
-                let _ = k.delete_value("Siftshot");
+                let _ = k.delete_value("Shotseer");
             }
             unregister();
             cli_on_path(false);
             // Downloaded components go with the app; the library, settings and AI index stay.
-            // Always the default folder: SIFTSHOT_COMPONENTS could point anywhere.
-            let _ = std::fs::remove_dir_all(siftshot::components::default_root());
+            // Always the default folder: SHOTSEER_COMPONENTS could point anywhere.
+            let _ = std::fs::remove_dir_all(shotseer::components::default_root());
         });
     }
     #[cfg(not(windows))]
@@ -312,17 +312,17 @@ pub fn velopack_hooks(unregister: fn(), cli_on_path: fn(bool)) {
     app.run();
     // A normal start: swap in components that were downloaded while their old copy was in use
     // (and undo interrupted installs) before anything loads them.
-    siftshot::components::recover_all();
+    shotseer::components::recover_all();
 }
 
-/// `Siftshot.exe --update-now`: update without the UI (scripts, and testing the feed).
+/// `Shotseer.exe --update-now`: update without the UI (scripts, and testing the feed).
 /// Applies silently and restarts hidden in the tray. Exits the process either way.
 pub fn update_now_and_exit() -> ! {
     let code = (|| -> Result<(), String> {
         if SELF_BUILT {
             return Err(SELF_BUILT_NOTE.into());
         }
-        let um = manager().ok_or("not installed by the Siftshot installer")?;
+        let um = manager().ok_or("not installed by the Shotseer installer")?;
         match um.check_for_updates().map_err(|e| e.to_string())? {
             UpdateCheck::UpdateAvailable(info) => {
                 um.download_updates(&info, None).map_err(|e| e.to_string())?;
@@ -333,7 +333,7 @@ pub fn update_now_and_exit() -> ! {
     })()
     .map_or_else(
         |e| {
-            eprintln!("Siftshot: {e}");
+            eprintln!("Shotseer: {e}");
             1
         },
         |_| 0,

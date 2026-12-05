@@ -1,0 +1,47 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-publish-nexxara 1  "nexxara " 
+.SH NAME
+shotseer\-publish\-nexxara \- Nexxara: event galleries (https://nexxara.media unless \-\-server or Settings say otherwise)
+.SH SYNOPSIS
+\fBshotseer publish nexxara\fR [\fB\-\-server\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+Nexxara: event galleries (https://nexxara.media unless \-\-server or Settings say otherwise)
+.SH OPTIONS
+.TP
+\fB\-\-server\fR \fI<URL>\fR
+Nexxara\*(Aqs address (default: Settings, else production)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH SUBCOMMANDS
+.TP
+shotseer\-publish\-nexxara\-signin(1)
+Sign in: shows a code to approve on Nexxara (opens it in the browser); the token goes in the keychain
+.TP
+shotseer\-publish\-nexxara\-signout(1)
+Forget the sign\-in on this computer (revoke it in your Nexxara profile\*(Aqs Connected apps)
+.TP
+shotseer\-publish\-nexxara\-status(1)
+Who you\*(Aqre signed in as
+.TP
+shotseer\-publish\-nexxara\-destinations(1)
+The galleries (company › event › edition) you can upload to, and the companies you can create galleries in
+.TP
+shotseer\-publish\-nexxara\-create\-edition(1)
+Create a gallery (and its event, if the company has none by that name) to upload to. Asking again with the same company, event and gallery names gives back the same gallery
+.TP
+shotseer\-publish\-nexxara\-edition\-watermark(1)
+Set a gallery\*(Aqs own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG is drawn as a PNG first)
+.TP
+shotseer\-publish\-nexxara\-upload(1)
+Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable. With \-\-replace, photos already in the gallery (by Shotseer\*(Aqs record of what it sent, else by file name) whose file changed (a new edit) take over their gallery photo instead of arriving as new ones; unchanged ones are skipped
+.TP
+shotseer\-publish\-nexxara\-match(1)
+Match local photos to the photos already in a gallery (Shotseer\*(Aqs record of what it sent, else the file name: DSC01019.ARW went as DSC01019.jpg) and remember the matches, so `upload \-\-replace` knows which gallery photo each one is. Says, per photo, whether it changed since (replace) or not (skip)
+.TP
+shotseer\-publish\-nexxara\-jobs(1)
+Uploads that didn\*(Aqt finish (to \-\-resume)
+.TP
+shotseer\-publish\-nexxara\-live(1)
+Publish while tethering: receive shots as `tether` does and send each frame you pick (in Shotseer or with `mark \-\-flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what\*(Aqs left when you stop resumes with `upload \-\-resume`

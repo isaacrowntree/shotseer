@@ -8,7 +8,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a check run by hand: a panic is its error report")]
 
 use rayon::prelude::*;
-use siftshot::develop::export::{Include, Options, Size, encode};
+use shotseer::develop::export::{Include, Options, Size, encode};
 use std::path::PathBuf;
 
 fn main() {
@@ -32,13 +32,13 @@ fn main() {
         .par_iter()
         .filter_map(|p| {
             let stem = p.file_stem()?.to_string_lossy().into_owned();
-            let edit = siftshot::develop::effective_edit(p);
+            let edit = shotseer::develop::effective_edit(p);
             let sdr = encode(p, &edit, &opts(false)).ok()?;
             let hdr = encode(p, &edit, &opts(true)).ok()?;
             std::fs::write(out.join(format!("{stem}-sdr.jpg")), &sdr).unwrap();
             std::fs::write(out.join(format!("{stem}-hdr.jpg")), &hdr).unwrap();
             // Where the HDR rendition is brighter: the gain map's stops as a heat map (black: none).
-            let r = siftshot::develop::render_sized_hdr(p, &edit, &Size::LongEdge { px: 1024 })?;
+            let r = shotseer::develop::render_sized_hdr(p, &edit, &Size::LongEdge { px: 1024 })?;
             let (stops, share) = match &r.gain {
                 Some(g) => {
                     let max = g.iter().map(|v| v.log2()).fold(0f32, f32::max);

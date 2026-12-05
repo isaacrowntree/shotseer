@@ -26,5 +26,5 @@ Measured ([apple-silicon.md §4](../research/apple-silicon.md)): same images/s w
 - Installed app 200 MB → 68 MB, DMG 26 MB, update package 28 MB (measured from `cargo xtask package`).
 - The first AI run after installing (or after a macOS update clears the shader cache) takes ~0.65 s longer.
 - If MLX's JIT can't compile a kernel (no Metal device, a driver bug), the encoder's error turns local AI off with
-  its sentence, as a missing model does; `SIFTSHOT_EP=onnx` remains the comparison route.
+  its sentence, as a missing model does; `SHOTSEER_EP=onnx` remains the comparison route.
 - Every machine that builds the Mac app builds MLX once more (JIT variant): about 25 minutes on a loaded M3 Pro.

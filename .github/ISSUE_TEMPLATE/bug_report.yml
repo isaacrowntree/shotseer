@@ -1,5 +1,5 @@
 name: Bug report
-description: Something siftshot did wrong
+description: Something shotseer did wrong
 labels: [bug]
 body:
   - type: markdown
@@ -24,15 +24,15 @@ body:
     attributes:
       label: How to reproduce
       description: |
-        The card or folder layout, the camera, and the exact command or clicks. A `siftshot info <file>` of an
-        affected file helps a lot, and `siftshot import --dry-run` output for import problems.
+        The card or folder layout, the camera, and the exact command or clicks. A `shotseer info <file>` of an
+        affected file helps a lot, and `shotseer import --dry-run` output for import problems.
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: siftshot version
-      description: Settings › Updates & components, or `siftshot --version`
+      label: shotseer version
+      description: Settings › Updates & components, or `shotseer --version`
       placeholder: "0.1.5"
     validations:
       required: true

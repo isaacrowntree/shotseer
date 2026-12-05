@@ -6,7 +6,7 @@
 //! generic function for every pixel layout ([`Px`]): `preview::orient`, `lens::correct`,
 //! `develop::geometry`, `preview::resize`. A new geometric step, or a fix to one, is a line in
 //! [`Placement::place`] or a change inside its function, and every layer, of every render (exports,
-//! Publish, Copy picture, `siftshot render`, the Edit preview's CPU path), takes it. What a step does
+//! Publish, Copy picture, `shotseer render`, the Edit preview's CPU path), takes it. What a step does
 //! only to light (dust, the vignetting gain) asks the layer ([`Layer`]), never the caller.
 //!
 //! The GPU preview (`develop::gpu`) samples each layer through the same mapping in its shader
@@ -18,7 +18,7 @@ use image::{GrayImage, RgbImage};
 use std::path::Path;
 
 /// What places a render's layers: its photo, orientation (the stored one turned by the edit's
-/// quarter turns: `preview::turn`), edit and whether its pixels are siftshot's raw develop (the lens
+/// quarter turns: `preview::turn`), edit and whether its pixels are shotseer's raw develop (the lens
 /// correction differs: `lens::correction`).
 pub struct Placement<'a> {
     pub path: &'a Path,
@@ -61,7 +61,7 @@ impl Layers {
         Layers { picture: p.place(self.picture, Layer::Light), gain: self.gain.map(|g| p.place(g, Layer::Ratio)) }
     }
 
-    /// Every layer resized to `w`×`h` (Lanczos3; the output size of a render that leaves Siftshot).
+    /// Every layer resized to `w`×`h` (Lanczos3; the output size of a render that leaves Shotseer).
     pub fn resize(self, w: u32, h: u32) -> Layers {
         let to = |d: (u32, u32)| d != (w, h);
         let filter = fast_image_resize::FilterType::Lanczos3;

@@ -6,15 +6,15 @@
 mod lightcraft;
 
 use lightcraft::{Flag, Photo};
-use siftshot::develop::Edit;
-use siftshot::library::Iptc;
-use siftshot::xmp::{Force, Want, carried, lightroom_marks, merge};
+use shotseer::develop::Edit;
+use shotseer::library::Iptc;
+use shotseer::xmp::{Force, Want, carried, lightroom_marks, merge};
 
 const NOW: &str = "2026-11-29T10:00:00+11:00";
 const LIGHTROOM: &str = include_str!("fixtures/xmp/lightroom-arw.xmp");
 
-/// What Siftshot writes for a picked, rated, labelled, keyworded, edited photo.
-fn siftshot_want() -> Want {
+/// What Shotseer writes for a picked, rated, labelled, keyworded, edited photo.
+fn shotseer_want() -> Want {
     Want {
         flag: Some("pick".into()),
         rating: Some(4),
@@ -53,14 +53,14 @@ fn lightcraft_photo() -> Photo {
 }
 
 #[test]
-fn a_siftshot_sidecar_reads_correctly_in_lightcraft() {
-    let xml = merge(None, "ARW", &siftshot_want(), Force::default(), NOW).unwrap().xml.unwrap();
+fn a_shotseer_sidecar_reads_correctly_in_lightcraft() {
+    let xml = merge(None, "ARW", &shotseer_want(), Force::default(), NOW).unwrap().xml.unwrap();
     let r = lightcraft::read(&xml).unwrap();
     assert_eq!(r.flag, Some(Flag::Pick), "LightCraft reads the flag from lc:flag: {xml}");
     assert_eq!((r.rating, r.label.as_deref()), (Some(4), Some("Green")));
     assert_eq!(r.keywords.as_deref(), Some(&["Places|Sydney|Bondi".to_string(), "surf".to_string()][..]), "{xml}");
     assert_eq!((r.title.as_deref(), r.creator.as_deref(), r.city.as_deref()), (Some("Morning set"), Some("Isaac"), Some("Sydney")));
-    assert_eq!(r.settings, None, "Siftshot never writes lc:settings");
+    assert_eq!(r.settings, None, "Shotseer never writes lc:settings");
     let crs = |k: &str| r.crs.get(k).map(String::as_str);
     assert_eq!(
         [
@@ -72,11 +72,11 @@ fn a_siftshot_sidecar_reads_correctly_in_lightcraft() {
             crs("color.saturation")
         ],
         [Some("0.7"), Some("15"), Some("-40"), Some("25"), Some("10"), Some("-5")],
-        "LightCraft maps Siftshot's crs: basics: {:?}",
+        "LightCraft maps Shotseer's crs: basics: {:?}",
         r.crs
     );
     // A reject and a cleared flag read the same way.
-    let mut w = siftshot_want();
+    let mut w = shotseer_want();
     w.flag = Some("reject".into());
     let rejected = merge(Some(&xml), "ARW", &w, Force { flag: true, ..Default::default() }, NOW).unwrap().xml.unwrap();
     assert_eq!(lightcraft::read(&rejected).unwrap().flag, Some(Flag::Reject));
@@ -97,19 +97,19 @@ fn settings_bytes(xml: &str) -> &str {
 }
 
 #[test]
-fn a_lightcraft_sidecar_keeps_lightcrafts_work_when_siftshot_changes_a_mark() {
-    // LightCraft saves over Lightroom's sidecar (as it would after reading it), then Siftshot rewrites it.
+fn a_lightcraft_sidecar_keeps_lightcrafts_work_when_shotseer_changes_a_mark() {
+    // LightCraft saves over Lightroom's sidecar (as it would after reading it), then Shotseer rewrites it.
     let lc = lightcraft::save(Some(LIGHTROOM), &lightcraft_photo()).unwrap();
     let before = lightcraft::read(&lc).unwrap();
     assert_eq!((before.flag, before.settings.as_deref()), (Some(Flag::Reject), Some(SETTINGS)), "{lc}");
     let settings = settings_bytes(&lc).to_string();
 
-    // Siftshot only knows LightCraft's marks once read back; the user then picks it and adds a star.
+    // Shotseer only knows LightCraft's marks once read back; the user then picks it and adds a star.
     let c = carried(&lc);
     assert_eq!(
         (c.flag.as_deref(), c.rating, c.label.as_deref()),
         (Some("reject"), Some(2), Some("Blue")),
-        "Siftshot reads LightCraft's flag"
+        "Shotseer reads LightCraft's flag"
     );
     let want = Want {
         flag: Some("pick".into()),
@@ -142,7 +142,7 @@ fn a_lightcraft_sidecar_keeps_lightcrafts_work_when_siftshot_changes_a_mark() {
     // Lightroom's develop settings and history survive both editors.
     assert!(xml.contains("crs:Table_5C4F7EC75801614F12C239234B9FE62C") && xml.contains("<xmpMM:History>"), "{xml}");
 
-    // LightCraft saves again over Siftshot's: Siftshot's flag and bookkeeping survive LightCraft's merge.
+    // LightCraft saves again over Shotseer's: Shotseer's flag and bookkeeping survive LightCraft's merge.
     let mut p = lightcraft_photo();
     p.flag = Flag::Pick;
     p.rating = 3;
@@ -192,17 +192,17 @@ fn lc_is_found_by_namespace_uri_not_prefix() {
 fn lc_flag_and_pick_newest_wins() {
     let ours = merge(None, "ARW", &Want { flag: Some("pick".into()), ..Default::default() }, Force::default(), NOW).unwrap().xml.unwrap();
     assert!(ours.contains("xmpDM:pick=\"1\"") && ours.contains("lc:flag=\"pick\""), "{ours}");
-    assert_eq!(lightroom_marks(&ours).flag, None, "both halves are Siftshot's own");
+    assert_eq!(lightroom_marks(&ours).flag, None, "both halves are Shotseer's own");
 
-    // LightCraft rejects it after Siftshot's write: the changed half is newer, on read…
+    // LightCraft rejects it after Shotseer's write: the changed half is newer, on read…
     let lc_changed = lightcraft::save(Some(&ours), &Photo { flag: Flag::Reject, ..Default::default() }).unwrap();
     assert_eq!(carried(&lc_changed).flag.as_deref(), Some("reject"));
     assert_eq!(lightroom_marks(&lc_changed).flag.as_deref(), Some("reject"));
-    // …and on an unforced write Siftshot leaves both halves (no older flag pushed into one), reporting it.
+    // …and on an unforced write Shotseer leaves both halves (no older flag pushed into one), reporting it.
     let m = merge(Some(&lc_changed), "ARW", &Want { flag: Some("pick".into()), ..Default::default() }, Force::default(), NOW).unwrap();
     assert!(m.changes.iter().all(|c| !c.starts_with("flag")), "{:?}", m.changes);
     assert!(m.kept.iter().any(|k| k == "flag: LightCraft's (reject)"), "{:?}", m.kept);
-    // The user flags in Siftshot afterwards: newer still, both halves follow.
+    // The user flags in Shotseer afterwards: newer still, both halves follow.
     let m = merge(
         Some(&lc_changed),
         "ARW",
@@ -215,7 +215,7 @@ fn lc_flag_and_pick_newest_wins() {
     assert!(x.contains("xmpDM:pick=\"1\"") && lightcraft::read(&x).unwrap().flag == Some(Flag::Pick), "{x}");
     assert_eq!(m.changes.iter().filter(|c| c.starts_with("flag")).count(), 1, "one change for people: {:?}", m.changes);
 
-    // LightCraft clears the flag (lc:flag="none") while xmpDM:pick is still Siftshot's: cleared wins.
+    // LightCraft clears the flag (lc:flag="none") while xmpDM:pick is still Shotseer's: cleared wins.
     let cleared = lightcraft::save(Some(&ours), &Photo::default()).unwrap();
     assert_eq!(carried(&cleared).flag, None, "{cleared}");
 
@@ -225,7 +225,7 @@ fn lc_flag_and_pick_newest_wins() {
     let m = merge(Some(&lr), "ARW", &Want { flag: Some("pick".into()), ..Default::default() }, Force::default(), NOW).unwrap();
     assert!(m.kept.iter().any(|k| k == "flag: Lightroom's (reject)"), "{:?}", m.kept);
 
-    // No Siftshot marker at all: a flag beats LightCraft's routine "none"…
+    // No Shotseer marker at all: a flag beats LightCraft's routine "none"…
     let both = |pick: &str, flag: &str| {
         LIGHTROOM.replace("xmpDM:pick=\"0\"", &format!("xmpDM:pick=\"{pick}\"")).replace(
             "crs:RawFileName=\"DSC00611.ARW\">",
@@ -246,8 +246,8 @@ fn the_pinned_revision_is_written_down() {
     assert!(manifest.contains("rev = \"b2d2a1e948c43d95aa769d4f0a06fe6b869edc39\""), "craft-libs is pinned at LightCraft's revision");
 }
 
-/// The CLI side of the handoff: `siftshot edit` (Lightroom's settings read back, nothing written),
-/// `siftshot editors` and `siftshot open-in`, all with --json. Editors come from `SIFTSHOT_TEST_EDITORS`
+/// The CLI side of the handoff: `shotseer edit` (Lightroom's settings read back, nothing written),
+/// `shotseer editors` and `shotseer open-in`, all with --json. Editors come from `SHOTSEER_TEST_EDITORS`
 /// (set on the child only), so nothing real is looked for or started.
 #[cfg(unix)]
 #[test]
@@ -256,17 +256,17 @@ fn the_cli_reads_lightroom_back_and_opens_photos_in_lightcraft() {
     use std::process::Command;
     let t = tempfile::tempdir().unwrap();
     let day = t.path().join("Photos/2026/2026-11-29");
-    std::fs::create_dir_all(t.path().join("Photos/.siftshot")).unwrap();
+    std::fs::create_dir_all(t.path().join("Photos/.shotseer")).unwrap();
     std::fs::create_dir_all(&day).unwrap();
     let raw = day.join("DSC00611.ARW");
     std::fs::write(&raw, b"not really a raw").unwrap();
     let sidecar = LIGHTROOM.replace("crs:Exposure2012=\"0.00\"", "crs:Exposure2012=\"+0.65\"");
     std::fs::write(day.join("DSC00611.xmp"), &sidecar).unwrap();
     let cli = |args: &[&str]| {
-        let o = Command::new(env!("CARGO_BIN_EXE_siftshot"))
+        let o = Command::new(env!("CARGO_BIN_EXE_shotseer"))
             .args(args)
-            .env("SIFTSHOT_CONFIG", t.path().join("settings.json"))
-            .env("SIFTSHOT_TEST_EDITORS", t.path().join("editors"))
+            .env("SHOTSEER_CONFIG", t.path().join("settings.json"))
+            .env("SHOTSEER_TEST_EDITORS", t.path().join("editors"))
             .output()
             .unwrap();
         assert!(o.status.success(), "{args:?}: {}", String::from_utf8_lossy(&o.stderr));
@@ -290,10 +290,10 @@ fn the_cli_reads_lightroom_back_and_opens_photos_in_lightcraft() {
     let o = cli(&["open-in", "lightcraft", r, "--json"]);
     assert_eq!(o["editor"], "lightcraft");
     // An editor that isn't installed can't run here: exit 3 with its code, nothing started.
-    let no = Command::new(env!("CARGO_BIN_EXE_siftshot"))
+    let no = Command::new(env!("CARGO_BIN_EXE_shotseer"))
         .args(["open-in", "lightroom", r, "--json"])
-        .env("SIFTSHOT_CONFIG", t.path().join("settings.json"))
-        .env("SIFTSHOT_TEST_EDITORS", t.path().join("editors"))
+        .env("SHOTSEER_CONFIG", t.path().join("settings.json"))
+        .env("SHOTSEER_TEST_EDITORS", t.path().join("editors"))
         .output()
         .unwrap();
     let err: serde_json::Value = serde_json::from_slice(&no.stderr).unwrap();

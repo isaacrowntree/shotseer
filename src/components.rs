@@ -11,7 +11,7 @@
 //! * **cloudflared** — Cloudflare's tunnel connector (Apache-2.0), for the phone library away from
 //!   this network (ADR 0025 addendum); listed only once a tunnel mode is chosen.
 //!
-//! Everything lands in `<data>/siftshot/components/<id>/` with a `component.json` saying which
+//! Everything lands in `<data>/shotseer/components/<id>/` with a `component.json` saying which
 //! version is there. [`check`] asks the internet what's newest; [`install`] fetches what's missing
 //! or out of date. Nothing here runs unless the user asks (setup screen or Settings → Components).
 
@@ -31,7 +31,7 @@ pub const FACES: &str = "face-models";
 /// People (ADR 0018): SFace, OpenCV Zoo's face recognition model (Apache-2.0).
 pub const PEOPLE_SFACE: &str = "people-sface";
 /// People: InsightFace's ArcFace recognition model (non-commercial research licence), downloaded
-/// only for people who said they don't use siftshot commercially and accepted its terms.
+/// only for people who said they don't use shotseer commercially and accepted its terms.
 pub const PEOPLE_ARCFACE: &str = "people-arcface";
 /// uv (astral-sh/uv): one static program that brings its own Python, so Python tools such as
 /// clean-backdrop install without the user setting up Python (ADR 0021, `crate::tools::install`).
@@ -53,16 +53,16 @@ pub const ALL: [&str; 10] = [
     CLOUDFLARED,
 ];
 const HF_REPO: &str = "onnx-community/siglip2-base-patch16-512-ONNX";
-const UA: &str = concat!("siftshot/", env!("CARGO_PKG_VERSION"), " (+https://github.com/siftshot)");
+const UA: &str = concat!("shotseer/", env!("CARGO_PKG_VERSION"), " (+https://github.com/isaacrowntree/shotseer)");
 
 pub fn root() -> PathBuf {
-    std::env::var_os("SIFTSHOT_COMPONENTS").map(PathBuf::from).unwrap_or_else(default_root)
+    std::env::var_os("SHOTSEER_COMPONENTS").map(PathBuf::from).unwrap_or_else(default_root)
 }
 
-/// The components folder without the `SIFTSHOT_COMPONENTS` override: what the uninstaller
+/// The components folder without the `SHOTSEER_COMPONENTS` override: what the uninstaller
 /// removes (an override could point anywhere).
 pub fn default_root() -> PathBuf {
-    dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("siftshot").join("components")
+    dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("shotseer").join("components")
 }
 
 pub fn dir(id: &str) -> PathBuf {
@@ -154,7 +154,7 @@ fn recover_in(root: &Path, id: &str) {
     if complete(&stage).is_some() {
         // A finished install that couldn't be swapped in last time (its files were in use).
         if let Err(e) = swap_in(root, id) {
-            tracing::info!("siftshot: {id} is downloaded but can't be swapped in yet: {e}");
+            tracing::info!("shotseer: {id} is downloaded but can't be swapped in yet: {e}");
         }
     } else {
         let _ = std::fs::remove_dir_all(&stage);
@@ -194,7 +194,7 @@ pub struct Status {
     pub without: &'static str,
     /// Another component this one can't work without (face models need the AI runtime).
     pub needs: Option<&'static str>,
-    /// Part of macOS or of Siftshot itself: nothing to download, reinstall or remove.
+    /// Part of macOS or of Shotseer itself: nothing to download, reinstall or remove.
     pub built_in: bool,
     pub installed: Option<String>,
     pub latest: Option<String>,
@@ -304,7 +304,7 @@ struct Zip {
 
 /// An NVIDIA driver is installed (so the CUDA build can run).
 pub fn has_nvidia() -> bool {
-    if let Ok(v) = std::env::var("SIFTSHOT_GPU") {
+    if let Ok(v) = std::env::var("SHOTSEER_GPU") {
         return v.eq_ignore_ascii_case("nvidia");
     }
     #[cfg(windows)]
@@ -480,9 +480,9 @@ fn download(url: &str, dest: &Path, sha256: Option<&str>, size: Option<u64>, ctl
 // ---------- stopping a download: Cancel, and a connection that stalls (J12-01) ----------
 
 /// How long a download may go without a single byte before it's given up (the connection dropped
-/// midway, a captive portal holding it open). `SIFTSHOT_TEST_STALL_SECS` shortens it for the UI test.
+/// midway, a captive portal holding it open). `SHOTSEER_TEST_STALL_SECS` shortens it for the UI test.
 pub fn stall_timeout() -> std::time::Duration {
-    let secs = std::env::var("SIFTSHOT_TEST_STALL_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(60);
+    let secs = std::env::var("SHOTSEER_TEST_STALL_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(60);
     std::time::Duration::from_secs(secs)
 }
 
@@ -615,8 +615,8 @@ pub fn component_problem(e: &anyhow::Error, checking: bool) -> Problem {
         K::Cancelled => ("Cancelled.", "Nothing was changed. Install it whenever you like."),
         K::Space => ("The disk is full.", "Free some space, then Try again. What was installed still works."),
         K::Denied => (
-            "Siftshot wasn't allowed to write its downloads (security software may have blocked a file).",
-            "Allow Siftshot in your security software, or Try again. What was installed still works.",
+            "Shotseer wasn't allowed to write its downloads (security software may have blocked a file).",
+            "Allow Shotseer in your security software, or Try again. What was installed still works.",
         ),
         K::Damaged => ("The download arrived damaged.", "Try again. What was installed still works."),
         _ if checking => ("Couldn't check for the latest version.", "Try again later."),
@@ -737,7 +737,7 @@ fn parse_req(line: &str) -> Option<Req> {
     Some(Req { name: normalize(&name), extras, spec, marker: marker.to_string() })
 }
 
-/// The environment markers are evaluated against: the platform siftshot runs on, as a
+/// The environment markers are evaluated against: the platform shotseer runs on, as a
 /// CPython 3.13 there would report it (the wheels' DLLs don't care which Python).
 #[derive(Debug, Clone, Copy)]
 struct MarkerEnv {
@@ -1124,7 +1124,7 @@ pub fn check() -> Vec<Status> {
     }
     for s in &mut rows {
         if pending(s.id).is_some_and(|v| s.latest.as_ref() == Some(&v)) {
-            s.note = Some("Downloaded: restart Siftshot to finish installing".into());
+            s.note = Some("Downloaded: restart Shotseer to finish installing".into());
         }
     }
     rows
@@ -1205,10 +1205,10 @@ fn ffmpeg_row() -> Status {
     s
 }
 
-/// On a Mac the model runs on MLX, which is built into Siftshot: nothing to download or remove.
+/// On a Mac the model runs on MLX, which is built into Shotseer: nothing to download or remove.
 fn mlx_row() -> Status {
     let mut s =
-        Status::row(RUNTIME, "AI engine (MLX)", "Apple's MLX, built into Siftshot: runs the AI on the Apple silicon GPU", WITHOUT_AI);
+        Status::row(RUNTIME, "AI engine (MLX)", "Apple's MLX, built into Shotseer: runs the AI on the Apple silicon GPU", WITHOUT_AI);
     s.installed = Some("built in".into());
     s.built_in = true;
     s.folder = None;
@@ -1284,12 +1284,12 @@ fn model_row(nvidia: bool) -> Status {
     s
 }
 
-// ---------- a local download site for tests (`SIFTSHOT_TEST_COMPONENTS`) ----------
+// ---------- a local download site for tests (`SHOTSEER_TEST_COMPONENTS`) ----------
 
-/// The UI test's components list: `SIFTSHOT_TEST_COMPONENTS` names a JSON file listing rows, each
+/// The UI test's components list: `SHOTSEER_TEST_COMPONENTS` names a JSON file listing rows, each
 /// asking a local fake server for its latest version (`testkit::downloads`). Never the internet.
 fn test_feed() -> Option<PathBuf> {
-    std::env::var_os("SIFTSHOT_TEST_COMPONENTS").map(PathBuf::from)
+    std::env::var_os("SHOTSEER_TEST_COMPONENTS").map(PathBuf::from)
 }
 
 /// A row of the test feed: `check` answers `{"version", "size", "files": [{"url", "name", "sha256"}]}`.
@@ -1529,7 +1529,7 @@ const INSIGHTFACE_KNOWN: &[(&str, &str)] = &[(
 /// The summary of InsightFace's model licence the user is shown and accepts (its version is
 /// recorded with their answer, `PeopleSettings::arcface_terms`).
 pub const ARCFACE_TERMS_VERSION: &str = "insightface-models-2024";
-pub const ARCFACE_TERMS: &str = "InsightFace's ArcFace models are licensed for non-commercial research use only. Siftshot downloads the model from InsightFace's own release; whether organising your personal photos with it fits those terms is your call.";
+pub const ARCFACE_TERMS: &str = "InsightFace's ArcFace models are licensed for non-commercial research use only. Shotseer downloads the model from InsightFace's own release; whether organising your personal photos with it fits those terms is your call.";
 
 /// The newest SFace in the repo's file list: `face_recognition_sface_2021dec.onnx` style names,
 /// ordered by (year, month); quantised builds skipped.
@@ -1548,7 +1548,7 @@ fn newest_sface(paths: &[&str]) -> Option<String> {
 }
 
 /// The newest InsightFace release carrying the ArcFace pack: (tag, url, size, sha256). Its
-/// checksum is GitHub's published digest, else one siftshot recorded for that exact URL.
+/// checksum is GitHub's published digest, else one shotseer recorded for that exact URL.
 fn arcface_latest(releases: &Value) -> Result<(String, String, u64, String)> {
     for r in releases.as_array().into_iter().flatten() {
         let Some(a) = r["assets"].as_array().into_iter().flatten().find(|a| a["name"].as_str() == Some(ARCFACE_PACK)) else { continue };
@@ -1558,14 +1558,14 @@ fn arcface_latest(releases: &Value) -> Result<(String, String, u64, String)> {
             .and_then(|d| d.strip_prefix("sha256:"))
             .map(str::to_string)
             .or_else(|| INSIGHTFACE_KNOWN.iter().find(|(u, _)| *u == url).map(|(_, h)| h.to_string()))
-            .ok_or_else(|| anyhow!("{url} has no published checksum, so siftshot can't verify it"))?;
+            .ok_or_else(|| anyhow!("{url} has no published checksum, so shotseer can't verify it"))?;
         return Ok((r["tag_name"].as_str().unwrap_or("?").to_string(), url, a["size"].as_u64().unwrap_or(0), sha));
     }
     bail!("no {ARCFACE_PACK} in {INSIGHTFACE_REPO}'s releases")
 }
 
 /// The identity models People needs, when it's switched on: SFace always (it's also ArcFace's
-/// fallback), ArcFace only once the user said they don't use siftshot commercially and accepted
+/// fallback), ArcFace only once the user said they don't use shotseer commercially and accepted
 /// its terms.
 fn people_rows(p: &crate::config::PeopleSettings) -> Vec<Status> {
     if !p.enabled {
@@ -1722,7 +1722,7 @@ pub type Progress<'a> = &'a mut dyn FnMut(&str, u64, u64, &str);
 pub struct Report {
     /// Installed and in use from now on.
     pub installed: Vec<String>,
-    /// Downloaded, but the copy in use couldn't be replaced while siftshot runs (Windows keeps
+    /// Downloaded, but the copy in use couldn't be replaced while shotseer runs (Windows keeps
     /// a loaded DLL's folder locked): swapped in at the next start.
     pub restart: Vec<String>,
     /// One message per component that failed (the others were still installed).
@@ -1768,7 +1768,7 @@ pub fn room_for(need: u64, free: Option<u64>, root: &Path) -> Result<(), Problem
     match free {
         Some(f) if f < need => Err(Problem {
             kind: ProblemKind::Space,
-            sentence: format!("These downloads need {} free on the disk that holds Siftshot's data, and it has {}.", human(need), human(f)),
+            sentence: format!("These downloads need {} free on the disk that holds Shotseer's data, and it has {}.", human(need), human(f)),
             todo: "Free some space (or pick fewer downloads), then Try again. Nothing was downloaded.".into(),
             detail: format!("{} needs {need} bytes, {f} available", root.display()),
         }),
@@ -1843,14 +1843,14 @@ pub fn remove(id: &str) -> Result<()> {
 }
 
 fn remove_in(root: &Path, id: &str) -> Result<()> {
-    // A component Siftshot knows, or one on the UI test's feed (never a path).
+    // A component Shotseer knows, or one on the UI test's feed (never a path).
     let known = ALL.contains(&id) || test_feed().is_some_and(|f| feed_rows(&f).iter().any(|r| r.id == id));
     anyhow::ensure!(known && !id.contains(['/', '\\', '.']), "no component {id:?}");
     let Some(_held) = lock_in(root, id)? else { bail!("it's being installed right now") };
     let (target, old, stage) = folders_in(root, id);
     for d in [&stage, &old, &target] {
         if d.exists() {
-            std::fs::remove_dir_all(d).with_context(|| format!("removing {} (in use? Restart Siftshot, then Remove)", d.display()))?;
+            std::fs::remove_dir_all(d).with_context(|| format!("removing {} (in use? Restart Shotseer, then Remove)", d.display()))?;
         }
     }
     Ok(())
@@ -1865,7 +1865,7 @@ fn install_one(s: &Status, force: bool, ctl: &Ctl, progress: Progress) -> Result
     let root = &ctl.root;
     let Some(plan) = &s.plan else { bail!("nothing to download for {id}") };
     // One installer at a time across processes (the app and the CLI share this folder).
-    let Some(_held) = lock_in(root, id)? else { bail!("it's already being installed by another siftshot") };
+    let Some(_held) = lock_in(root, id)? else { bail!("it's already being installed by another shotseer") };
     recover_in(root, id);
     let latest = s.latest.clone().unwrap_or_default();
     let total = s.size.max(1);
@@ -1876,7 +1876,7 @@ fn install_one(s: &Status, force: bool, ctl: &Ctl, progress: Progress) -> Result
             return Ok(Outcome::Installed); // a download waiting for a restart was just swapped in
         }
         if complete(&stage).is_some_and(|i| i.version == latest) {
-            progress(id, total, total, "Downloaded: restart Siftshot to finish");
+            progress(id, total, total, "Downloaded: restart Shotseer to finish");
             return Ok(Outcome::Restart);
         }
     }
@@ -1903,8 +1903,8 @@ fn install_one(s: &Status, force: bool, ctl: &Ctl, progress: Progress) -> Result
         Err(e) => {
             // In use (on Windows, ONNX Runtime's DLLs once loaded): keep the finished download;
             // recover_all() swaps it in at the next start.
-            tracing::info!("siftshot: {id} downloaded; swapping it in waits for a restart ({e})");
-            progress(id, total, total, "Downloaded: restart Siftshot to finish");
+            tracing::info!("shotseer: {id} downloaded; swapping it in waits for a restart ({e})");
+            progress(id, total, total, "Downloaded: restart Shotseer to finish");
             Ok(Outcome::Restart)
         }
     }
@@ -2251,12 +2251,12 @@ fn uv_exe_name() -> &'static str {
     if cfg!(windows) { "uv.exe" } else { "uv" }
 }
 
-/// The uv to use: Siftshot's own, else one on PATH (degrade: a user's uv works as well).
+/// The uv to use: Shotseer's own, else one on PATH (degrade: a user's uv works as well).
 pub fn uv_path() -> Option<PathBuf> {
     installed(UV).map(|_| dir(UV).join(uv_exe_name())).filter(|p| p.is_file()).or_else(|| which("uv"))
 }
 
-/// uv, installing Siftshot's own copy first when there's none (progress as for [`install`]).
+/// uv, installing Shotseer's own copy first when there's none (progress as for [`install`]).
 pub fn ensure_uv(ctl: &Ctl, progress: Progress) -> Result<PathBuf> {
     if let Some(p) = uv_path() {
         return Ok(p);
@@ -2365,12 +2365,12 @@ fn make_executable(_: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The cloudflared to run: Siftshot's own, else one on PATH (Homebrew's works as well).
+/// The cloudflared to run: Shotseer's own, else one on PATH (Homebrew's works as well).
 pub fn cloudflared_path() -> Option<PathBuf> {
     installed(CLOUDFLARED).map(|_| dir(CLOUDFLARED).join(cloudflared_exe_name())).filter(|p| p.is_file()).or_else(|| which("cloudflared"))
 }
 
-/// cloudflared, installing Siftshot's own copy first when there's none (progress as for [`install`]).
+/// cloudflared, installing Shotseer's own copy first when there's none (progress as for [`install`]).
 pub fn ensure_cloudflared(ctl: &Ctl, progress: Progress) -> Result<PathBuf> {
     if let Some(p) = cloudflared_path() {
         return Ok(p);

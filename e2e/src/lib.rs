@@ -1,4 +1,4 @@
-//! The UI test (tests/ui/main.rs) drives the real Siftshot app with real input, on three routes that run the
+//! The UI test (tests/ui/main.rs) drives the real Shotseer app with real input, on three routes that run the
 //! same steps (see e2e/README.md and ADR 0012):
 //!
 //! - **Windows** (from WSL or Windows): tauri-driver + msedgedriver (WebDriver).
@@ -8,7 +8,7 @@
 //!
 //! Off by default; `cargo xtask e2e` builds everything and runs it (one run at a time: it takes a lock).
 //! Everything a run writes goes to `<fixture dir>/run/` (settings, libraries, screenshots); the app runs
-//! with `SIFTSHOT_TEST_INSTANCE=1` so the user's own Siftshot, settings, library and cards are never touched.
+//! with `SHOTSEER_TEST_INSTANCE=1` so the user's own Shotseer, settings, library and cards are never touched.
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "the UI test harness: a panic is how a step fails")]
 
 pub mod keys;
@@ -30,10 +30,10 @@ enum Driver {
     Mac(macos::Mac),
 }
 
-/// Prepare a run: `None` (skip) unless `SIFTSHOT_E2E` is set. Empties `<dir>/run`.
+/// Prepare a run: `None` (skip) unless `SHOTSEER_E2E` is set. Empties `<dir>/run`.
 pub fn prepare() -> Option<Route> {
-    if std::env::var_os("SIFTSHOT_E2E").is_none() {
-        eprintln!("skipped: `cargo xtask e2e` runs the UI test (it sets SIFTSHOT_E2E=1)");
+    if std::env::var_os("SHOTSEER_E2E").is_none() {
+        eprintln!("skipped: `cargo xtask e2e` runs the UI test (it sets SHOTSEER_E2E=1)");
         return None;
     }
     let r = Route::new();
@@ -64,7 +64,7 @@ impl Session {
     pub async fn launch(mut route: Route, env: &[(&str, String)]) -> Session {
         let shots = route.run.join("shots");
         let mut env: Vec<(String, String)> = env.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
-        env.push(("SIFTSHOT_TEST_INSTANCE".into(), "1".into()));
+        env.push(("SHOTSEER_TEST_INSTANCE".into(), "1".into()));
         if route.platform != Platform::Windows {
             // The app's data, cache and config folders follow HOME: keep them in the run folder too.
             let home = route.run.join("home");
@@ -85,7 +85,7 @@ impl Session {
                 Driver::WebDriver(webdriver::WebDriver::connect(&route.app_exe()).await)
             }
             Platform::Linux => {
-                let native = std::env::var("SIFTSHOT_E2E_NATIVE_DRIVER").unwrap_or_else(|_| "/usr/bin/WebKitWebDriver".into());
+                let native = std::env::var("SHOTSEER_E2E_NATIVE_DRIVER").unwrap_or_else(|_| "/usr/bin/WebKitWebDriver".into());
                 let mut cmd = Command::new("tauri-driver");
                 cmd.args(["--native-driver", &native]).envs(env.iter().map(|(k, v)| (k, v)));
                 route.child = Some(cmd.spawn().expect("start tauri-driver (is it on PATH? the e2e/linux image has it)"));
@@ -103,10 +103,10 @@ impl Session {
                 let log = route.run.join("app.log");
                 let mut cmd = Command::new("/usr/bin/open");
                 cmd.arg("-n").arg("--stdout").arg(&log).arg("--stderr").arg(&log);
-                for (k, v) in env.iter().map(|(k, v)| (k.as_str(), v.as_str())).chain([("SIFTSHOT_E2E_TOKEN", token.as_str())]) {
+                for (k, v) in env.iter().map(|(k, v)| (k.as_str(), v.as_str())).chain([("SHOTSEER_E2E_TOKEN", token.as_str())]) {
                     cmd.arg("--env").arg(format!("{k}={v}"));
                 }
-                cmd.arg("--env").arg(format!("SIFTSHOT_E2E_BRIDGE={}", port_file.display())).arg(route.app_exe());
+                cmd.arg("--env").arg(format!("SHOTSEER_E2E_BRIDGE={}", port_file.display())).arg(route.app_exe());
                 let st = cmd.status().unwrap_or_else(|e| panic!("open {}: {e}", route.app_exe()));
                 assert!(st.success(), "open {} failed ({st})", route.app_exe());
                 let mac = macos::Mac::connect(&port_file, token, &route.app_exe(), &log).await;
@@ -140,7 +140,7 @@ impl Session {
                 return v;
             }
             if start.elapsed() > Duration::from_secs(secs) {
-                let errs = self.js("return window.__siftshotErrors").await;
+                let errs = self.js("return window.__shotseerErrors").await;
                 let page = self.js(PAGE_CLOCK).await;
                 panic!("timed out waiting for `{expr}` (last: {v}); frontend errors: {errs}; page: {page}");
             }
@@ -166,7 +166,7 @@ impl Session {
     /// there are none on each main view.
     pub async fn axe(&self, selector: &str) -> Value {
         if self.js("return !!window.axe").await != json!(true) {
-            let path = std::env::var_os("SIFTSHOT_E2E_AXE")
+            let path = std::env::var_os("SHOTSEER_E2E_AXE")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/frontend/node_modules/axe-core/axe.min.js"));
             let src =
@@ -294,7 +294,7 @@ impl Session {
 
     // ---------- deep links ----------
 
-    /// Go straight to a screen, as `siftshot://open?path=…&view=…` does (the "open-path" event the link
+    /// Go straight to a screen, as `shotseer://open?path=…&view=…` does (the "open-path" event the link
     /// becomes): `app_path` (as the app sees it, `s.app(…)` or a path the page named) and `view`:
     /// "grid" (the file's day, or a folder's), "loupe", "edit". Returns once that screen is up (in
     /// Edit: the photo's settings loaded). A step that tests a screen starts here, not by clicking its way there.
@@ -339,9 +339,9 @@ impl Session {
         &self.route.run
     }
 
-    /// Read a file's metadata with the siftshot CLI built for this host.
-    pub fn siftshot_info(&self, p: &Path) -> String {
-        let o = Command::new(self.route.cli()).arg("info").arg(p).output().expect("siftshot info");
+    /// Read a file's metadata with the shotseer CLI built for this host.
+    pub fn shotseer_info(&self, p: &Path) -> String {
+        let o = Command::new(self.route.cli()).arg("info").arg(p).output().expect("shotseer info");
         String::from_utf8_lossy(&o.stdout).into_owned()
     }
 
@@ -357,10 +357,10 @@ impl Session {
 
     // ---------- steps ----------
 
-    /// Whether the step `name` runs: all of them, unless `SIFTSHOT_E2E_STEPS` lists some
+    /// Whether the step `name` runs: all of them, unless `SHOTSEER_E2E_STEPS` lists some
     /// (`first_run,import_preview,import_run,video`: later steps need the earlier ones they build on).
     pub fn wanted(&self, name: &str) -> bool {
-        steps_wanted(std::env::var("SIFTSHOT_E2E_STEPS").ok().as_deref(), name)
+        steps_wanted(std::env::var("SHOTSEER_E2E_STEPS").ok().as_deref(), name)
     }
 
     pub fn begin(&mut self, name: &str) {
@@ -390,7 +390,7 @@ impl Session {
 
     /// Print the summary; fail if a step marked as a known bug passed (the mark must go with the fix).
     pub async fn finish(self) {
-        let errs = self.js("return window.__siftshotErrors").await;
+        let errs = self.js("return window.__shotseerErrors").await;
         if let Driver::WebDriver(d) = &self.driver {
             d.close().await;
         }
@@ -406,10 +406,10 @@ impl Session {
         println!("screenshots: {}", self.shots.display());
         assert_eq!(errs, json!([]), "frontend errors");
         // A test run never touches the local network (macOS would ask the user to allow it): the app logs
-        // every use (`siftshot: local network: …`, app/src/sync.rs), and the macOS route captures its log.
+        // every use (`shotseer: local network: …`, app/src/sync.rs), and the macOS route captures its log.
         if self.route.platform == Platform::Mac {
             let log = std::fs::read_to_string(self.route.run.join("app.log")).unwrap_or_default();
-            let used: Vec<&str> = log.lines().filter(|l| l.contains("siftshot: local network:")).collect();
+            let used: Vec<&str> = log.lines().filter(|l| l.contains("shotseer: local network:")).collect();
             assert!(used.is_empty(), "the test run used the local network: {used:?}");
             println!("local network: not used");
         }
@@ -438,7 +438,7 @@ return { visibility: document.visibilityState, focus: document.hasFocus(), clock
   animations: document.getAnimations().map(a => [a.animationName ?? a.transitionProperty ?? a.id, a.playState, a.currentTime, a.effect?.target?.id ?? a.effect?.target?.className ?? null]) };
 })()"#;
 
-/// `SIFTSHOT_E2E_STEPS` (comma-separated step names) picks the steps to run; unset or empty, all of them.
+/// `SHOTSEER_E2E_STEPS` (comma-separated step names) picks the steps to run; unset or empty, all of them.
 fn steps_wanted(list: Option<&str>, name: &str) -> bool {
     match list.map(str::trim).filter(|l| !l.is_empty()) {
         None => true,
@@ -459,10 +459,10 @@ macro_rules! step {
     }};
 }
 
-/// How many times to run the step `name`: `SIFTSHOT_E2E_REPEAT=<step>:<n>[,<step>:<n>…]` runs those steps `n`
+/// How many times to run the step `name`: `SHOTSEER_E2E_REPEAT=<step>:<n>[,<step>:<n>…]` runs those steps `n`
 /// times in a row (to prove a fixed flaky step stays fixed); every other step once.
 pub fn repeats(name: &str) -> usize {
-    std::env::var("SIFTSHOT_E2E_REPEAT")
+    std::env::var("SHOTSEER_E2E_REPEAT")
         .ok()
         .and_then(|v| v.split(',').find_map(|p| p.split_once(':').filter(|(s, _)| *s == name).and_then(|(_, n)| n.trim().parse().ok())))
         .unwrap_or(1)

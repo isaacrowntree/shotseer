@@ -8,13 +8,13 @@
 //!
 //! Needs the models (about 2 GB), so it's off by default:
 //! ```text
-//! SIFTSHOT_COMPONENTS=<dir with ai-model installed>   # MLX text + vision on a Mac, ONNX text elsewhere
-//! SIFTSHOT_TEST_ONNX=<dir with text_model_fp16.onnx, vision_model_fp16.onnx and the ONNX Runtime library>
+//! SHOTSEER_COMPONENTS=<dir with ai-model installed>   # MLX text + vision on a Mac, ONNX text elsewhere
+//! SHOTSEER_TEST_ONNX=<dir with text_model_fp16.onnx, vision_model_fp16.onnx and the ONNX Runtime library>
 //! cargo test --release --test text_parity -- --ignored --test-threads 1
 //! ```
 //! Each route that's present is checked; the test fails if none is.
 
-use siftshot::ml;
+use shotseer::ml;
 use std::path::PathBuf;
 
 /// `models/vocab.py`'s prompt for a tag, verbatim.
@@ -108,13 +108,13 @@ fn worst(a: &[Vec<f32>], b: &[Vec<f32>]) -> f32 {
 }
 
 fn onnx_dir() -> Option<PathBuf> {
-    std::env::var_os("SIFTSHOT_TEST_ONNX").map(PathBuf::from)
+    std::env::var_os("SHOTSEER_TEST_ONNX").map(PathBuf::from)
 }
 
 fn tokenizer() -> PathBuf {
-    siftshot::components::model_part(siftshot::components::TOKENIZER_FILE)
+    shotseer::components::model_part(shotseer::components::TOKENIZER_FILE)
         .or_else(|| onnx_dir().map(|d| d.join("tokenizer.json")).filter(|p| p.is_file()))
-        .expect("tokenizer.json: install the ai-model component or put it in SIFTSHOT_TEST_ONNX")
+        .expect("tokenizer.json: install the ai-model component or put it in SHOTSEER_TEST_ONNX")
 }
 
 #[test]
@@ -128,7 +128,7 @@ fn text_vectors_match_pytorch_on_every_route() {
     }
     if let Some(d) = onnx_dir() {
         // SAFETY: set before ONNX Runtime loads (this test runs alone, --test-threads 1).
-        unsafe { std::env::set_var("SIFTSHOT_MODELS", &d) };
+        unsafe { std::env::set_var("SHOTSEER_MODELS", &d) };
         let mut enc = ml::TextEncoder::load_from(&d.join("text_model_fp16.onnx"), &tokenizer()).unwrap();
         routes.push(("ONNX fp16".into(), encode(&mut enc, &prompts)));
     }
@@ -176,13 +176,13 @@ fn picture(seed: u32) -> Vec<f32> {
 #[test]
 #[ignore]
 fn image_vectors_match_between_mlx_and_onnx() {
-    let d = onnx_dir().expect("SIFTSHOT_TEST_ONNX");
-    let mlx = siftshot::mlx_siglip::Siglip::load(
-        &siftshot::components::model_part(siftshot::components::MAC_MODEL_FILE).expect("ai-model component (MLX)"),
+    let d = onnx_dir().expect("SHOTSEER_TEST_ONNX");
+    let mlx = shotseer::mlx_siglip::Siglip::load(
+        &shotseer::components::model_part(shotseer::components::MAC_MODEL_FILE).expect("ai-model component (MLX)"),
     )
     .unwrap();
     // SAFETY: set before ONNX Runtime loads (this test runs alone, --test-threads 1).
-    unsafe { std::env::set_var("SIFTSHOT_MODELS", &d) };
+    unsafe { std::env::set_var("SHOTSEER_MODELS", &d) };
     let mut s = ml::onnx_session(&d.join("vision_model_fp16.onnx")).unwrap();
     let mut worst = 1f32;
     for seed in 0..4 {

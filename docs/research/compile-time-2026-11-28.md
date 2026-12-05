@@ -6,25 +6,25 @@ relative. Proposal only: no split is done in this stream.
 
 ## What a build costs
 
-`cargo build --timings -p siftshot` (library + CLI, dev profile) into an empty target dir:
+`cargo build --timings -p shotseer` (library + CLI, dev profile) into an empty target dir:
 
 | | wall |
 |---|---|
 | Whole build, 427 units | 188 s (364 s CPU) |
 | `mlx-sys` build script (CMake: clones and builds MLX) | 143 s, on the critical path |
-| `siftshot` library | 13.8 s |
-| `siftshot` CLI binary | 3.7 s |
+| `shotseer` library | 13.8 s |
+| `shotseer` CLI binary | 3.7 s |
 | next slowest: objc2-foundation 8.5 s, mlx-rs 5.3 s, objc2-av-foundation 4.2 s, then 3 s each (rustls, tokio, image, bindgen, moxcms) | |
 
 Rebuilding after a one-line change to `src/xmp/mod.rs` (warm target):
 
 | Command | wall |
 |---|---|
-| `cargo build -p siftshot` (lib 1.7 s + CLI 1.6 s) | 3.8 s |
+| `cargo build -p shotseer` (lib 1.7 s + CLI 1.6 s) | 3.8 s |
 | `cargo test --no-run --lib` | 3.9 s |
 | `cargo test --no-run` (lib, CLI, 8 `tests/*.rs`, 25 examples) | 25.5 s |
 | `cargo clippy --all-targets` | 14.9 s |
-| `cargo test --no-run -p siftshot-app` | 6.6 s (2.6 s after editing only `app/src`) |
+| `cargo test --no-run -p shotseer-app` | 6.6 s (2.6 s after editing only `app/src`) |
 
 Target dirs: this worktree's `target/` is 20 GB after a day (debug + clippy + the Linux e2e volume
 outside it + 3 GB of instrumented fuzz builds).
@@ -40,7 +40,7 @@ outside it + 3 GB of instrumented fuzz builds).
 - **The edit loop is already short for the library alone** (2–4 s) because debug info is off; with
   the default `debug = true` it is several times that. Keep `CARGO_PROFILE_DEV_DEBUG=0` (or
   `debug = "line-tables-only"` in `[profile.dev]`) as the project default.
-- **What hurts is everything that links the library.** One edit anywhere in `siftshot` rebuilds and
+- **What hurts is everything that links the library.** One edit anywhere in `shotseer` rebuilds and
   relinks every test binary in `tests/`, all 25 examples and the CLI (25.5 s), plus clippy of each.
   Those depend on the whole crate even when they use one module.
 
@@ -50,18 +50,18 @@ Lines are from `src/` (64k total). Heavy dependencies follow modules closely:
 
 | Crate | Modules | Heavy deps it would own | Lines |
 |---|---|---|---|
-| `siftshot-core` | `relpath`, `config`, `media`, `card`, `library`, `records`, `photo_state`, `plan`, `segments`, `trash`, `storage`, `util`, `api` types | chrono, blake3, walkdir, serde | ~6k |
-| `siftshot-xmp` | `xmp`, `lightroom`, `merge`, `exports`, `adopt` | quick-xml, rusqlite | ~4k |
-| `siftshot-image` | `preview`, `dng`, `develop`, `lens`, `horizon`, `dust`, `thumbs`, `video` | image, jxl-oxide, little_exif, fast_image_resize, jpeg-* | ~10k |
-| `siftshot-ml` | `ml`, `mlx_siglip`, `faces`, `people`, `cull`, `collections`, `catalog` | ort, mlx-rs (MLX), objc2-vision, rusqlite | ~8k |
-| `siftshot-net` | `sync`, `tether`, `components`, `awake` | tokio, libunftp, mdns-sd, spake2, ureq, zip, objc2 ImageCaptureCore, windows WPD | ~7.5k |
-| `siftshot` | `browse`, `apple` glue, re-exports, the CLI | everything above | ~4k |
+| `shotseer-core` | `relpath`, `config`, `media`, `card`, `library`, `records`, `photo_state`, `plan`, `segments`, `trash`, `storage`, `util`, `api` types | chrono, blake3, walkdir, serde | ~6k |
+| `shotseer-xmp` | `xmp`, `lightroom`, `merge`, `exports`, `adopt` | quick-xml, rusqlite | ~4k |
+| `shotseer-image` | `preview`, `dng`, `develop`, `lens`, `horizon`, `dust`, `thumbs`, `video` | image, jxl-oxide, little_exif, fast_image_resize, jpeg-* | ~10k |
+| `shotseer-ml` | `ml`, `mlx_siglip`, `faces`, `people`, `cull`, `collections`, `catalog` | ort, mlx-rs (MLX), objc2-vision, rusqlite | ~8k |
+| `shotseer-net` | `sync`, `tether`, `components`, `awake` | tokio, libunftp, mdns-sd, spake2, ureq, zip, objc2 ImageCaptureCore, windows WPD | ~7.5k |
+| `shotseer` | `browse`, `apple` glue, re-exports, the CLI | everything above | ~4k |
 
 Expected gains (from the measurements above, not from building it):
 
 - **Tests and examples relink only what they use.** `tests/sync.rs` and `tests/tether.rs` would
   depend on core + net; `tests/xmp*.rs` on core + xmp; most examples on image or ml. An edit in
-  `xmp` would rebuild the xmp crate (~1 s), `siftshot` and the targets that use xmp, instead of all
+  `xmp` would rebuild the xmp crate (~1 s), `shotseer` and the targets that use xmp, instead of all
   of them: roughly 25 s → 8–10 s for `cargo test --no-run` after an xmp edit, with a similar cut for
   clippy.
 - **Parallel front-ends on a clean build:** today the library is one 13.8 s unit on one core at the
@@ -75,9 +75,9 @@ Expected gains (from the measurements above, not from building it):
 Costs: `pub(crate)` items crossing the new seams become `pub` (or move); `photo_state`'s registry
 has stores in every crate, so the registry stays in core with each crate registering its stores
 explicitly at startup (no `inventory`/`linkme`: the owner's rule); `cfg(test)` helpers shared across
-modules (`testkit`, `onnxpb::tests`) move to a `siftshot-testkit` crate; the CLI docs test and
+modules (`testkit`, `onnxpb::tests`) move to a `shotseer-testkit` crate; the CLI docs test and
 `tests/` paths move with their crates. About 2–3 days, best done module by module, starting with
-`siftshot-net` (fewest inbound uses) and `siftshot-ml` (the heaviest dependencies), after stream
+`shotseer-net` (fewest inbound uses) and `shotseer-ml` (the heaviest dependencies), after stream
 CORE's app-core work.
 
 ## Next steps, in order of value
@@ -89,4 +89,4 @@ CORE's app-core work.
 3. The split above, net and ml first.
 
 The raw report (`cargo-timing-*.html`) isn't committed: rerun with
-`cargo build --timings -p siftshot` into an empty `CARGO_TARGET_DIR`.
+`cargo build --timings -p shotseer` into an empty `CARGO_TARGET_DIR`.

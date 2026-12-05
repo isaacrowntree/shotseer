@@ -1,6 +1,6 @@
 import json, glob, os, sys, numpy as np, torch, random
 root = sys.argv[1]
-picks = json.load(open(sys.argv[1]))  # picks.json from `siftshot picks --json`
+picks = json.load(open(sys.argv[1]))  # picks.json from `shotseer picks --json`
 import re
 def norm(p):
     p = (p or "").replace("\\", "/").lower()

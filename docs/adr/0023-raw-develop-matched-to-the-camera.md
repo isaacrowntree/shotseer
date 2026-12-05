@@ -5,7 +5,7 @@
 
 ## Context
 
-Until now every render of a raw (exports, `siftshot render`, Publish's JPEGs, Copy picture, the Edit view) started
+Until now every render of a raw (exports, `shotseer render`, Publish's JPEGs, Copy picture, the Edit view) started
 from the JPEG the camera embedded in the raw, or the camera's Fine JPEG beside it (`develop::pixels_of`). That
 picture already carries the camera's sharpening ("Sharpness: Normal"), its noise reduction and JPEG compression.
 The owner's club look brightens dark flash frames by +0.4 to +1.5 EV and pulls Blacks to −65, which magnifies the
@@ -40,8 +40,8 @@ Options looked at:
        see the addendum);
      - then Core Image on a Mac for what craft-raw doesn't read (`apple::rawfilter`: boost 0, sharpness 0, detail 0,
        contrast 0, local tone map 0, luminance NR 0.10–0.40 and colour NR 0.45–0.75 by ISO, lens correction off,
-       extended range on). `SIFTSHOT_RAW_ROUTE=coreimage|craftraw` forces one.
-     - Siftshot's own develop goes first on a Mac too because on the owner's frames it matched the camera closer (skin
+       extended range on). `SHOTSEER_RAW_ROUTE=coreimage|craftraw` forces one.
+     - Shotseer's own develop goes first on a Mac too because on the owner's frames it matched the camera closer (skin
        ΔE00 1.1–1.9 against 1.2–2.5), ran about 1.3–2× faster, kept more fine detail without halos (Core Image's demosaic
        is softer), and renders the same on every OS.
    - **The camera match** (`rawdev::fit`), per photo, with the embedded JPEG as the proof: both pictures area-
@@ -53,21 +53,21 @@ Options looked at:
      can't hold). Above where the camera starts clipping, a shoulder reaches near-white (0.975) at the camera's
      white point and eases on towards white, so the raw's extra highlight detail rolls off instead of copying the
      clip. Only the centre 85% counts, weighted down at edges.
-   - The camera corrected vignetting on its sensor data, before its curve; siftshot's lens step multiplies linear
+   - The camera corrected vignetting on its sensor data, before its curve; shotseer's lens step multiplies linear
      light after it. So the fit sees the raw with Sony's vignetting gain applied, and the base is rendered as
      `display(T(gain · rgb)) ÷ gain` in linear light: the lens step's gain gives back exactly the camera's way.
    - A fit worse than ΔE76 8, an aspect more than 0.5% from the camera's picture, or any read failure falls back to
      the camera's picture; the failure is remembered per file in the process, so the lens step follows what was used.
-   - The fitted model is cached per photo in `<cache>/siftshot/rawdev/v<VERSION>/<content key>-<route>.bin` (the
+   - The fitted model is cached per photo in `<cache>/shotseer/rawdev/v<VERSION>/<content key>-<route>.bin` (the
      thumbnails' content key: size + first and last 64 KB), so the Edit view and every export use the same fit and a
      moved photo keeps it. `rawdev::VERSION` keys the cache and the Edit view's developed source.
 2. **Geometry**: the raw develop is the default crop, which for these Sony files is the frame of the embedded JPEG
    (7008×4672 from a 7168×5120 mosaic, origin 12, 8). `develop::Decoded { developed }` tells the lens step which
    picture it corrects: a raw develop takes every correction Sony's parameters hold (`lens::decide`'s Sony branch
-   now also serves `Picture::RawDevelop`; distortion is what siftshot already applied to the camera picture of
+   now also serves `Picture::RawDevelop`; distortion is what shotseer already applied to the camera picture of
    these files, Lens Comp. distortion being off), so the corrected frames coincide.
-3. **Switch**: Settings `develop_from_raw` (on by default, Settings › General), `siftshot render --camera-picture`
-   for one render, `SIFTSHOT_RAW_DEVELOP=0|1` overriding both. `develop::pixels_of` prefers a RAW's JPEG twin only
+3. **Switch**: Settings `develop_from_raw` (on by default, Settings › General), `shotseer render --camera-picture`
+   for one render, `SHOTSEER_RAW_DEVELOP=0|1` overriding both. `develop::pixels_of` prefers a RAW's JPEG twin only
    when the raw isn't developed.
 4. **The Edit view** gets its WebGL source from `thumb://…&d=1` (`Thumbs::get_developed`: the raw develop at the
    2560 rung, upright, cached on disk) and the matching lens table (`lens_correction` asks `rawdev::develops`); the
@@ -93,7 +93,7 @@ Apple M3 Pro, other builds sharing the machine). ΔE is measured at 1/6 size, so
 frame (mostly −0.2 to −0.8); above, coloured light sources the camera clipped come out darker and with detail (the
 roll-off). The synthetic test `rawdev::tests::a_raw_develop_lands_on_the_camera_pictures_features` puts three
 features at the same output pixel (≤ 0.35 px) from the raw and from the camera's picture, through a crop and a 3°
-straighten, upright and in orientation 6. Time, `siftshot render --size 8192` one after another over 69 picks:
+straighten, upright and in orientation 6. Time, `shotseer render --size 8192` one after another over 69 picks:
 1.43 s per photo from the camera's picture, 2.51 s from the raw with fitting, 2.29 s with the fits cached.
 
 - Exports of raws are slower than from the camera JPEG: about 0.9 s more per full-size photo once fitted (the fit
@@ -121,15 +121,15 @@ whenever the output fits it.
 - **When**: `rawdev::half_serves`: the size asked for is at most the half-size long edge plus the margin
   `develop::render_sized` adds (2% + 4 px, `develop::decode_size`), which already grows with the crop (a 2048 px
   sharing export of a 50% crop needs ~4180 source px: full size). So the Edit view (2400/2560), shares (2560),
-  sharing/web exports, Nexxara web sends, `look` and `siftshot render --size N` take half size whenever the cropped
+  sharing/web exports, Nexxara web sends, `look` and `shotseer render --size N` take half size whenever the cropped
   output fits; full size only when it really needs more.
 - **Geometry**: `rawdev::tests::a_raw_develop_lands_on_the_camera_pictures_features` now also runs the half-size
   path (orientations 1, 6, 8; crop origins even and odd): features land within 0.06 px of the camera's render at
   that scale (limit 0.5); `demosaic::tests::half_size_channels_share_the_quads_centre` checks all four CFA phases.
-- **Caches**: half-size develops are kept on disk in `<cache>/siftshot/rawdev/v<VERSION>/half/<content key>-r<NR>.rgb`
+- **Caches**: half-size develops are kept on disk in `<cache>/shotseer/rawdev/v<VERSION>/half/<content key>-r<NR>.rgb`
   (8-bit RGB as the camera match rendered it, before edits, orientation and the lens step; the header holds a key
   of the vignetting divided out, so an added lens profile refreshes it), least recently used first past 2 GB (~80
-  photos of 24.5 MB; `SIFTSHOT_RAWDEV_HALF_MB`, 0 switches it off). A hit needs no sensor read: the Edit view's
+  photos of 24.5 MB; `SHOTSEER_RAWDEV_HALF_MB`, 0 switches it off). A hit needs no sensor read: the Edit view's
   source, shares and web exports of a photo developed before come back in ~50 ms. The Rust preview keeps the last
   three photos' decoded pixels (`DEV_CACHE`). `VERSION` is 2 (half-size pictures changed).
 - **Speed, same pictures**: the full-size path and the fit keep their arithmetic exactly (results to the bit):
@@ -139,12 +139,12 @@ whenever the output fits it.
   (curve logs and table, the matrix's curve inverses, the cube's bases, ΔE) runs in parallel with every sum kept in
   its order; the camera's picture decodes while the sensor data is read. `stats` (for `render --json`) sorts by
   radix (the same order). Checked: `examples/rawdev.rs --identity` (full-size develop and render of DSC01019,
-  DSC00946, DSC01112 against main: 0/255 difference), and `siftshot render --size 8192 --json` of four edited
+  DSC00946, DSC01112 against main: 0/255 difference), and `shotseer render --size 8192 --json` of four edited
   picks by main and by this build: byte-identical JPEGs and stats, raw and camera paths.
 - A 3D LUT for the camera match was not used: it can't give the same pictures, and the per-pixel model is ~25 ns.
 
 Measured on the M3 Pro **while other builds loaded it to 30–45** (so absolute times are about twice an idle
-machine's; main and this build ran interleaved, file by file). `siftshot render` on 10 of the edited picks
+machine's; main and this build ran interleaved, file by file). `shotseer render` on 10 of the edited picks
 (one process per photo, the owner's edits included, mean s):
 
 | | main | now |
@@ -191,7 +191,7 @@ where the raw still holds their colour, brightest at the core, instead of bleach
 Owner's decision: "re-litigate ADR 0023: use proper third-party code". The in-house Sony ARW decoder (`rawdev::arw`:
 lossless JPEG tiles, uncompressed, ARW2) is replaced by LightCraft's `craft-raw` (MIT OR Apache-2.0, `craft-libs` at
 the same pinned revision as `craft-gainmap`; features `arw nef cr2 cr3 raf rw2 orf pef srw`, plus `dng jxl`). What
-stays Siftshot's: the demosaic, the camera match, the HDR gain plane, the caches and Core Image as the Mac's fallback.
+stays Shotseer's: the demosaic, the camera match, the HDR gain plane, the caches and Core Image as the Mac's fallback.
 `rawdev::sensor` (named `arw` until 2026-12-03) only turns craft-raw's `RawImage` into the same `Mosaic` (default crop inside the active area, black
 per CFA position with row/column deltas folded into the samples, white, CFA phase at the crop's origin, as-shot white
 balance), so everything downstream is unchanged.
@@ -226,9 +226,9 @@ crop must be that frame; both refuse to the camera's picture, Core Image on a Ma
 **Other makes now developed off the Mac** (when the fit is under ΔE 8 and both frame checks pass): Canon CR2 (5D III,
 same frame, ΔE 1.23) and CR3 (R6, ΔE 0.73, centre 0.00 px), Nikon NEF (the Z 6 sample fails the fit for both routes),
 and any Bayer RAF / RW2 / ORF / PEF / SRW whose frame matches. The camera picture for the fit comes from craft-raw's
-preview reader where Siftshot's TIFF reader finds none large enough (CR2's strip, CR3, RAF, RW2, ORF). Not developed:
+preview reader where Shotseer's TIFF reader finds none large enough (CR2's strip, CR3, RAF, RW2, ORF). Not developed:
 X-Trans RAF, compressed ORF (craft-raw refuses), and files whose frame doesn't match (above). A file craft-raw fails on
-is remembered by path, size and time, so `readable` says no without probing again. Siftshot doesn't read CR3/RAF/RW2
+is remembered by path, size and time, so `readable` says no without probing again. Shotseer doesn't read CR3/RAF/RW2
 orientation (`media::read_meta`), a gap the camera-picture path has too.
 
 **DNG too**: `dng.rs` (DNGs without a full preview, rendered with the file's own profile) reads the file through
@@ -248,22 +248,22 @@ picture), the owner's A7 V frames unchanged (Lens Comp. off). Fit cache `VERSION
 
 `cargo run --release --example rawdev -- --survey <folder>` prints, per file, the Sony raw type, whether craft-raw's
 route read it, its frame against the camera's JPEG, the route that developed it and the fit's ΔE (or that the app uses
-the camera's picture; `SIFTSHOT_LOG=warn` says why): the owner's check on test frames shot in each of the A7 V's modes.
+the camera's picture; `SHOTSEER_LOG=warn` says why): the owner's check on test frames shot in each of the A7 V's modes.
 
 ## Addendum: X-Trans, CR3/RAF metadata and Sony's records from LightCraft's libraries (2026-12-04)
 
-Owner's decision, after a review of what Siftshot still reads itself where `craft-libs` already does: use
-craft-develop for X-Trans, craft-metadata for the files Siftshot's TIFF reader can't open, and craft-raw for Sony's
+Owner's decision, after a review of what Shotseer still reads itself where `craft-libs` already does: use
+craft-develop for X-Trans, craft-metadata for the files Shotseer's TIFF reader can't open, and craft-raw for Sony's
 lens records. Checked on the owner's 611 A7 V ARWs and on raw.pixls.us CC0 samples (X-T3, X-T4, X-T50, EOS R6, G9),
 plus rotated copies (exiftool, Orientation 6 and 8).
 
 - **X-Trans develops on every OS** (`rawdev::sensor::xtrans`): craft-develop's sensor stage (levels, white balance
   before its X-Trans demosaic, the default crop) hands over linear camera RGB as `Mosaic::rgb`; everything after is
-  Siftshot's. OpcodeList3 is cleared first: craft-develop would lay the RAF's lens warp on the picture and Siftshot's
+  Shotseer's. OpcodeList3 is cleared first: craft-develop would lay the RAF's lens warp on the picture and Shotseer's
   lens step would lay it again (the first measurement found exactly that: frames 1.3 px of 1024 off). Against Core
   Image on the Mac, ΔE00 over the whole picture: X-T3 1.47 (Core Image 1.46), X-T4 1.39 (1.37), X-T50 4.04 (4.63);
   geometry the same to 0.05 px; 0.6–1.1 s against 1.0–1.8 s. Off the Mac these had the camera's picture only.
-- **CR3 and RAF metadata** (`media::read_meta`, `lens::exif::read_other`): Siftshot's TIFF walk returned nothing for
+- **CR3 and RAF metadata** (`media::read_meta`, `lens::exif::read_other`): Shotseer's TIFF walk returned nothing for
   them, so their shot time was the file's modification time (an import filed them under the day they were copied),
   with no camera, lens, exposure or orientation. `craft-metadata` reads the first MB. Every sample now lands in its
   shot day with time, offset, sub-second, camera, lens and exposure; rotated copies read 6 and 8 and render upright.
@@ -272,13 +272,13 @@ plus rotated copies (exiftool, Orientation 6 and 8).
 - **Where the file doesn't say whether the camera corrected distortion** (CR3, RAF), the fit tries the warp, then
   none (`rawdev::match_camera`): the R6's JPEG isn't corrected (with the warp, 3 px of 1024 off; without, it develops,
   fit ΔE 0.61). Files that say are fitted as before.
-- **Embedded previews** (`preview::embedded`): craft-raw's preview reader where Siftshot's TIFF walk finds nothing as
-  large as asked. `siftshot render --camera-picture` failed for every CR3, RAF and RW2 sample before; all render now,
+- **Embedded previews** (`preview::embedded`): craft-raw's preview reader where Shotseer's TIFF walk finds nothing as
+  large as asked. `shotseer render --camera-picture` failed for every CR3, RAF and RW2 sample before; all render now,
   upright.
 - **Sony's lens records** (`lens::exif::sony_records`): read through craft-raw's `RawInfo::lens_metadata` (the raw
-  IFD's tags, the encrypted SR2SubIFD copy when the raw IFD lacks one, malformed records dropped) instead of Siftshot's
+  IFD's tags, the encrypted SR2SubIFD copy when the raw IFD lacks one, malformed records dropped) instead of Shotseer's
   own tag reading; darktable's conversion (`SonyParams::radial`) stays, as craft-raw validates its own only on the
-  A7R IVA, A7R VI and A7CR. On all 611 ARWs the tables are identical value for value, and `siftshot info` reports the
+  A7R IVA, A7R VI and A7CR. On all 611 ARWs the tables are identical value for value, and `shotseer info` reports the
   same lens, source and corrections for every file. craft-raw needs the whole file, so the correction data moved out
   of `exif::read` (a few KB, all the catalog and the lens list need) into `exif::corrections`, read only where a
   correction is worked out; that also stopped the catalog reading every non-Sony raw whole for its DNG opcodes.

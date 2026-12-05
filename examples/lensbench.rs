@@ -1,7 +1,7 @@
 //! Lens correction speed on the export path: a 33 MP frame (Sony A7 IV preview size) through a
 //! synthetic lens with distortion, CA and vignetting. `cargo run --release --example lensbench`
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
-use siftshot::lens::model::{Correction, Curve, Radial};
+use shotseer::lens::model::{Correction, Curve, Radial};
 use std::time::Instant;
 
 fn main() {
@@ -19,13 +19,13 @@ fn main() {
     let t = Instant::now();
     let c = Correction::new(&lens, w as f64 / h as f64, 1);
     println!("table (64 entries + auto-fill): {:.2} ms", t.elapsed().as_secs_f64() * 1e3);
-    let e = siftshot::develop::Edit { angle: 2.0, ..Default::default() };
+    let e = shotseer::develop::Edit { angle: 2.0, ..Default::default() };
     for _ in 0..2 {
         let t = Instant::now();
-        let out = siftshot::lens::correct(&img, &c, siftshot::preview::Layer::Light);
+        let out = shotseer::lens::correct(&img, &c, shotseer::preview::Layer::Light);
         let lens_ms = t.elapsed().as_secs_f64() * 1e3;
         let t = Instant::now();
-        let g = siftshot::develop::geometry(&out, &e);
+        let g = shotseer::develop::geometry(&out, &e);
         let geo_ms = t.elapsed().as_secs_f64() * 1e3;
         println!(
             "{w}×{h}: lens correction {lens_ms:.0} ms ({:.0} MP/s), straighten {geo_ms:.0} ms for comparison ({})",
@@ -36,7 +36,7 @@ fn main() {
     let small = image::imageops::thumbnail(&img, 1600, 1067);
     let t = Instant::now();
     for _ in 0..10 {
-        std::hint::black_box(siftshot::lens::correct(&small, &c, siftshot::preview::Layer::Light));
+        std::hint::black_box(shotseer::lens::correct(&small, &c, shotseer::preview::Layer::Light));
     }
     println!("1600×1067 (Rust preview fallback): {:.1} ms", t.elapsed().as_secs_f64() * 1e2);
 }

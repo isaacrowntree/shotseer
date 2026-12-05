@@ -80,7 +80,7 @@ impl Embedder {
         let gpu = ("Core ML", vec![ort::ep::CoreML::default().build()]);
         #[cfg(all(unix, not(target_os = "macos")))]
         let gpu = ("CUDA", vec![ort::ep::CUDA::default().build().error_on_failure()]);
-        if std::env::var("SIFTSHOT_EP").as_deref() != Ok("cpu")
+        if std::env::var("SHOTSEER_EP").as_deref() != Ok("cpu")
             && let Ok(session) = build_session(env, gpu.1)
         {
             return Ok(Embedder {
@@ -130,7 +130,7 @@ impl Embedder {
         Ok(())
     }
 
-    /// Embed photos (any kind siftshot can preview). Returns one unit vector per path (None if unreadable).
+    /// Embed photos (any kind shotseer can preview). Returns one unit vector per path (None if unreadable).
     pub fn embed(&mut self, paths: &[PathBuf]) -> Result<Vec<Option<Vec<f32>>>> {
         self.infer(prepare(paths))
     }

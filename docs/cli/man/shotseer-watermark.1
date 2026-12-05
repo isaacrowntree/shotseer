@@ -1,0 +1,29 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-watermark 1  "watermark " 
+.SH NAME
+shotseer\-watermark \- Your watermarks: set once (PNG, JPEG or SVG logos, or a line of text, each in its corner), laid by Export and Publish while on
+.SH SYNOPSIS
+\fBshotseer watermark\fR [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+Your watermarks: set once (PNG, JPEG or SVG logos, or a line of text, each in its corner), laid by Export and Publish while on
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH SUBCOMMANDS
+.TP
+shotseer\-watermark\-list(1)
+Your watermarks (numbered), whether each is on, and where Shotseer keeps its copies
+.TP
+shotseer\-watermark\-add(1)
+Add a watermark: a PNG (its transparency kept), JPEG or SVG (drawn sharp at each export\*(Aqs size), copied into Shotseer\*(Aqs data folder so deleting the original doesn\*(Aqt lose it; or \-\-text. It\*(Aqs on (laid on every export and publish) unless \-\-off
+.TP
+shotseer\-watermark\-set(1)
+Switch a watermark (by name or number) on or off, or change how it looks
+.TP
+shotseer\-watermark\-remove(1)
+Remove a watermark (by name or number). Asks first
+.TP
+shotseer\-watermark\-clear(1)
+Remove every watermark (exports and publishing go without). Asks first

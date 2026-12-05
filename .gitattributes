@@ -29,16 +29,16 @@ app/frontend/pnpm-lock.yaml linguist-generated
 # Research scripts are documentation, not the product.
 docs/research/** linguist-documentation
 
-# Generated files never conflict in a merge: the `siftshot-generated` driver keeps this branch's copy (every
+# Generated files never conflict in a merge: the `shotseer-generated` driver keeps this branch's copy (every
 # `cargo xtask` run sets it up in git's config), then `cargo xtask gen` rewrites them from the merged source;
 # `cargo xtask check` fails until they are fresh. Without the driver configured git merges them as text.
-app/frontend/src/lib/bindings.ts merge=siftshot-generated
-app/frontend/src/lib/gpu/*.gen.* merge=siftshot-generated
-docs/cli/** merge=siftshot-generated
-site/cli.html merge=siftshot-generated
-site/shortcuts.html merge=siftshot-generated
-site/licenses.html merge=siftshot-generated
-THIRD_PARTY_NOTICES.md merge=siftshot-generated
+app/frontend/src/lib/bindings.ts merge=shotseer-generated
+app/frontend/src/lib/gpu/*.gen.* merge=shotseer-generated
+docs/cli/** merge=shotseer-generated
+site/cli.html merge=shotseer-generated
+site/shortcuts.html merge=shotseer-generated
+site/licenses.html merge=shotseer-generated
+THIRD_PARTY_NOTICES.md merge=shotseer-generated
 
 # Fuzz seeds are exact bytes (HTTP requests keep their CRLF).
 fuzz/seeds/** binary

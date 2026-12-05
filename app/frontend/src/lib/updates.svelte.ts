@@ -1,4 +1,4 @@
-// Updates & components: Siftshot itself (Velopack) and its downloads (ffmpeg, AI runtime, model…).
+// Updates & components: Shotseer itself (Velopack) and its downloads (ffmpeg, AI runtime, model…).
 // stream ONBOARD: installs run in the background (the sheet can close; the sidebar shows progress),
 // Cancel, per-row Reinstall / Remove, plain sentences with the raw detail behind "Details", a
 // persistent "updates available" state, and "Later" remembered.
@@ -8,7 +8,7 @@ import type { AppState } from "./state.svelte";
 import type { AppUpdate, ComponentProblem, ComponentProgress, ComponentsDone, ComponentStatus, UpdatesAvailable } from "./types";
 
 export class UpdatesFeature {
-  /** Siftshot's own version and update (null until checked). */
+  /** Shotseer's own version and update (null until checked). */
   app = $state<AppUpdate | null>(null);
   appProgress = $state<number | null>(null);
   open = $state(false);
@@ -66,7 +66,7 @@ export class UpdatesFeature {
   async updateApp() {
     this.error = null;
     this.appProgress = 0;
-    try { await commands.appUpdateInstall(); } catch (e) { this.appProgress = null; this.error = problemText(e, "update Siftshot"); }
+    try { await commands.appUpdateInstall(); } catch (e) { this.appProgress = null; this.error = problemText(e, "update Shotseer"); }
   }
   /** Overall progress of the running install, 0–100, and what it's on. */
   get overall(): { pct: number; what: string } {
@@ -95,7 +95,7 @@ export class UpdatesFeature {
       // Finished in the background: say so once, with the way back to the details.
       if (d.cancelled) say.note("Download cancelled. What was installed still works.");
       else if (d.error) say.problem(`${d.problems[0]?.title ?? "A download"} didn't install: ${d.problems[0]?.problem.sentence ?? ""}`, { label: "Details", run: () => this.show() });
-      else if (d.installed.length) say.note(d.restart ? "Downloaded. Restart Siftshot to finish." : "Downloads installed.", d.restart ? { label: "Details", run: () => this.show() } : undefined);
+      else if (d.installed.length) say.note(d.restart ? "Downloaded. Restart Shotseer to finish." : "Downloads installed.", d.restart ? { label: "Details", run: () => this.show() } : undefined);
     }
     await this.afterChange();
   }

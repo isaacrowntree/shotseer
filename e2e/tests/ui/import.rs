@@ -10,7 +10,7 @@ pub(super) async fn steps(mut c: &mut Ctx) {
 }
 
 fn count_files(root: &Path) -> usize {
-    walk_files(root).iter().filter(|p| !p.strip_prefix(root).unwrap().components().any(|c| c.as_os_str() == ".siftshot")).count()
+    walk_files(root).iter().filter(|p| !p.strip_prefix(root).unwrap().components().any(|c| c.as_os_str() == ".shotseer")).count()
 }
 
 /// The test card opens in the import view with everything new; untick a pair, name a shoot.

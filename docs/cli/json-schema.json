@@ -544,7 +544,7 @@
             "type": "array"
           },
           "restart": {
-            "description": "Downloaded; swapped in when siftshot next starts (in use now).",
+            "description": "Downloaded; swapped in when shotseer next starts (in use now).",
             "items": {
               "type": "string"
             },
@@ -1070,7 +1070,7 @@
       "EditRow": {
         "properties": {
           "edit": {
-            "description": "The develop settings (Siftshot's edit, as the app's develop panel holds it)."
+            "description": "The develop settings (Shotseer's edit, as the app's develop panel holds it)."
           },
           "file": {
             "type": "string"
@@ -1084,7 +1084,7 @@
           },
           "source": {
             "$ref": "#/$defs/EditSource",
-            "description": "Where the settings come from: \"siftshot\" (its saved edit), \"lightroom\" (read back from the\nsidecar, not saved) or \"none\"."
+            "description": "Where the settings come from: \"shotseer\" (its saved edit), \"lightroom\" (read back from the\nsidecar, not saved) or \"none\"."
           }
         },
         "required": [
@@ -1105,8 +1105,8 @@
             "type": "string"
           },
           {
-            "const": "siftshot",
-            "description": "Siftshot's own saved edit.",
+            "const": "shotseer",
+            "description": "Shotseer's own saved edit.",
             "type": "string"
           },
           {
@@ -1904,10 +1904,10 @@
   "lens add-profile": {
     "$defs": {
       "ProfileFileOut": {
-        "description": "One profile file in Siftshot's folder.",
+        "description": "One profile file in Shotseer's folder.",
         "properties": {
           "file": {
-            "description": "Siftshot's copy.",
+            "description": "Shotseer's copy.",
             "type": "string"
           },
           "profiles": {
@@ -1988,7 +1988,7 @@
             "type": "boolean"
           },
           "skipped": {
-            "description": "What in it Siftshot doesn't use (\"fisheye model\", \"tangential distortion\").",
+            "description": "What in it Shotseer doesn't use (\"fisheye model\", \"tangential distortion\").",
             "items": {
               "type": "string"
             },
@@ -2035,10 +2035,10 @@
   "lens profiles": {
     "$defs": {
       "ProfileFileOut": {
-        "description": "One profile file in Siftshot's folder.",
+        "description": "One profile file in Shotseer's folder.",
         "properties": {
           "file": {
-            "description": "Siftshot's copy.",
+            "description": "Shotseer's copy.",
             "type": "string"
           },
           "profiles": {
@@ -2119,7 +2119,7 @@
             "type": "boolean"
           },
           "skipped": {
-            "description": "What in it Siftshot doesn't use (\"fisheye model\", \"tangential distortion\").",
+            "description": "What in it Shotseer doesn't use (\"fisheye model\", \"tangential distortion\").",
             "items": {
               "type": "string"
             },
@@ -2151,7 +2151,7 @@
         "type": "array"
       },
       "folder": {
-        "description": "Where Siftshot keeps them.",
+        "description": "Where Shotseer keeps them.",
         "type": "string"
       }
     },
@@ -2165,10 +2165,10 @@
   "lens remove-profile": {
     "$defs": {
       "ProfileFileOut": {
-        "description": "One profile file in Siftshot's folder.",
+        "description": "One profile file in Shotseer's folder.",
         "properties": {
           "file": {
-            "description": "Siftshot's copy.",
+            "description": "Shotseer's copy.",
             "type": "string"
           },
           "profiles": {
@@ -2249,7 +2249,7 @@
             "type": "boolean"
           },
           "skipped": {
-            "description": "What in it Siftshot doesn't use (\"fisheye model\", \"tangential distortion\").",
+            "description": "What in it Shotseer doesn't use (\"fisheye model\", \"tangential distortion\").",
             "items": {
               "type": "string"
             },
@@ -2306,12 +2306,12 @@
           "photo": {
             "type": "string"
           },
-          "siftshot": true
+          "shotseer": true
         },
         "required": [
           "photo",
           "kind",
-          "siftshot",
+          "shotseer",
           "lightroom"
         ],
         "type": "object"
@@ -2385,7 +2385,7 @@
         "type": "string"
       },
       "changes": {
-        "description": "Values taken from Lightroom (or that would be): photo (library-relative), kind (flag, stars,\nlabel, keywords, iptc), Siftshot's value before, Lightroom's.",
+        "description": "Values taken from Lightroom (or that would be): photo (library-relative), kind (flag, stars,\nlabel, keywords, iptc), Shotseer's value before, Lightroom's.",
         "items": {
           "$ref": "#/$defs/ChangeOut"
         },
@@ -2408,7 +2408,7 @@
         "type": "array"
       },
       "kept": {
-        "description": "Values Siftshot changed after Lightroom last touched the photo: kept as they are.",
+        "description": "Values Shotseer changed after Lightroom last touched the photo: kept as they are.",
         "items": {
           "$ref": "#/$defs/ChangeOut"
         },
@@ -2447,7 +2447,7 @@
         "type": "boolean"
       },
       "unknown_labels": {
-        "description": "Lightroom label names Siftshot doesn't use (a custom label set): left out.",
+        "description": "Lightroom label names Shotseer doesn't use (a custom label set): left out.",
         "items": {
           "type": "string"
         },
@@ -2838,7 +2838,7 @@
             "description": "With --check: the keep-out check of what the owner would see (the suggestion when there is\na fresh one, else the edit)."
           },
           "edit": {
-            "description": "The effective edit (Siftshot's, else Lightroom's read back)."
+            "description": "The effective edit (Shotseer's, else Lightroom's read back)."
           },
           "faces": {
             "description": "Faces detected (Apple Vision on macOS, YuNet elsewhere), boxes in the preview's coordinates.",
@@ -4353,7 +4353,7 @@
         "type": "object"
       },
       "MobileForgotten": {
-        "description": "What a forget did (`siftshot mobile forget --json`, Settings › Phone).",
+        "description": "What a forget did (`shotseer mobile forget --json`, Settings › Phone).",
         "properties": {
           "cloudflare": {
             "$ref": "#/$defs/MobileCloudflareCleanup"
@@ -4475,7 +4475,7 @@
   "mobile off": {
     "$defs": {
       "Reach": {
-        "description": "How phones reach the library (Settings › Phone, `siftshot mobile on --mode`).",
+        "description": "How phones reach the library (Settings › Phone, `shotseer mobile on --mode`).",
         "oneOf": [
           {
             "const": "lan",
@@ -4538,7 +4538,7 @@
   "mobile on": {
     "$defs": {
       "Reach": {
-        "description": "How phones reach the library (Settings › Phone, `siftshot mobile on --mode`).",
+        "description": "How phones reach the library (Settings › Phone, `shotseer mobile on --mode`).",
         "oneOf": [
           {
             "const": "lan",
@@ -4962,7 +4962,7 @@
             "type": "boolean"
           },
           "url": {
-            "description": "`https://siftshot-<install-id>.<zone>`.",
+            "description": "`https://shotseer-<install-id>.<zone>`.",
             "type": "string"
           },
           "working": {
@@ -4980,7 +4980,7 @@
         "type": "object"
       },
       "Reach": {
-        "description": "How phones reach the library (Settings › Phone, `siftshot mobile on --mode`).",
+        "description": "How phones reach the library (Settings › Phone, `shotseer mobile on --mode`).",
         "oneOf": [
           {
             "const": "lan",
@@ -5016,7 +5016,7 @@
       }
     },
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "description": "Settings › Phone and `siftshot mobile status`.",
+    "description": "Settings › Phone and `shotseer mobile status`.",
     "properties": {
       "cert": {
         "anyOf": [
@@ -5050,7 +5050,7 @@
         ]
       },
       "lan_url": {
-        "description": "This network's address `https://<install-id>.siftshot.<zone>:<port>`.",
+        "description": "This network's address `https://<install-id>.shotseer.<zone>:<port>`.",
         "type": [
           "string",
           "null"
@@ -5094,7 +5094,7 @@
         "type": "boolean"
       },
       "tunnel_url": {
-        "description": "The tunnel's address `https://siftshot-<install-id>.<zone>`.",
+        "description": "The tunnel's address `https://shotseer-<install-id>.<zone>`.",
         "type": [
           "string",
           "null"
@@ -5726,7 +5726,7 @@
         "type": "boolean"
       },
       "receiver_on": {
-        "description": "The receiver taking it: Phone is the source and tethering is on (else run `siftshot tether --source phone`).",
+        "description": "The receiver taking it: Phone is the source and tethering is on (else run `shotseer tether --source phone`).",
         "type": "boolean"
       },
       "until_ms": {
@@ -5796,7 +5796,7 @@
           },
           {
             "const": "usb",
-            "description": "A camera plugged in over USB (Windows Portable Devices, ImageCaptureCore: `tether::usb`).\nWhile chosen, siftshot holds every camera plugged in open (M17), which keeps Lightroom's or\nCapture One's tethering, Photos and Image Capture from it.",
+            "description": "A camera plugged in over USB (Windows Portable Devices, ImageCaptureCore: `tether::usb`).\nWhile chosen, shotseer holds every camera plugged in open (M17), which keeps Lightroom's or\nCapture One's tethering, Photos and Image Capture from it.",
             "type": "string"
           },
           {
@@ -6331,7 +6331,7 @@
       "Tagging": {
         "properties": {
           "existing": {
-            "description": "The place it already had (\"Sydney, Australia\") and who set it (\"Siftshot\", \"its sidecar\",\n\"the photo itself\").",
+            "description": "The place it already had (\"Sydney, Australia\") and who set it (\"Shotseer\", \"its sidecar\",\n\"the photo itself\").",
             "type": [
               "string",
               "null"
@@ -7260,7 +7260,7 @@
         "oneOf": [
           {
             "const": "record",
-            "description": "Siftshot's record of what it sent.",
+            "description": "Shotseer's record of what it sent.",
             "type": "string"
           },
           {
@@ -7492,7 +7492,7 @@
         "oneOf": [
           {
             "const": "record",
-            "description": "Siftshot's record of what it sent.",
+            "description": "Shotseer's record of what it sent.",
             "type": "string"
           },
           {
@@ -9742,7 +9742,7 @@
     "description": "`tools list --json`.",
     "properties": {
       "tools": {
-        "description": "Each tool: id, source (null: not installed), command, name, version, hardware, cant_run_here; or for\ntools Siftshot can install: id, name, installed false, summary.",
+        "description": "Each tool: id, source (null: not installed), command, name, version, hardware, cant_run_here; or for\ntools Shotseer can install: id, name, installed false, summary.",
         "items": true,
         "type": "array"
       }
@@ -9838,7 +9838,7 @@
         "type": "string"
       },
       "SavedWatermark": {
-        "description": "One of your watermarks (Settings › Watermarks, `siftshot watermark`): set once, laid by Export\nand Publish while it's on. Several can go on one photo (a studio logo bottom left, an event's\nbottom right). A picture is Siftshot's own copy (`<data>/siftshot/watermarks/<blake3>.png|svg`,\n[`store_picture`]), so it survives the original being deleted from Downloads.",
+        "description": "One of your watermarks (Settings › Watermarks, `shotseer watermark`): set once, laid by Export\nand Publish while it's on. Several can go on one photo (a studio logo bottom left, an event's\nbottom right). A picture is Shotseer's own copy (`<data>/shotseer/watermarks/<blake3>.png|svg`,\n[`store_picture`]), so it survives the original being deleted from Downloads.",
         "properties": {
           "corner": {
             "$ref": "#/$defs/Corner",
@@ -9846,7 +9846,7 @@
           },
           "image": {
             "default": "",
-            "description": "Siftshot's copy of the picture (empty for a text watermark).",
+            "description": "Shotseer's copy of the picture (empty for a text watermark).",
             "type": "string"
           },
           "name": {
@@ -9934,7 +9934,7 @@
         "type": "string"
       },
       "SavedWatermark": {
-        "description": "One of your watermarks (Settings › Watermarks, `siftshot watermark`): set once, laid by Export\nand Publish while it's on. Several can go on one photo (a studio logo bottom left, an event's\nbottom right). A picture is Siftshot's own copy (`<data>/siftshot/watermarks/<blake3>.png|svg`,\n[`store_picture`]), so it survives the original being deleted from Downloads.",
+        "description": "One of your watermarks (Settings › Watermarks, `shotseer watermark`): set once, laid by Export\nand Publish while it's on. Several can go on one photo (a studio logo bottom left, an event's\nbottom right). A picture is Shotseer's own copy (`<data>/shotseer/watermarks/<blake3>.png|svg`,\n[`store_picture`]), so it survives the original being deleted from Downloads.",
         "properties": {
           "corner": {
             "$ref": "#/$defs/Corner",
@@ -9942,7 +9942,7 @@
           },
           "image": {
             "default": "",
-            "description": "Siftshot's copy of the picture (empty for a text watermark).",
+            "description": "Shotseer's copy of the picture (empty for a text watermark).",
             "type": "string"
           },
           "name": {
@@ -10026,7 +10026,7 @@
         "type": "string"
       },
       "SavedWatermark": {
-        "description": "One of your watermarks (Settings › Watermarks, `siftshot watermark`): set once, laid by Export\nand Publish while it's on. Several can go on one photo (a studio logo bottom left, an event's\nbottom right). A picture is Siftshot's own copy (`<data>/siftshot/watermarks/<blake3>.png|svg`,\n[`store_picture`]), so it survives the original being deleted from Downloads.",
+        "description": "One of your watermarks (Settings › Watermarks, `shotseer watermark`): set once, laid by Export\nand Publish while it's on. Several can go on one photo (a studio logo bottom left, an event's\nbottom right). A picture is Shotseer's own copy (`<data>/shotseer/watermarks/<blake3>.png|svg`,\n[`store_picture`]), so it survives the original being deleted from Downloads.",
         "properties": {
           "corner": {
             "$ref": "#/$defs/Corner",
@@ -10034,7 +10034,7 @@
           },
           "image": {
             "default": "",
-            "description": "Siftshot's copy of the picture (empty for a text watermark).",
+            "description": "Shotseer's copy of the picture (empty for a text watermark).",
             "type": "string"
           },
           "name": {
@@ -10079,7 +10079,7 @@
     "description": "`watermark list`.",
     "properties": {
       "folder": {
-        "description": "Where Siftshot keeps its copies of watermark pictures.",
+        "description": "Where Shotseer keeps its copies of watermark pictures.",
         "type": "string"
       },
       "watermarks": {
@@ -10111,7 +10111,7 @@
         "type": "string"
       },
       "SavedWatermark": {
-        "description": "One of your watermarks (Settings › Watermarks, `siftshot watermark`): set once, laid by Export\nand Publish while it's on. Several can go on one photo (a studio logo bottom left, an event's\nbottom right). A picture is Siftshot's own copy (`<data>/siftshot/watermarks/<blake3>.png|svg`,\n[`store_picture`]), so it survives the original being deleted from Downloads.",
+        "description": "One of your watermarks (Settings › Watermarks, `shotseer watermark`): set once, laid by Export\nand Publish while it's on. Several can go on one photo (a studio logo bottom left, an event's\nbottom right). A picture is Shotseer's own copy (`<data>/shotseer/watermarks/<blake3>.png|svg`,\n[`store_picture`]), so it survives the original being deleted from Downloads.",
         "properties": {
           "corner": {
             "$ref": "#/$defs/Corner",
@@ -10119,7 +10119,7 @@
           },
           "image": {
             "default": "",
-            "description": "Siftshot's copy of the picture (empty for a text watermark).",
+            "description": "Shotseer's copy of the picture (empty for a text watermark).",
             "type": "string"
           },
           "name": {
@@ -10203,7 +10203,7 @@
         "type": "string"
       },
       "SavedWatermark": {
-        "description": "One of your watermarks (Settings › Watermarks, `siftshot watermark`): set once, laid by Export\nand Publish while it's on. Several can go on one photo (a studio logo bottom left, an event's\nbottom right). A picture is Siftshot's own copy (`<data>/siftshot/watermarks/<blake3>.png|svg`,\n[`store_picture`]), so it survives the original being deleted from Downloads.",
+        "description": "One of your watermarks (Settings › Watermarks, `shotseer watermark`): set once, laid by Export\nand Publish while it's on. Several can go on one photo (a studio logo bottom left, an event's\nbottom right). A picture is Shotseer's own copy (`<data>/shotseer/watermarks/<blake3>.png|svg`,\n[`store_picture`]), so it survives the original being deleted from Downloads.",
         "properties": {
           "corner": {
             "$ref": "#/$defs/Corner",
@@ -10211,7 +10211,7 @@
           },
           "image": {
             "default": "",
-            "description": "Siftshot's copy of the picture (empty for a text watermark).",
+            "description": "Shotseer's copy of the picture (empty for a text watermark).",
             "type": "string"
           },
           "name": {

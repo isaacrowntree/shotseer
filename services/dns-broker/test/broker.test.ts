@@ -143,7 +143,7 @@ async function install(id = "k3j9x2qa") {
     const req = new Request(`https://broker.test${path}`, {
       method,
       body,
-      headers: { "x-siftshot-id": sid, "x-siftshot-time": String(time), "x-siftshot-nonce": nonce, "x-siftshot-sig": enc(sig), "cf-connecting-ip": "203.0.113.9" },
+      headers: { "x-shotseer-id": sid, "x-shotseer-time": String(time), "x-shotseer-nonce": nonce, "x-shotseer-sig": enc(sig), "cf-connecting-ip": "203.0.113.9" },
     });
     const r = await worker.fetch(req, env);
     return { status: r.status, body: (await r.json()) as Record<string, unknown> };
@@ -154,7 +154,7 @@ async function install(id = "k3j9x2qa") {
 describe("registration", () => {
   it("binds an id to the first key and refuses another", async () => {
     const a = await install();
-    expect((await a.register()).body).toEqual({ host: "k3j9x2qa.siftshot.zackdesign.biz" });
+    expect((await a.register()).body).toEqual({ host: "k3j9x2qa.shotseer.zackdesign.biz" });
     expect((await a.register()).status).toBe(200); // again: a check
     const b = await install();
     const r = await b.register();
@@ -176,7 +176,7 @@ describe("registration", () => {
     expect((await d.send("PUT", "/v1/address", { ips: ["192.168.1.2"] })).status).toBe(401);
   });
 
-  it("verifies a signature made by Siftshot (ring, P-256, fixed-length)", async () => {
+  it("verifies a signature made by Shotseer (ring, P-256, fixed-length)", async () => {
     // From `cargo test --lib mobile::broker::vector -- --ignored --nocapture`.
     const key = "BP0JWM0nC0qplni8ZDtkEN-s4TSYgK5THd6MNuraCe94b2bM0xYk8psDwkKnNnqekZRnr6Povh0n4jMrklBxjOU";
     const sig = "J4C0dZKIA1twp7vYWFT7RjebendJ57IvlmLuhvWuIAn2lf0RCJNA30oqU7z1SSVNEW4K0vma5HhM6YGrRZSBqA";
@@ -192,8 +192,8 @@ describe("addresses", () => {
     await a.register();
     expect((await a.send("PUT", "/v1/address", { ips: ["192.168.1.20", "fd00::5"] })).status).toBe(200);
     expect(dns.map((r) => [r.type, r.name, r.content])).toEqual([
-      ["A", "k3j9x2qa.siftshot.zackdesign.biz", "192.168.1.20"],
-      ["AAAA", "k3j9x2qa.siftshot.zackdesign.biz", "fd00::5"],
+      ["A", "k3j9x2qa.shotseer.zackdesign.biz", "192.168.1.20"],
+      ["AAAA", "k3j9x2qa.shotseer.zackdesign.biz", "fd00::5"],
     ]);
     // A new address replaces the old.
     await a.send("PUT", "/v1/address", { ips: ["10.0.0.7"] });
@@ -229,7 +229,7 @@ describe("challenge records", () => {
     await a.register();
     const value = "x".repeat(43);
     expect((await a.send("PUT", "/v1/txt", { value })).status).toBe(200);
-    expect(dns).toEqual([expect.objectContaining({ type: "TXT", name: "_acme-challenge.k3j9x2qa.siftshot.zackdesign.biz", content: `"${value}"` })]);
+    expect(dns).toEqual([expect.objectContaining({ type: "TXT", name: "_acme-challenge.k3j9x2qa.shotseer.zackdesign.biz", content: `"${value}"` })]);
     expect((await a.send("PUT", "/v1/txt", { value: "not valid" })).status).toBe(400);
     expect((await a.send("DELETE", "/v1/txt", {})).status).toBe(200);
     expect(dns).toEqual([]);
@@ -251,7 +251,7 @@ describe("limits and cleanup", () => {
     const a = await install();
     await a.register();
     await a.send("PUT", "/v1/address", { ips: ["192.168.1.20"] });
-    dns.push({ id: "old", type: "A", name: "zzzzzzzz.siftshot.zackdesign.biz", content: "192.168.9.9" });
+    dns.push({ id: "old", type: "A", name: "zzzzzzzz.shotseer.zackdesign.biz", content: "192.168.9.9" });
     dns.push({ id: "keep", type: "A", name: "www.zackdesign.biz", content: "203.0.113.1" });
     expect(await cleanup(env)).toBe(1);
     expect(dns.map((r) => r.id).sort()).toEqual(["keep", "r1"]);
@@ -265,7 +265,7 @@ describe("limits and cleanup", () => {
 });
 
 describe("tunnel mode", () => {
-  const HOST = "siftshot-k3j9x2qa.zackdesign.biz";
+  const HOST = "shotseer-k3j9x2qa.zackdesign.biz";
 
   it("makes one tunnel per install, its ingress, a proxied CNAME, and returns the connector token", async () => {
     const a = await install();
@@ -274,7 +274,7 @@ describe("tunnel mode", () => {
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(tunnels).toHaveLength(1);
     const t = tunnels[0];
-    expect(t).toMatchObject({ name: "siftshot-k3j9x2qa", config_src: "cloudflare" });
+    expect(t).toMatchObject({ name: "shotseer-k3j9x2qa", config_src: "cloudflare" });
     expect(r.body).toEqual({ host: HOST, tunnel: t.id, token: `token-for-${t.id}` });
     // Ingress: the public name to the install's loopback listener, everything else 404.
     expect(t.config).toEqual({
@@ -346,17 +346,17 @@ describe("tunnel mode", () => {
     const b = await install("abcdefgh");
     await b.register();
     await b.send("POST", "/v1/tunnel", { port: 47823 });
-    tunnels.find((t) => t.name === "siftshot-abcdefgh")!.connections = 2; // its computer still runs it
+    tunnels.find((t) => t.name === "shotseer-abcdefgh")!.connections = 2; // its computer still runs it
     // b's name is released (STALE_DAYS without a heartbeat: its KV entry expired).
     env.INSTALLS.m.delete("install:abcdefgh");
     // Not ours: the broker's own name, a hand-made tunnel, another CNAME.
     tunnels.push({ id: "hand", name: "my-tunnel", config_src: "cloudflare", connections: 0, deleted_at: null });
-    tunnels.push({ id: "broker", name: "siftshot-dns", config_src: "cloudflare", connections: 0, deleted_at: null });
-    dns.push({ id: "dnsname", type: "CNAME", name: "siftshot-dns.zackdesign.biz", content: "x.cfargotunnel.com" });
-    dns.push({ id: "www", type: "CNAME", name: "siftshot-zzzzzzzz.zackdesign.biz.evil.example", content: "y.cfargotunnel.com" });
+    tunnels.push({ id: "broker", name: "shotseer-dns", config_src: "cloudflare", connections: 0, deleted_at: null });
+    dns.push({ id: "dnsname", type: "CNAME", name: "shotseer-dns.zackdesign.biz", content: "x.cfargotunnel.com" });
+    dns.push({ id: "www", type: "CNAME", name: "shotseer-zzzzzzzz.zackdesign.biz.evil.example", content: "y.cfargotunnel.com" });
     expect(await cleanupTunnels(env)).toBe(2);
-    expect(tunnels.filter((t) => !t.deleted_at).map((t) => t.name).sort()).toEqual(["my-tunnel", "siftshot-dns", "siftshot-k3j9x2qa"]);
-    expect(dns.map((r) => r.name).sort()).toEqual(["siftshot-dns.zackdesign.biz", HOST, "siftshot-zzzzzzzz.zackdesign.biz.evil.example"]);
+    expect(tunnels.filter((t) => !t.deleted_at).map((t) => t.name).sort()).toEqual(["my-tunnel", "shotseer-dns", "shotseer-k3j9x2qa"]);
+    expect(dns.map((r) => r.name).sort()).toEqual(["shotseer-dns.zackdesign.biz", HOST, "shotseer-zzzzzzzz.zackdesign.biz.evil.example"]);
     // The LAN cleanup leaves tunnel CNAMEs alone, and a broker without tunnel mode cleans no tunnels.
     expect(await cleanup(env)).toBe(0);
     env.CF_TUNNEL_TOKEN = undefined;
@@ -365,7 +365,7 @@ describe("tunnel mode", () => {
 
   it("cleanup pages through many tunnels", async () => {
     for (let i = 0; i < 230; i++) tunnels.push({ id: `t${i}`, name: `other-${i}`, config_src: "cloudflare", connections: 0, deleted_at: null });
-    tunnels.push({ id: "last", name: "siftshot-qqqqqqqq", config_src: "cloudflare", connections: 0, deleted_at: null });
+    tunnels.push({ id: "last", name: "shotseer-qqqqqqqq", config_src: "cloudflare", connections: 0, deleted_at: null });
     expect(await cleanupTunnels(env)).toBe(1);
     expect(tunnels.find((t) => t.id === "last")!.deleted_at).toBe("now");
   });
@@ -389,12 +389,12 @@ describe("forget (DELETE /v1/install)", () => {
   it("removes the install's tunnel, CNAME, A/AAAA, TXT and KV entry, and nothing of another install's", async () => {
     const a = await full(A);
     await full(B);
-    tunnels.find((t) => t.name === `siftshot-${A}`)!.connections = 2; // cloudflared still running
+    tunnels.find((t) => t.name === `shotseer-${A}`)!.connections = 2; // cloudflared still running
     expect(dns).toHaveLength(8);
     const r = await a.send("DELETE", "/v1/install", {});
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body).toEqual({ id: A, removed: { tunnels: 1, cnames: 1, records: 3 }, forgotten: true });
-    expect(live()).toEqual([`siftshot-${B}`]);
+    expect(live()).toEqual([`shotseer-${B}`]);
     expect(dns.every((d) => d.name.includes(B))).toBe(true);
     expect(dns).toHaveLength(4);
     expect(await env.INSTALLS.get(`install:${A}`)).toBeNull();
@@ -441,7 +441,7 @@ describe("forget (DELETE /v1/install)", () => {
     expect((await a.send("POST", "/v1/heartbeat", {}, { nonce: "replay-nonce-00000" })).status).toBe(200);
     expect((await a.send("DELETE", "/v1/install", {}, { nonce: "replay-nonce-00000" })).status).toBe(409);
     expect(JSON.stringify(dns)).toBe(before);
-    expect(live()).toEqual([`siftshot-${B}`, `siftshot-${A}`]);
+    expect(live()).toEqual([`shotseer-${B}`, `shotseer-${A}`]);
     // Forgotten, then taken by another computer: the old key can't remove the new one's records.
     expect((await a.send("DELETE", "/v1/install", {})).status).toBe(200);
     const c = await install(A);
@@ -475,7 +475,7 @@ describe("released only after STALE_DAYS without a heartbeat", () => {
     expect(first - Date.now()).toBe(STALE_DAYS * DAY_MS);
     advance(10);
     const r = await a.send("POST", "/v1/heartbeat", {});
-    expect(r.body).toEqual({ host: "k3j9x2qa.siftshot.zackdesign.biz", released_after_days: 30 });
+    expect(r.body).toEqual({ host: "k3j9x2qa.shotseer.zackdesign.biz", released_after_days: 30 });
     expect(env.INSTALLS.m.get("install:k3j9x2qa")!.until! - first).toBe(10 * DAY_MS);
     // Registration time is kept: expiry counts from the last heartbeat, not from it.
     const v = JSON.parse(env.INSTALLS.m.get("install:k3j9x2qa")!.v);

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://siftshot.github.io/tools/describe.schema.json",
+  "$id": "https://shotseer.github.io/tools/describe.schema.json",
   "title": "Tool contract v1: describe --json",
   "description": "What `<tool> describe --json` prints (docs/tools/contract.md §1). Additions a front end can ignore are allowed, so objects stay open.",
   "type": "object",

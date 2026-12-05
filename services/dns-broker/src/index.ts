@@ -1,6 +1,6 @@
-// Siftshot's DNS broker (ADR 0025): the one holder of the zone's Cloudflare token. A Siftshot
+// Shotseer's DNS broker (ADR 0025): the one holder of the zone's Cloudflare token. A Shotseer
 // install proves who it is with its own key (ECDSA P-256, made and kept on that computer) and may
-// only change its own name, `<id>.siftshot.<zone>`: point it at private (LAN) addresses, and put up
+// only change its own name, `<id>.shotseer.<zone>`: point it at private (LAN) addresses, and put up
 // and take down that name's `_acme-challenge` TXT record for Let's Encrypt's DNS-01 check. The
 // install keeps its certificate's key; the broker never sees it.
 //
@@ -9,8 +9,8 @@
 // PUT    /v1/txt      {value}            add a challenge value
 // DELETE /v1/txt      {}                 remove every challenge value
 // POST   /v1/tunnel   {port}             tunnel mode (ADR 0025 addendum): the install's own Cloudflare
-//                                        Tunnel `siftshot-<id>`, its ingress to http://127.0.0.1:<port>,
-//                                        the proxied CNAME `siftshot-<id>.<zone>`; returns the connector
+//                                        Tunnel `shotseer-<id>`, its ingress to http://127.0.0.1:<port>,
+//                                        the proxied CNAME `shotseer-<id>.<zone>`; returns the connector
 //                                        token. Only for installs listed in TUNNEL_INSTALLS.
 // POST   /v1/heartbeat {}                "still in use": renews the install's entry, nothing else
 // DELETE /v1/install  {}                 forget this install (ADR 0025 addendum "Forget this computer"):
@@ -19,7 +19,7 @@
 //
 // Every request is signed (see `signedText`), fresh (five minutes) and never replayed (nonces kept
 // ten minutes). Rate limits per address and per install. An install is released after STALE_DAYS
-// without a heartbeat (any signed register, address, tunnel or heartbeat request counts; Siftshot
+// without a heartbeat (any signed register, address, tunnel or heartbeat request counts; Shotseer
 // sends one at least daily while its phone library is on), and the daily cleanup (`scheduled`)
 // removes its records, tunnel and tunnel CNAME: the same `removeInstall` as `DELETE /v1/install`.
 
@@ -59,7 +59,7 @@ const DAY = 86_400;
 const SKEW = 300;
 const TTL = 60;
 const MAX_BODY = 4096;
-/** Install ids: 8 of Siftshot's letters (lowercase base32 without l and o). */
+/** Install ids: 8 of Shotseer's letters (lowercase base32 without l and o). */
 const ID = /^[a-km-np-z2-9]{8}$/;
 const NONCE = /^[A-Za-z0-9_-]{16,64}$/;
 /** A DNS-01 value: base64url of a SHA-256. */
@@ -77,10 +77,10 @@ const json = (v: unknown, status = 200) =>
   new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
 export function hostOf(env: Env, id: string): string {
-  return `${id}.siftshot.${env.ZONE}`;
+  return `${id}.shotseer.${env.ZONE}`;
 }
 
-/** What gets signed; Siftshot's `mobile::broker::signed_text` builds the same. */
+/** What gets signed; Shotseer's `mobile::broker::signed_text` builds the same. */
 export async function signedText(method: string, path: string, id: string, time: number, nonce: string, body: Uint8Array): Promise<string> {
   const h = new Uint8Array(await crypto.subtle.digest("SHA-256", body));
   const hex = [...h].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -167,7 +167,7 @@ async function setRecords(env: Env, id: string, name: string, type: string, want
   const have = await records(env, name, type);
   const spare = have.filter((r) => !want.includes(r.content));
   for (const c of want.filter((c) => !have.some((r) => r.content === c))) {
-    const body = { type, name, content: c, ttl: TTL, proxied: false, comment: `siftshot ${id}` };
+    const body = { type, name, content: c, ttl: TTL, proxied: false, comment: `shotseer ${id}` };
     const r = spare.shift();
     if (r) await cf(env, "PUT", `/zones/${env.ZONE_ID}/dns_records/${r.id}`, body);
     else await cf(env, "POST", `/zones/${env.ZONE_ID}/dns_records`, body);
@@ -178,14 +178,14 @@ async function setRecords(env: Env, id: string, name: string, type: string, want
 // ---------- tunnel mode (ADR 0025 addendum) ----------
 
 /** The tunnel's public name: one level under the zone, so the free Universal SSL certificate
- * (`zone` and `*.zone`) covers it at the edge. `<id>.siftshot.<zone>` would have none. */
+ * (`zone` and `*.zone`) covers it at the edge. `<id>.shotseer.<zone>` would have none. */
 export function tunnelHostOf(env: Env, id: string): string {
-  return `siftshot-${id}.${env.ZONE}`;
+  return `shotseer-${id}.${env.ZONE}`;
 }
 
-const tunnelName = (id: string) => `siftshot-${id}`;
-/** Names the broker made: `siftshot-<install id>` (never `siftshot-dns`, the broker's own). */
-const TUNNEL_NAME = /^siftshot-([a-km-np-z2-9]{8})$/;
+const tunnelName = (id: string) => `shotseer-${id}`;
+/** Names the broker made: `shotseer-<install id>` (never `shotseer-dns`, the broker's own). */
+const TUNNEL_NAME = /^shotseer-([a-km-np-z2-9]{8})$/;
 
 type Tunnel = { id: string; name: string; deleted_at?: string | null };
 
@@ -217,7 +217,7 @@ async function setTunnelCname(env: Env, token: string, id: string, host: string,
   const content = `${tunnel}.cfargotunnel.com`;
   const all = await cf<DnsRecord[]>(env, "GET", `/zones/${env.ZONE_ID}/dns_records?name=${encodeURIComponent(host)}&per_page=50`, undefined, token);
   if (all.some((r) => r.type !== "CNAME")) throw new Refusal(409, `${host} already has other records`);
-  const body = { type: "CNAME", name: host, content, ttl: 1, proxied: true, comment: `siftshot tunnel ${id}` };
+  const body = { type: "CNAME", name: host, content, ttl: 1, proxied: true, comment: `shotseer tunnel ${id}` };
   const [first, ...rest] = all;
   if (!first) await cf(env, "POST", `/zones/${env.ZONE_ID}/dns_records`, body, token);
   else if (first.content !== content || first.proxied !== true) await cf(env, "PUT", `/zones/${env.ZONE_ID}/dns_records/${first.id}`, body, token);
@@ -303,9 +303,9 @@ export async function cleanupTunnels(env: Env): Promise<number> {
     const m = x.name.match(TUNNEL_NAME);
     if (m && !x.deleted_at) ids.add(m[1]);
   }
-  const names = await cf<DnsRecord[]>(env, "GET", `/zones/${env.ZONE_ID}/dns_records?type=CNAME&per_page=5000&name.startswith=siftshot-`, undefined, t.token);
+  const names = await cf<DnsRecord[]>(env, "GET", `/zones/${env.ZONE_ID}/dns_records?type=CNAME&per_page=5000&name.startswith=shotseer-`, undefined, t.token);
   for (const r of names) {
-    const m = r.name.match(/^siftshot-([a-km-np-z2-9]{8})\./);
+    const m = r.name.match(/^shotseer-([a-km-np-z2-9]{8})\./);
     if (m && r.name === tunnelHostOf(env, m[1]) && r.content.endsWith(".cfargotunnel.com")) ids.add(m[1]);
   }
   let removed = 0;
@@ -320,10 +320,10 @@ export async function cleanupTunnels(env: Env): Promise<number> {
 // ---------- requests ----------
 
 async function authenticate(req: Request, env: Env, body: Uint8Array, path: string, keyFromBody?: string, orForgotten = false) {
-  const id = req.headers.get("x-siftshot-id") ?? "";
-  const time = Number(req.headers.get("x-siftshot-time") ?? "");
-  const nonce = req.headers.get("x-siftshot-nonce") ?? "";
-  const sig = req.headers.get("x-siftshot-sig") ?? "";
+  const id = req.headers.get("x-shotseer-id") ?? "";
+  const time = Number(req.headers.get("x-shotseer-time") ?? "");
+  const nonce = req.headers.get("x-shotseer-nonce") ?? "";
+  const sig = req.headers.get("x-shotseer-sig") ?? "";
   if (!ID.test(id) || !NONCE.test(nonce) || !Number.isInteger(time) || !sig) throw new Refusal(401, "unsigned request");
   if (Math.abs(Date.now() / 1000 - time) > SKEW) throw new Refusal(401, "the computer's clock is off by more than five minutes");
   if (!(await env.PER_INSTALL.limit({ key: id })).success) throw new Refusal(429, "too many requests for this install");
@@ -366,7 +366,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
   switch (route) {
     case "POST /v1/register": {
       const key = typeof data.key === "string" ? data.key : "";
-      if (data.id !== req.headers.get("x-siftshot-id")) throw new Refusal(400, "id mismatch");
+      if (data.id !== req.headers.get("x-shotseer-id")) throw new Refusal(400, "id mismatch");
       // `data.proof`: a later Nexxara sign-in check goes here (ADR 0025); not required today.
       const { id, stored } = await authenticate(req, env, body, url.pathname, key);
       await touch(env, id, key, stored?.created);
@@ -396,7 +396,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
       const name = `_acme-challenge.${hostOf(env, id)}`;
       const have = await records(env, name, "TXT");
       if (have.length >= 4) throw new Refusal(429, "clear the old challenge values first");
-      await cf(env, "POST", `/zones/${env.ZONE_ID}/dns_records`, { type: "TXT", name, content: `"${value}"`, ttl: TTL, comment: `siftshot ${id}` });
+      await cf(env, "POST", `/zones/${env.ZONE_ID}/dns_records`, { type: "TXT", name, content: `"${value}"`, ttl: TTL, comment: `shotseer ${id}` });
       return json({ name });
     }
     case "DELETE /v1/txt": {
@@ -437,10 +437,10 @@ async function handle(req: Request, env: Env): Promise<Response> {
 /** Remove the LAN records (A/AAAA, `_acme-challenge` TXT) of installs released after STALE_DAYS
  * without a heartbeat. */
 export async function cleanup(env: Env): Promise<number> {
-  const all = await cf<DnsRecord[]>(env, "GET", `/zones/${env.ZONE_ID}/dns_records?per_page=5000&name.endswith=${encodeURIComponent(`.siftshot.${env.ZONE}`)}`);
+  const all = await cf<DnsRecord[]>(env, "GET", `/zones/${env.ZONE_ID}/dns_records?per_page=5000&name.endswith=${encodeURIComponent(`.shotseer.${env.ZONE}`)}`);
   const ids = new Set<string>();
   for (const r of all) {
-    const m = r.name.match(/^(?:_acme-challenge\.)?([a-km-np-z2-9]{8})\.siftshot\./);
+    const m = r.name.match(/^(?:_acme-challenge\.)?([a-km-np-z2-9]{8})\.shotseer\./);
     if (m && ["A", "AAAA", "TXT"].includes(r.type)) ids.add(m[1]);
   }
   let removed = 0;

@@ -1,6 +1,6 @@
 # Job 13: work fast without the mouse, and with assistive tech
 
-Reviewer 13 of 14. Code: `siftshot-wt/REVIEW` at main 92063b1 (frontend `app/frontend/src`). Screenshots: `shots-1fbd264`
+Reviewer 13 of 14. Code: `shotseer-wt/REVIEW` at main 92063b1 (frontend `app/frontend/src`). Screenshots: `shots-1fbd264`
 (06-day, 07-viewer, 02-import viewed; `shots-92063b1` had not appeared). Read-only review; nothing built or run.
 Already in flight and not re-reported: R10–R14, D1/D4/D5, M8/M23/M24 (A2); tokens, contrast, tile aria-label,
 toast live region, progressbar, 24px targets (F); menus from the key table, keyboard-reachable month view (G). The

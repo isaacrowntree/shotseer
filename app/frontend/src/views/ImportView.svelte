@@ -232,7 +232,7 @@
   <!-- Everything else on the card (J2-04, J11-10): formatting deletes these too. -->
   <section class="leftovers" id="leftovers" aria-labelledby="leftovers-h">
     <h2 id="leftovers-h">On the card but not imported</h2>
-    <p class="meta">Siftshot doesn't import these. Formatting the card deletes them: copy them yourself, or tick "I don't need these".</p>
+    <p class="meta">Shotseer doesn't import these. Formatting the card deletes them: copy them yourself, or tick "I don't need these".</p>
     {#each p.leftovers as g (g.key)}
       <details class="left-group" data-group={g.key}>
         <summary><b>{g.label}</b> <span class="meta num">{g.key === "unreadable" ? plural(g.files, "item") : `${plural(g.files, "file")} · ${fmtBytes(g.bytes)}`}</span>

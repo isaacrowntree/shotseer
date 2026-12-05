@@ -2,17 +2,17 @@
 //! upload|match|jobs|live`, ADR 0021 §3; Nexxara contract v1.2 in docs/publish/nexxara.md).
 
 use crate::*;
-use siftshot::publish::{
+use shotseer::publish::{
     self, Bracket, Cancel, Company, CreatedEdition, EditionWatermark, Job, NewEdition, Progress, Publisher, Report, SendAs, Share,
     WatermarkSet,
 };
 use std::collections::HashMap;
 use std::path::Path;
 
-/// Which Nexxara: `--server`, else `SIFTSHOT_NEXXARA_URL`, else Settings (production by default).
+/// Which Nexxara: `--server`, else `SHOTSEER_NEXXARA_URL`, else Settings (production by default).
 fn server(given: Option<String>) -> String {
     given
-        .or_else(|| std::env::var("SIFTSHOT_NEXXARA_URL").ok().filter(|s| !s.trim().is_empty()))
+        .or_else(|| std::env::var("SHOTSEER_NEXXARA_URL").ok().filter(|s| !s.trim().is_empty()))
         .unwrap_or_else(|| Settings::load().publish.nexxara_url)
 }
 
@@ -43,7 +43,7 @@ pub fn signin(server_url: Option<String>, no_browser: bool) -> Result<()> {
             &serde_json::json!({ "userCode": code.user_code, "verificationUri": code.verification_uri, "verificationUriComplete": code.verification_uri_complete, "expiresIn": code.expires_in }),
         );
     } else {
-        println!("To let Siftshot upload to {}, approve this code there while signed in:", s);
+        println!("To let Shotseer upload to {}, approve this code there while signed in:", s);
         println!();
         println!("    {}", code.user_code);
         println!();
@@ -87,7 +87,7 @@ pub fn status(server_url: Option<String>) -> Result<()> {
     } else {
         match acc {
             Some(a) => println!("Signed in to {s} as {} ({}).", a.name.as_deref().unwrap_or(&a.email), a.email),
-            None => println!("Not signed in to {s}: siftshot publish nexxara signin"),
+            None => println!("Not signed in to {s}: shotseer publish nexxara signin"),
         }
     }
     Ok(())
@@ -105,7 +105,7 @@ pub fn destinations(server_url: Option<String>) -> Result<()> {
     }
     if !companies.is_empty() {
         let names: Vec<&str> = companies.iter().map(|c| c.name.as_str()).collect();
-        println!("You can create galleries in: {} (siftshot publish nexxara create-edition)", names.join(", "));
+        println!("You can create galleries in: {} (shotseer publish nexxara create-edition)", names.join(", "));
     }
     for x in &d {
         println!(
@@ -123,15 +123,15 @@ pub fn destinations(server_url: Option<String>) -> Result<()> {
 
 /// Picked photos under `dir` (a day, a segment or a whole library).
 pub fn picks_in(dir: &Path) -> Result<Vec<PathBuf>> {
-    let root = if dir.join(siftshot::library::STATE_DIR).is_dir() {
+    let root = if dir.join(shotseer::library::STATE_DIR).is_dir() {
         dir.to_path_buf()
     } else {
-        siftshot::library::root_of(&dir.join("x")).ok_or_else(|| anyhow::anyhow!("{} isn't in a siftshot library", dir.display()))?
+        shotseer::library::root_of(&dir.join("x")).ok_or_else(|| anyhow::anyhow!("{} isn't in a shotseer library", dir.display()))?
     };
-    let mut v: Vec<PathBuf> = siftshot::library::load_flags(&root)
+    let mut v: Vec<PathBuf> = shotseer::library::load_flags(&root)
         .into_iter()
         .filter(|(_, f)| f == "pick")
-        .filter_map(|(rel, _)| siftshot::relpath::RelPath::parse(&rel).ok().map(|r| r.to_abs(&root)))
+        .filter_map(|(rel, _)| shotseer::relpath::RelPath::parse(&rel).ok().map(|r| r.to_abs(&root)))
         .filter(|p| p.starts_with(dir) && p.is_file())
         .collect();
     v.sort();
@@ -139,17 +139,17 @@ pub fn picks_in(dir: &Path) -> Result<Vec<PathBuf>> {
 }
 
 /// `--watermark`: your watermarks that are on, or a usage error when none is.
-fn saved_watermark(tick: bool) -> Result<Vec<siftshot::develop::export::Watermark>> {
+fn saved_watermark(tick: bool) -> Result<Vec<shotseer::develop::export::Watermark>> {
     if !tick {
         return Ok(vec![]);
     }
-    let marks = siftshot::develop::export::watermark::active(&siftshot::config::Settings::load().watermarks)
+    let marks = shotseer::develop::export::watermark::active(&shotseer::config::Settings::load().watermarks)
         .map_err(|e| fail(Code::Usage, format!("--watermark: {e:#}")))?;
     if marks.is_empty() {
         return Err(fail_hint(
             Code::Usage,
             "--watermark: no watermark is on",
-            "siftshot watermark add logo.png (or Settings › Watermarks)",
+            "shotseer watermark add logo.png (or Settings › Watermarks)",
         ));
     }
     Ok(marks)
@@ -255,7 +255,7 @@ fn plan_for(
     edition: &str,
     photos: &[PathBuf],
     send: SendAs,
-    marks: &[siftshot::develop::export::Watermark],
+    marks: &[shotseer::develop::export::Watermark],
     replace: bool,
 ) -> Result<(Vec<publish::replace::Item>, Vec<publish::RemotePhoto>)> {
     if !out::json() {
@@ -317,7 +317,7 @@ pub fn upload(server_url: Option<String>, a: UploadArgs) -> Result<()> {
             let s = server(server_url.clone());
             let p = nexxara(&s)?;
             let Some(ed) = edition else {
-                return Err(fail(Code::Usage, "say which gallery: --edition <id> (siftshot publish nexxara destinations)"));
+                return Err(fail(Code::Usage, "say which gallery: --edition <id> (shotseer publish nexxara destinations)"));
             };
             let send = SendAs::parse(&send).ok_or_else(|| anyhow::anyhow!("--send takes original, full or web"))?;
             let mut photos: Vec<PathBuf> = files.iter().map(|f| f.canonicalize().unwrap_or_else(|_| f.clone())).collect();
@@ -329,7 +329,7 @@ pub fn upload(server_url: Option<String>, a: UploadArgs) -> Result<()> {
                 return Err(fail(Code::Usage, "nothing to publish: name photos, or --picks <folder>"));
             }
             let dest = p.destinations()?.into_iter().find(|d| d.id == ed).ok_or_else(|| {
-                anyhow::anyhow!("you can't upload to a gallery {ed:?} (siftshot publish nexxara destinations lists the ones you can)")
+                anyhow::anyhow!("you can't upload to a gallery {ed:?} (shotseer publish nexxara destinations lists the ones you can)")
             })?;
             let marks = saved_watermark(watermark)?;
             let mut replaces = HashMap::new();
@@ -402,7 +402,7 @@ pub fn upload(server_url: Option<String>, a: UploadArgs) -> Result<()> {
     );
     print_report(&rep, unchanged, json)?;
     if rep.cancelled {
-        return Err(fail_hint(Code::Cancelled, "Stopped.", format!("Resume with: siftshot publish nexxara upload --resume {}", rep.job)));
+        return Err(fail_hint(Code::Cancelled, "Stopped.", format!("Resume with: shotseer publish nexxara upload --resume {}", rep.job)));
     }
     if let Some(p) = &rep.problem {
         return Err(fail(Code::NotSignedIn, format!("Nexxara ended the upload: {p}")));
@@ -435,7 +435,7 @@ fn print_report(rep: &Report, unchanged: u32, json: bool) -> Result<()> {
         println!("Stopped: {p}");
     }
     if rep.cancelled || rep.problem.is_some() || rep.failed > 0 {
-        println!("Resume with: siftshot publish nexxara upload --resume {}", rep.job);
+        println!("Resume with: shotseer publish nexxara upload --resume {}", rep.job);
     }
     if let Some(u) = &rep.url {
         println!("Open in Nexxara: {u}");
@@ -519,7 +519,7 @@ pub struct PublishLiveEvent {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plan: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub frame: Option<siftshot::publish::live::Frame>,
+    pub frame: Option<shotseer::publish::live::Frame>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -548,12 +548,12 @@ pub fn live(
     let p = nexxara(&s)?;
     let send = SendAs::parse(send).ok_or_else(|| fail(Code::Usage, "--send takes original, full or web"))?;
     let Some(acc) = p.account()? else {
-        return Err(fail_hint(Code::NotSignedIn, format!("Not signed in to {s}."), "siftshot publish nexxara signin"));
+        return Err(fail_hint(Code::NotSignedIn, format!("Not signed in to {s}."), "shotseer publish nexxara signin"));
     };
     let dest = p.destinations()?.into_iter().find(|d| d.id == edition).ok_or_else(|| {
         fail(
             Code::Usage,
-            format!("you can't upload to a gallery {edition:?} (siftshot publish nexxara destinations lists the ones you can)"),
+            format!("you can't upload to a gallery {edition:?} (shotseer publish nexxara destinations lists the ones you can)"),
         )
     })?;
     let gallery = format!("{} › {} › {}", dest.group, dest.subgroup, dest.name);
@@ -624,18 +624,18 @@ pub fn live(
         if !publish::unfinished_jobs(&publish::jobs_dir()).iter().any(|j| j.id == id) {
             eprintln!("Stopped: everything picked was sent.");
         } else {
-            eprintln!("Stopped. Send what's left with: siftshot publish nexxara upload --resume {id}");
+            eprintln!("Stopped. Send what's left with: shotseer publish nexxara upload --resume {id}");
         }
         std::process::exit(130);
     });
     let arrivals = session.clone();
-    let on_batch: cli::tether::OnBatch = std::sync::Arc::new(move |b: &siftshot::tether::Batch| {
+    let on_batch: cli::tether::OnBatch = std::sync::Arc::new(move |b: &shotseer::tether::Batch| {
         let paths: Vec<PathBuf> = b.paths.iter().map(PathBuf::from).collect();
         if let Some(l) = arrivals.lock().ok().as_ref().and_then(|l| l.as_ref()) {
             l.arrived(&paths);
         }
     });
-    say!("Pick frames in Siftshot (or `siftshot mark --flag pick FILE`) to send them.");
+    say!("Pick frames in Shotseer (or `shotseer mark --flag pick FILE`) to send them.");
     cli::tether::run_with(port, source, false, Some(on_batch))
 }
 
@@ -721,7 +721,7 @@ pub fn create_edition(server_url: Option<String>, a: CreateEditionArgs) -> Resul
     let s = server(server_url);
     let p = nexxara(&s)?;
     if p.account()?.is_none() {
-        return Err(fail_hint(Code::NotSignedIn, format!("Not signed in to {s}."), "siftshot publish nexxara signin"));
+        return Err(fail_hint(Code::NotSignedIn, format!("Not signed in to {s}."), "shotseer publish nexxara signin"));
     }
     if a.event.is_some() == a.event_id.is_some() {
         return Err(fail(Code::Usage, "name the event: --event \"…\" (or --event-id <id>)"));
@@ -777,7 +777,7 @@ pub fn create_edition(server_url: Option<String>, a: CreateEditionArgs) -> Resul
     if let Some(u) = &o.url {
         println!("{u}");
     }
-    println!("Upload to it with: siftshot publish nexxara upload --edition {} …", made.id);
+    println!("Upload to it with: shotseer publish nexxara upload --edition {} …", made.id);
     Ok(())
 }
 
@@ -818,7 +818,7 @@ pub fn edition_watermark(
     let kind = picture_kind(&raw).ok_or_else(|| fail(Code::Usage, format!("{} isn't a PNG, JPEG, WebP or SVG", file.display())))?;
     let stem = file.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "watermark".into());
     let (bytes, mime, file_name, rasterised) = if kind == "image/svg+xml" {
-        let png = siftshot::develop::export::watermark::svg_to_png(&raw, SVG_WATERMARK_WIDTH)
+        let png = shotseer::develop::export::watermark::svg_to_png(&raw, SVG_WATERMARK_WIDTH)
             .map_err(|e| fail(Code::Usage, format!("{}: {e:#}", file.display())))?;
         (png, "image/png".to_string(), format!("{stem}.png"), true)
     } else {
@@ -856,7 +856,7 @@ pub fn edition_watermark(
     }
     let p = nexxara(&s)?;
     if p.account()?.is_none() {
-        return Err(fail_hint(Code::NotSignedIn, format!("Not signed in to {s}."), "siftshot publish nexxara signin"));
+        return Err(fail_hint(Code::NotSignedIn, format!("Not signed in to {s}."), "shotseer publish nexxara signin"));
     }
     let set = p
         .set_edition_watermark(&edition, &EditionWatermark { bytes, mime, file_name, position, opacity })

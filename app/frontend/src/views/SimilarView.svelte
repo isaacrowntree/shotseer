@@ -25,7 +25,7 @@
       if (p !== path) return;
       const why = problemOf(e);
       error = /hasn't been analysed/.test(`${why.sentence} ${why.detail}`)
-        ? "This photo hasn't been analysed yet. Siftshot analyses new photos in the background; try again in a moment."
+        ? "This photo hasn't been analysed yet. Shotseer analyses new photos in the background; try again in a moment."
         : problemText(e, "find similar photos");
     });
   });

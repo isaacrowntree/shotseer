@@ -2,8 +2,8 @@
 //! before/after in the loupe, a run over the selection with progress and Cancel, outputs next to
 //! their originals with the tool recorded, the note for a tool that can't run here, and a clip tool
 //! (like focalcut) run over the day's picked clips: one timeline file for all of them, listed with
-//! Show in folder and under "Made from this". The tools are Siftshot's own fake tool (`siftshot-cli
-//! tools fake`, listed by SIFTSHOT_TEST_TOOLS): no network, no models.
+//! Show in folder and under "Made from this". The tools are Shotseer's own fake tool (`shotseer-cli
+//! tools fake`, listed by SHOTSEER_TEST_TOOLS): no network, no models.
 
 use super::*;
 
@@ -19,23 +19,23 @@ pub(super) async fn steps(mut c: &mut Ctx) {
 
 /// The test's tools file (written before the app starts): the fake tool, slow enough to cancel, and
 /// one that says it can't run on this computer.
-pub(super) fn tools_file(route: &siftshot_e2e::Route) -> PathBuf {
-    let win = route.platform == siftshot_e2e::Platform::Windows;
-    let cli = format!("{}{}{}", route.dir_app, if win { "\\" } else { "/" }, if win { "siftshot-cli.exe" } else { "siftshot-cli" });
+pub(super) fn tools_file(route: &shotseer_e2e::Route) -> PathBuf {
+    let win = route.platform == shotseer_e2e::Platform::Windows;
+    let cli = format!("{}{}{}", route.dir_app, if win { "\\" } else { "/" }, if win { "shotseer-cli.exe" } else { "shotseer-cli" });
     let f = route.run.join("tools.json");
     let list = json!([
-        { "id": "fake-tool", "command": [cli, "tools", "fake"], "env": { "SIFTSHOT_FAKE_TOOL": "slow=1500" } },
-        { "id": "fake-nohw", "command": [cli, "tools", "fake"], "env": { "SIFTSHOT_FAKE_TOOL": "nohw" } },
-        { "id": "fake-timeline", "command": [cli, "tools", "fake"], "env": { "SIFTSHOT_FAKE_TOOL": "timeline,slow=300" } },
+        { "id": "fake-tool", "command": [cli, "tools", "fake"], "env": { "SHOTSEER_FAKE_TOOL": "slow=1500" } },
+        { "id": "fake-nohw", "command": [cli, "tools", "fake"], "env": { "SHOTSEER_FAKE_TOOL": "nohw" } },
+        { "id": "fake-timeline", "command": [cli, "tools", "fake"], "env": { "SHOTSEER_FAKE_TOOL": "timeline,slow=300" } },
     ]);
     std::fs::create_dir_all(&route.run).unwrap();
     std::fs::write(&f, list.to_string()).unwrap();
     f
 }
 
-/// Every file under the photo library, outside `.siftshot`.
+/// Every file under the photo library, outside `.shotseer`.
 fn library_files(c: &Ctx) -> Vec<PathBuf> {
-    walk_files(&c.s.run().join("Photos")).into_iter().filter(|p| !p.components().any(|x| x.as_os_str() == ".siftshot")).collect()
+    walk_files(&c.s.run().join("Photos")).into_iter().filter(|p| !p.components().any(|x| x.as_os_str() == ".shotseer")).collect()
 }
 
 /// From wherever the run is: the photo library's last day, its first photo in the loupe, Tools open.
@@ -167,7 +167,7 @@ async fn tool_output_next_to_original(c: &mut Ctx) {
         .await;
     assert_eq!(next[0], json!(format!("{original}_fake")));
     s.shot("20b-tool-output").await;
-    let tsv = std::fs::read_to_string(s.run().join("Photos").join(".siftshot").join("tool-outputs.tsv")).unwrap();
+    let tsv = std::fs::read_to_string(s.run().join("Photos").join(".shotseer").join("tool-outputs.tsv")).unwrap();
     let line = tsv
         .lines()
         .find(|l| l.contains(&format!("{original}_fake.JPG")) || l.contains(&format!("{original}_fake.jpg")))
@@ -236,7 +236,7 @@ async fn tool_timeline_of_picked_clips(c: &mut Ctx) {
     let out = day.join(&name);
     let body = std::fs::read_to_string(&out).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
     assert_eq!(body.lines().count(), 2, "{body}");
-    let tsv = std::fs::read_to_string(s.run().join("Videos").join(".siftshot").join("tool-outputs.tsv")).unwrap();
+    let tsv = std::fs::read_to_string(s.run().join("Videos").join(".shotseer").join("tool-outputs.tsv")).unwrap();
     let line = tsv.lines().find(|l| l.contains(&name)).unwrap_or_else(|| panic!("recorded: {tsv}"));
     assert!(line.contains("fake-timeline\t0.1.0") && line.split('\t').count() == 7, "{line}");
     // Leave the day as it was: no picks, no timeline, Tools closed.

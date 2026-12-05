@@ -1,11 +1,11 @@
-//! `siftshot mobile status|on [--mode auto|tunnel|lan]|off|pair|qr|revoke|forget`: the phone library (ADR 0025) from a script or
+//! `shotseer mobile status|on [--mode auto|tunnel|lan]|off|pair|qr|revoke|forget`: the phone library (ADR 0025) from a script or
 //! an agent. The app serves it; these read and change its settings and paired phones (shared files,
 //! so the running app follows within half a minute).
 
 use crate::*;
 use schemars::JsonSchema;
 use serde::Serialize;
-use siftshot::mobile::{self, devices::Device};
+use shotseer::mobile::{self, devices::Device};
 
 #[derive(Serialize, JsonSchema)]
 pub struct SwitchOut {
@@ -73,7 +73,7 @@ pub fn run(cmd: crate::MobileCmd) -> Result<()> {
             }
             match &st.runtime {
                 Some(r) => say!("  {}", r.message),
-                None if st.on => say!("  The app isn't serving it now (it serves while Siftshot is open)."),
+                None if st.on => say!("  The app isn't serving it now (it serves while Shotseer is open)."),
                 None => {}
             }
             if let Some(c) = &st.cert {
@@ -83,7 +83,7 @@ pub fn run(cmd: crate::MobileCmd) -> Result<()> {
                 say!("  Forgot {} here; its Cloudflare cleanup is still to do ({}).", p.id, p.last_error);
             }
             if st.devices.is_empty() {
-                say!("  No phone paired: `siftshot mobile pair` shows a code.");
+                say!("  No phone paired: `shotseer mobile pair` shows a code.");
             }
             for d in &st.devices {
                 say!(
@@ -144,7 +144,7 @@ pub fn run(cmd: crate::MobileCmd) -> Result<()> {
                 Some(p)
             };
             if !Settings::load().mobile.on {
-                say!("Note: the phone library is off: `siftshot mobile on`, or Siftshot ▸ Settings ▸ Phone.");
+                say!("Note: the phone library is off: `shotseer mobile on`, or Shotseer ▸ Settings ▸ Phone.");
             }
             if out::json() {
                 out::emit(
@@ -168,7 +168,7 @@ pub fn run(cmd: crate::MobileCmd) -> Result<()> {
                     return Err(fail_hint(
                         Code::NotFound,
                         "The phone library has no address yet.",
-                        "`siftshot mobile on` or `siftshot mobile pair` makes one.",
+                        "`shotseer mobile on` or `shotseer mobile pair` makes one.",
                     ));
                 }
             };
@@ -193,7 +193,7 @@ pub fn run(cmd: crate::MobileCmd) -> Result<()> {
                 return Err(fail_hint(
                     Code::NotFound,
                     format!("No paired phone is called {:?}.", device.unwrap_or_default()),
-                    "`siftshot mobile status` lists them.",
+                    "`shotseer mobile status` lists them.",
                 ));
             }
             let names = chosen.iter().map(|d| d.name.as_str()).collect::<Vec<_>>().join(", ");
@@ -222,7 +222,7 @@ fn forget(config: &std::path::Path, dry_run: bool, yes: bool) -> Result<()> {
     let s = Settings::load().mobile;
     let install_id = (!s.install_id.is_empty()).then(|| s.install_id.clone());
     let phones = mobile::devices::Devices::beside(config).list();
-    let secrets = siftshot::publish::secrets::default_store();
+    let secrets = shotseer::publish::secrets::default_store();
     let cf = forget::ViaBroker::new().ok();
     let cf_dyn = cf.as_ref().map(|c| c as &dyn forget::Cloudflare);
     // Earlier forgets still waiting for the broker: try them first.
@@ -254,7 +254,7 @@ fn forget(config: &std::path::Path, dry_run: bool, yes: bool) -> Result<()> {
         let app_running = mobile::last_runtime(config).is_some_and(|r| r.step != mobile::Step::Off);
         let f = forget::forget(config, &*secrets, cf_dyn, &mut || {
             if app_running {
-                say!("Waiting for Siftshot to stop serving (up to a minute)…");
+                say!("Waiting for Shotseer to stop serving (up to a minute)…");
             }
             forget::wait_for_app(config, since, std::time::Duration::from_secs(75));
         })?;
@@ -274,7 +274,7 @@ fn forget(config: &std::path::Path, dry_run: bool, yes: bool) -> Result<()> {
         }
         say!("  Next time it's switched on: {}", mobile::tunnel::origin(&f.new_id));
         if f.cloudflare == CloudflareCleanup::Pending {
-            say!("  Siftshot finishes the Cloudflare part when it next starts or comes online (`siftshot mobile status` shows it).");
+            say!("  Shotseer finishes the Cloudflare part when it next starts or comes online (`shotseer mobile status` shows it).");
         }
         pending = forget::pending(config);
         Some(f)

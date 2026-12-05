@@ -6780,7 +6780,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
-name = "siftshot"
+name = "shotseer"
 version = "0.1.5"
 dependencies = [
  "ab_glyph",
@@ -6869,7 +6869,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "siftshot-app"
+name = "shotseer-app"
 version = "0.1.5"
 dependencies = [
  "anyhow",
@@ -6892,7 +6892,7 @@ dependencies = [
  "rayon",
  "serde",
  "serde_json",
- "siftshot",
+ "shotseer",
  "specta",
  "specta-typescript",
  "tauri",
@@ -6916,7 +6916,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "siftshot-e2e"
+name = "shotseer-e2e"
 version = "0.1.5"
 dependencies = [
  "base64 0.23.1",
@@ -6927,7 +6927,7 @@ dependencies = [
  "futures-util",
  "rustls",
  "serde_json",
- "siftshot",
+ "shotseer",
  "tokio",
  "ureq",
 ]

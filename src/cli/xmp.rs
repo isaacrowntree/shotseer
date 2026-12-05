@@ -1,10 +1,10 @@
-//! `siftshot xmp`: fill or refresh the Lightroom sidecars of a library or folder.
+//! `shotseer xmp`: fill or refresh the Lightroom sidecars of a library or folder.
 
 use crate::cli::out::{self, Code, fail, say};
 use anyhow::Result;
 use schemars::JsonSchema;
 use serde::Serialize;
-use siftshot::Settings;
+use shotseer::Settings;
 use std::path::{Path, PathBuf};
 
 #[derive(Serialize, JsonSchema)]
@@ -41,14 +41,14 @@ pub struct SkippedOut {
 pub fn run(dir: &Path, ai_tags: bool, dry_run: bool) -> Result<()> {
     let s = Settings::load();
     let ai_tags = ai_tags || s.xmp.ai_tags;
-    let r = siftshot::xmp::refresh(dir, siftshot::xmp::Extras { ai_tags, people: s.people.xmp_names })?;
+    let r = shotseer::xmp::refresh(dir, shotseer::xmp::Extras { ai_tags, people: s.people.xmp_names })?;
     let mut o = XmpOut { dry_run, sidecars: vec![], skipped: vec![], failed: vec![], created: 0, updated: 0, in_lightroom: 0 };
     for p in &r.plans {
         let rel = p.sidecar.strip_prefix(dir).unwrap_or(&p.sidecar).display().to_string();
         if p.changes() {
             let verb = if p.creates() { "create" } else { "update" };
             say!("{verb:7} {rel}  ({})", p.merged.changes.join(", "));
-            let res = if dry_run { Ok(()) } else { siftshot::xmp::apply(p) };
+            let res = if dry_run { Ok(()) } else { shotseer::xmp::apply(p) };
             match (res, p.creates()) {
                 (Err(e), _) => {
                     eprintln!("  FAILED: {e:#}");
@@ -79,7 +79,7 @@ pub fn run(dir: &Path, ai_tags: bool, dry_run: bool) -> Result<()> {
     }
     let would = if dry_run { "would be " } else { "" };
     say!("{} sidecars {would}created, {} {would}updated, {} skipped, {} failed.", o.created, o.updated, o.skipped.len(), o.failed.len());
-    o.in_lightroom = r.plans.iter().filter(|p| p.creates() && siftshot::xmp::in_lightroom(&p.photo, &s) == Some(true)).count();
+    o.in_lightroom = r.plans.iter().filter(|p| p.creates() && shotseer::xmp::in_lightroom(&p.photo, &s) == Some(true)).count();
     if o.in_lightroom > 0 {
         say!(
             "Lightroom's catalog already has {} of the photos getting a new sidecar: save their metadata there first \

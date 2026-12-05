@@ -1,6 +1,6 @@
 //! Your culling profile (E-A5): the taste model learned from your picks (Lightroom's picks read back
-//! from sidecars count once they're in Siftshot's flags), kept in one file you can see
-//! (`<library>/.siftshot/taste.json`), reset, export to another machine and import from a second
+//! from sidecars count once they're in Shotseer's flags), kept in one file you can see
+//! (`<library>/.shotseer/taste.json`), reset, export to another machine and import from a second
 //! shooter. No account: the file is the profile.
 
 use super::*;
@@ -166,11 +166,11 @@ mod tests {
         assert!(export(a.path(), &a.path().join("x.json")).is_err(), "nothing learned yet");
         culled(a.path(), 0, 8, 1_000);
         retrain_if_stale(a.path()).unwrap();
-        let file = a.path().join("anna.siftshot-profile");
+        let file = a.path().join("anna.shotseer-profile");
         export(a.path(), &file).unwrap();
         let i = import(b.path(), &file).unwrap();
         assert!(i.learned && !i.learning);
-        assert_eq!(i.from.as_deref(), Some("imported from anna.siftshot-profile"));
+        assert_eq!(i.from.as_deref(), Some("imported from anna.shotseer-profile"));
         let w = Taste::load(a.path()).unwrap().w;
         assert_eq!(Taste::load(b.path()).unwrap().w, w, "the same profile");
         // The second machine's own picks don't change it until learning is switched on.

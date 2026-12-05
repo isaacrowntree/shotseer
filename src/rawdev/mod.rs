@@ -1,4 +1,4 @@
-//! Raw develop (ADR 0023): exports, `siftshot render`, Publish's rendered JPEGs, Copy picture and
+//! Raw develop (ADR 0023): exports, `shotseer render`, Publish's rendered JPEGs, Copy picture and
 //! the Edit preview start from the **sensor data** instead of the JPEG the camera embedded in the
 //! raw, which carries the camera's sharpening, noise reduction and JPEG compression that brightening
 //! a dark frame turns into crunch. The grid, culling and thumbnails keep the embedded previews.
@@ -25,7 +25,7 @@
 //! Anything that can't be developed (a layout craft-raw doesn't read off the Mac, a damaged file, a fit that doesn't
 //! match the camera's picture) falls back to the camera's picture, and the decision is remembered
 //! for the file in this process, so the lens correction (`lens`) follows what was actually used.
-//! Settings `develop_from_raw` (on by default) switches it; `SIFTSHOT_RAW_DEVELOP=0|1` overrides
+//! Settings `develop_from_raw` (on by default) switches it; `SHOTSEER_RAW_DEVELOP=0|1` overrides
 //! the setting (tests, comparisons).
 
 pub mod demosaic;
@@ -51,9 +51,9 @@ const MAX_FIT_DE: f32 = 8.0;
 /// Files that failed to develop in this process (their camera picture is used).
 static FAILED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
-/// Is raw develop switched on? `SIFTSHOT_RAW_DEVELOP` wins over Settings `develop_from_raw`.
+/// Is raw develop switched on? `SHOTSEER_RAW_DEVELOP` wins over Settings `develop_from_raw`.
 pub fn enabled() -> bool {
-    match std::env::var("SIFTSHOT_RAW_DEVELOP").as_deref() {
+    match std::env::var("SHOTSEER_RAW_DEVELOP").as_deref() {
         Ok("0") => false,
         Ok("1") => true,
         _ => crate::config::Settings::load().develop_from_raw,
@@ -87,16 +87,16 @@ pub fn can_develop(path: &Path) -> bool {
 pub enum Route {
     /// Core Image's RAW engine (macOS).
     CoreImage,
-    /// The sensor data read by craft-raw ([`sensor`]), demosaiced and matched by siftshot.
+    /// The sensor data read by craft-raw ([`sensor`]), demosaiced and matched by shotseer.
     CraftRaw,
 }
 
 /// The decoders to try, in order: craft-raw's sensor data first wherever it reads the file (on the
 /// owner's frames it matched the camera closer than Core Image, ran faster, and it renders the
 /// same on every OS; X-Trans through craft-develop's demosaic), then Core Image on a Mac for what it
-/// doesn't read (compressed ORF, SRF). `SIFTSHOT_RAW_ROUTE=coreimage` or `craftraw` forces one (to compare).
+/// doesn't read (compressed ORF, SRF). `SHOTSEER_RAW_ROUTE=coreimage` or `craftraw` forces one (to compare).
 fn routes() -> Vec<Route> {
-    match std::env::var("SIFTSHOT_RAW_ROUTE").as_deref() {
+    match std::env::var("SHOTSEER_RAW_ROUTE").as_deref() {
         Ok("craftraw") => vec![Route::CraftRaw],
         Ok("coreimage") => vec![Route::CoreImage],
         _ if cfg!(target_os = "macos") => vec![Route::CraftRaw, Route::CoreImage],
@@ -222,11 +222,11 @@ pub fn develop_with(path: &Path, max: u32, route: Option<Route>) -> Option<Devel
 }
 
 /// The camera's own picture of the frame (its embedded JPEG), at least [`FIT_LONG`] px, as stored,
-/// and the size that JPEG has in the file: the TIFF previews Siftshot reads, else craft-raw's (CR2's
+/// and the size that JPEG has in the file: the TIFF previews Shotseer reads, else craft-raw's (CR2's
 /// strip, CR3, RAF, RW2, ORF).
 fn camera_picture(path: &Path) -> Option<(RgbImage, (u32, u32))> {
     let decode = |b: Vec<u8>| Some((crate::preview::decode_jpeg(&b, FIT_LONG * 2)?, crate::preview::jpeg_size(&b)?));
-    // `preview::embedded` asks craft-raw where Siftshot's TIFF walk finds nothing large enough.
+    // `preview::embedded` asks craft-raw where Shotseer's TIFF walk finds nothing large enough.
     match crate::preview::embedded(path, FIT_LONG * 2) {
         Some(crate::preview::Preview::Jpeg(b)) => decode(b),
         _ => None,
@@ -258,15 +258,15 @@ fn tmp_name(f: &Path) -> PathBuf {
     f.with_extension(format!("tmp{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)))
 }
 
-/// `<cache>/siftshot/rawdev`, or `SIFTSHOT_RAWDEV_CACHE`.
+/// `<cache>/shotseer/rawdev`, or `SHOTSEER_RAWDEV_CACHE`.
 fn cache_root() -> PathBuf {
     if cfg!(test) {
         // Tests never touch the user's cache.
-        return std::env::temp_dir().join(format!("siftshot-test-rawdev-{}", std::process::id()));
+        return std::env::temp_dir().join(format!("shotseer-test-rawdev-{}", std::process::id()));
     }
-    std::env::var_os("SIFTSHOT_RAWDEV_CACHE")
+    std::env::var_os("SHOTSEER_RAWDEV_CACHE")
         .map(PathBuf::from)
-        .unwrap_or_else(|| dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("siftshot").join("rawdev"))
+        .unwrap_or_else(|| dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("shotseer").join("rawdev"))
 }
 
 /// The photo's camera match: from the cache, else fitted (`small` makes the scene-linear copy to fit
@@ -532,7 +532,7 @@ fn warp(src: &[f32], w: usize, h: usize, c: &crate::lens::model::Correction) -> 
     out
 }
 
-/// The vignetting siftshot's lens step corrects on a raw develop (`lens::raw_correction`, Sony's own
+/// The vignetting shotseer's lens step corrects on a raw develop (`lens::raw_correction`, Sony's own
 /// data), over the frame as stored. The camera corrects vignetting on its sensor data, before its tone
 /// curve; the lens step multiplies the developed picture's linear light after the curve. So the base
 /// is made as the camera would (the gain on the sensor data) and divided by the same gain after the
@@ -675,7 +675,7 @@ pub fn half_serves(max: u32, long: usize) -> bool {
     max as f32 <= ((long / 2) as f32 * 1.02).ceil() + 4.0
 }
 
-/// Log how long a step of a develop took (`SIFTSHOT_LOG=debug`).
+/// Log how long a step of a develop took (`SHOTSEER_LOG=debug`).
 fn timed<T>(what: &str, f: impl FnOnce() -> T) -> T {
     let t = std::time::Instant::now();
     let v = f();
@@ -751,13 +751,13 @@ fn develop_mosaic(path: &Path, m: &sensor::Mosaic, model: &fit::Model, max: u32,
     (crate::preview::fit(out, max), crate::preview::fit(plane, max))
 }
 
-/// Half-size develops kept on disk (`<cache>/siftshot/rawdev/v<VERSION>/half`), so the Edit view's
+/// Half-size develops kept on disk (`<cache>/shotseer/rawdev/v<VERSION>/half`), so the Edit view's
 /// source, previews, shares and web-sized exports of a photo developed before come back in
 /// milliseconds instead of reading the sensor data again: 8-bit RGB as the camera match rendered it
 /// (before any edit, orientation or lens step) followed by its HDR gain plane, keyed by the photo's content, the noise reduction
 /// and the vignetting divided out (Sony's data, or a lens profile the owner added). The model comes
 /// from its own cache (a hit needs both). Least recently used files go once the folder passes
-/// [`half_cache::CAP_MB`] (`SIFTSHOT_RAWDEV_HALF_MB` overrides; 0 switches it off).
+/// [`half_cache::CAP_MB`] (`SHOTSEER_RAWDEV_HALF_MB` overrides; 0 switches it off).
 mod half_cache {
     use super::*;
 
@@ -766,7 +766,7 @@ mod half_cache {
     const TAG: &[u8] = b"SRDH2\0";
 
     fn cap() -> u64 {
-        std::env::var("SIFTSHOT_RAWDEV_HALF_MB").ok().and_then(|v| v.parse().ok()).unwrap_or(CAP_MB) << 20
+        std::env::var("SHOTSEER_RAWDEV_HALF_MB").ok().and_then(|v| v.parse().ok()).unwrap_or(CAP_MB) << 20
     }
 
     fn dir() -> PathBuf {

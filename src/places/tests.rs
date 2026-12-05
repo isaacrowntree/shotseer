@@ -235,14 +235,14 @@ fn tagging_names_the_place_and_never_replaces_one() {
     let all = [bondi.clone(), sea, none, lightrooms.clone(), yours.clone()];
 
     // A dry run says what it would do and writes nothing.
-    let before = std::fs::read(root.join(".siftshot/iptc.json")).unwrap();
+    let before = std::fs::read(root.join(".shotseer/iptc.json")).unwrap();
     let dry = tag_many(&all, &g, true).unwrap();
     let outcomes: Vec<Outcome> = dry.iter().map(|t| t.outcome).collect();
     assert_eq!(outcomes, [Outcome::WouldTag, Outcome::NoPlaceNear, Outcome::NoGps, Outcome::HasPlace, Outcome::HasPlace]);
-    assert_eq!(std::fs::read(root.join(".siftshot/iptc.json")).unwrap(), before);
+    assert_eq!(std::fs::read(root.join(".shotseer/iptc.json")).unwrap(), before);
     assert_eq!(dry[3].existing.as_deref(), Some("Manly"));
     assert_eq!(dry[3].existing_from.as_deref(), Some("its sidecar"));
-    assert_eq!(dry[4].existing_from.as_deref(), Some("Siftshot"));
+    assert_eq!(dry[4].existing_from.as_deref(), Some("Shotseer"));
 
     let done = tag_many(&all, &g, false).unwrap();
     assert_eq!(done[0].outcome, Outcome::Tagged);

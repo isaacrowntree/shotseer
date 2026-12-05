@@ -82,14 +82,14 @@
     const phones = st?.devices.length ?? 0;
     app.confirm = {
       title: "Forget this computer?",
-      body: "Siftshot removes everything it set up for the phone library, here and at Cloudflare. Use it before you sell or wipe this computer, or to start again from scratch.",
+      body: "Shotseer removes everything it set up for the phone library, here and at Cloudflare. Use it before you sell or wipe this computer, or to start again from scratch.",
       items: [
         { k: "Switched off", v: ["the server and Cloudflare's connector stop"] },
         { k: "Removed at Cloudflare", v: [st?.tunnel_url ?? "this computer's tunnel", st?.lan_url ?? "its name on this network"] },
         { k: phones === 1 ? "1 phone revoked" : `${phones} phones revoked`, v: phones ? st!.devices.map((d) => d.name) : ["none paired"] },
         { k: "Deleted here", v: ["the tunnel token and signing key (keychain)", "the certificate and Let's Encrypt account"] },
       ],
-      note: "Next time you switch it on, it gets a new address and every phone pairs again. If Cloudflare can't be reached now, Siftshot finishes that part later by itself.",
+      note: "Next time you switch it on, it gets a new address and every phone pairs again. If Cloudflare can't be reached now, Shotseer finishes that part later by itself.",
       go: "Forget", focusGo: false,
       onGo: forget,
     };
@@ -186,7 +186,7 @@
         </div>
       {/if}
       {#each st.forget_pending as p (p.id)}
-        <p class="srow hint warn">Forgot {p.id} here; removing its tunnel and names at Cloudflare is still to do (tried {p.tries} {p.tries === 1 ? "time" : "times"}: {p.last_error}). Siftshot tries again by itself.</p>
+        <p class="srow hint warn">Forgot {p.id} here; removing its tunnel and names at Cloudflare is still to do (tried {p.tries} {p.tries === 1 ? "time" : "times"}: {p.last_error}). Shotseer tries again by itself.</p>
       {/each}
       <div class="srow">
         <div class="stext"><span class="label">Forget this computer</span>

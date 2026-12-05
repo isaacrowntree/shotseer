@@ -1,0 +1,31 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-sync-push 1  "push " 
+.SH NAME
+shotseer\-sync\-push \- Travel machine: send everything new to the main library, then (if you say so) free the space
+.SH SYNOPSIS
+\fBshotseer sync push\fR [\fB\-\-then\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Travel machine: send everything new to the main library, then (if you say so) free the space
+.SH OPTIONS
+.TP
+\fB\-\-then\fR \fI<THEN>\fR
+Then free this machine\*(Aqs verified copies: free, recent, or keep. Without it, a terminal is asked; with no terminal nothing is freed
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+free: Free every copy the main library has verified
+.IP \(bu 2
+recent: Keep the most recent days (Settings › Sync "keep days"), free older ones
+.IP \(bu 2
+keep: Keep everything
+.RE
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)

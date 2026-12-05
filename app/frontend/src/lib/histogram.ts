@@ -113,7 +113,7 @@ export function bands(r: number, g: number, b: number): Band[] {
 }
 
 // ---- Tonal zones (LightCraft's `panels::histogram`, Lightroom Classic's regions) ----
-// Siftshot has no Whites slider: Highlights takes Lightroom's Whites band too.
+// Shotseer has no Whites slider: Highlights takes Lightroom's Whites band too.
 
 export type ZoneId = "blacks" | "shadows" | "exposure" | "highlights";
 export type Zone = { id: ZoneId; from: number; to: number };

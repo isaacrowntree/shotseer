@@ -1,4 +1,4 @@
-// The app drives a performance scenario itself (SIFTSHOT_PERF_SCRIPT, `cargo xtask perf`), through the same
+// The app drives a performance scenario itself (SHOTSEER_PERF_SCRIPT, `cargo xtask perf`), through the same
 // handlers the keys call, so it runs the same under WKWebView (macOS) and WebView2 (Windows) without WebDriver.
 // Loaded only when tracing (./perf). Marks go to the trace; `cargo xtask perf` turns them into the T-numbers
 // of docs/research/best-in-class-2026-11-27.md §3.

@@ -24,7 +24,7 @@ for look in ["VV2", "IN"]:
     tgt = Image.open(io.BytesIO(subprocess.run(["exiftool", "-b", "-JpgFromRaw", path], capture_output=True).stdout)).convert("RGB").resize((lin.shape[1], lin.shape[0]), Image.LANCZOS)
     a, b = tgt, Image.fromarray((pred * 255).astype(np.uint8))
     row = Image.new("RGB", (a.width * 2 + 8, a.height + 24), (20, 20, 20)); row.paste(a, (0, 24)); row.paste(b, (a.width + 8, 24))
-    d = ImageDraw.Draw(row); d.text((6, 5), f"Sony in-camera {look} ({os.path.basename(path)})", fill=(230, 230, 230)); d.text((a.width + 14, 5), f"siftshot learned {look} from the RAW", fill=(255, 190, 80))
+    d = ImageDraw.Draw(row); d.text((6, 5), f"Sony in-camera {look} ({os.path.basename(path)})", fill=(230, 230, 230)); d.text((a.width + 14, 5), f"shotseer learned {look} from the RAW", fill=(255, 190, 80))
     rows.append(row)
 W = max(r.width for r in rows); c = Image.new("RGB", (W, sum(r.height for r in rows)), (0, 0, 0)); y = 0
 for r in rows: c.paste(r, (0, y)); y += r.height

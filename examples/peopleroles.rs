@@ -6,25 +6,25 @@
 //! `cargo run --release --example peopleroles -- <out dir> <photo>…`
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a check run by hand: a panic is its error report")]
 
-use siftshot::develop::export::Size;
-use siftshot::develop::grade::SubjectShape;
-use siftshot::develop::people::{self, LiftRole, PersonRole};
+use shotseer::develop::export::Size;
+use shotseer::develop::grade::SubjectShape;
+use shotseer::develop::people::{self, LiftRole, PersonRole};
 use std::path::{Path, PathBuf};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let out = PathBuf::from(&args[1]);
     std::fs::create_dir_all(&out).unwrap();
-    let engine = siftshot::faces::Engine::load();
+    let engine = shotseer::faces::Engine::load();
     for f in &args[2..] {
-        let f = siftshot::develop::edit_key(Path::new(f));
+        let f = shotseer::develop::edit_key(Path::new(f));
         let name = f.file_stem().unwrap().to_string_lossy().to_string();
-        let edit = siftshot::develop::effective_edit(&f);
+        let edit = shotseer::develop::effective_edit(&f);
         let Some(layout) = people::for_photo(&f) else {
             println!("{name}: no people found");
             continue;
         };
-        let roles = siftshot::develop::people::roles_for(&f, &edit, engine.as_ref()).unwrap();
+        let roles = shotseer::develop::people::roles_for(&f, &edit, engine.as_ref()).unwrap();
         let pal = [
             [0u8, 0, 0],
             [230, 25, 75],
@@ -56,15 +56,15 @@ fn main() {
             m.people.clear();
         }
         let size = Size::LongEdge { px: 1400 };
-        let a = siftshot::develop::render_sized(&f, &before, &size).unwrap();
-        let mut b = siftshot::develop::render_sized(&f, &with, &size).unwrap();
+        let a = shotseer::develop::render_sized(&f, &before, &size).unwrap();
+        let mut b = shotseer::develop::render_sized(&f, &with, &size).unwrap();
         // The falloff (outside the ellipses): as dark as the ellipse-only club look?
         let mut ell = edit.clone();
         if let Some(m) = ell.mask.as_mut() {
             m.subject = SubjectShape::Ellipses;
             m.people.clear();
         }
-        let e = siftshot::develop::render_sized(&f, &ell, &size).unwrap();
+        let e = shotseer::develop::render_sized(&f, &ell, &size).unwrap();
         if let Some(m) = ell.mask.as_ref().and_then(|m| m.sanitize()) {
             let (w, h) = (e.width() as f32, e.height() as f32);
             let lum = |p: &image::Rgb<u8>| (0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64) / 255.0;
@@ -90,11 +90,11 @@ fn main() {
                 / (a.width() * a.height()) as f64;
         println!("  mean |Δ| before → after: {diff:.2} / 255");
         // Mark each person's point on the after: green subject, yellow partner, red crowd.
-        let aspect = siftshot::develop::subjects::aspect_of(&f).unwrap();
+        let aspect = shotseer::develop::subjects::aspect_of(&f).unwrap();
         let g = edit.geometry_of();
         for d in &roles {
-            let e = siftshot::develop::grade::Ellipse { cx: d.at[0], cy: d.at[1], rx: 0.01, ry: 0.01, feather: 0.0, angle: 0.0 };
-            let o = siftshot::develop::keepout::to_output(&e, edit.quarter, &g, aspect);
+            let e = shotseer::develop::grade::Ellipse { cx: d.at[0], cy: d.at[1], rx: 0.01, ry: 0.01, feather: 0.0, angle: 0.0 };
+            let o = shotseer::develop::keepout::to_output(&e, edit.quarter, &g, aspect);
             let c = match d.role {
                 LiftRole::Subject => [0, 255, 0],
                 LiftRole::Partner => [255, 220, 0],

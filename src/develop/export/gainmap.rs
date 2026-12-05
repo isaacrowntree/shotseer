@@ -6,7 +6,7 @@
 //!
 //! The gain map itself (measured against the SDR picture as written, so its 8-bit rounding is handed
 //! back) and its metadata (ISO 21496-1, Adobe `hdrgm` and Apple's description in XMP) come from
-//! LightCraft's `craft-gainmap`. What is Siftshot's is the file: the primary keeps the export's own
+//! LightCraft's `craft-gainmap`. What is Shotseer's is the file: the primary keeps the export's own
 //! EXIF, ICC and one XMP packet (the gain map's directory added to it, `craft_gainmap::primary_xmp`),
 //! then gains the ISO 21496-1 version block and an MPF index (APP2, CIPA DC-007) after its other APP
 //! segments, as libultrahdr lays them out ([`assemble`]).

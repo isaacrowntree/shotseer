@@ -94,7 +94,7 @@
       case "trying": return ["trying", `The camera at ${s.address} is logging in…`];
       case "connected": return ["connected", `The camera logged in (${s.via.join(", ")}). Take a test shot.`];
       case "usb-no-shot-yet": return ["usb-no-shot-yet", `${s.cameras.join(", ")} on USB: take a test shot. If nothing arrives, use FTP.`];
-      case "login-refused": return ["login-refused", s.user != null ? `Unknown user "${s.user}" from ${s.address}: Siftshot expects "${saved.user}".` : `Wrong password from ${s.address}.`];
+      case "login-refused": return ["login-refused", s.user != null ? `Unknown user "${s.user}" from ${s.address}: Shotseer expects "${saved.user}".` : `Wrong password from ${s.address}.`];
       case "locked": return ["locked", `Too many wrong passwords from ${s.address}: turned away for a few minutes.`];
       case "gave-up": return ["gave-up", `The camera at ${s.address} connected but gave up before logging in: turn its secure protocol (FTPS, SFTP) off.`];
       case "out-of-reach": return ["out-of-reach", `A shot from ${s.address} stopped mid-transfer: the camera sends it again when back in range.`];
@@ -146,7 +146,7 @@
 </div>
 {:else if value.source === "usb"}
 <div class="tether" id="set-usb-section">
-  <span class="hint">Siftshot keeps each camera plugged in open (never an iPhone or iPad), so Lightroom's or Capture One's tethering and Photos can't use it while USB is chosen.</span>
+  <span class="hint">Shotseer keeps each camera plugged in open (never an iPhone or iPad), so Lightroom's or Capture One's tethering and Photos can't use it while USB is chosen.</span>
   <span class="hint" id="set-usb-status">
     {#if usb?.cameras.length}<b>{usb.cameras.map((c) => c.name).join(", ")} connected over USB</b>{#each usb.cameras as c, i (i)}{#if c.error}<br />{c.name}: {c.error}{/if}{/each}
     {:else if usb && !usb.available}<b>Not receiving over USB: {usb.error}</b>

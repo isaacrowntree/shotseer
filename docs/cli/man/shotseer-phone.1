@@ -1,0 +1,23 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-phone 1  "phone " 
+.SH NAME
+shotseer\-phone \- Phones as a tether source (Shutterdrop on iOS or Android): pairing and the paired phones
+.SH SYNOPSIS
+\fBshotseer phone\fR [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+Phones as a tether source (Shutterdrop on iOS or Android): pairing and the paired phones
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH SUBCOMMANDS
+.TP
+shotseer\-phone\-status(1)
+The paired phones (name, when each last sent a shot), the port, and whether a code is shown
+.TP
+shotseer\-phone\-pair(1)
+Show a pairing code for Shutterdrop (6 digits, once, for 5 minutes); the receiver that\*(Aqs running (Shotseer with Phone chosen, or `shotseer tether \-\-source phone`) accepts it
+.TP
+shotseer\-phone\-forget(1)
+Forget a paired phone (by name or id), or every one with \-\-all: its shots are refused until it pairs again. Asks first

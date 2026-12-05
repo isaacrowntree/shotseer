@@ -1,6 +1,6 @@
 //! Suggested edits (ADR 0019 addendum, stream AIEDIT): an agent (or `suggest-edit --auto`) proposes
 //! the colour and subject half of a photo's edit ([`Look`]) with a short reason; the owner applies or
-//! dismisses it. Kept in `.siftshot/suggestions.json` (a registered store, ADR 0020) by the shot's key,
+//! dismisses it. Kept in `.shotseer/suggestions.json` (a registered store, ADR 0020) by the shot's key,
 //! with the geometry it was made for: a crop or straighten changed since makes it stale (said, never
 //! applied silently misplaced). Applying merges the look into the photo's edit as one saved change,
 //! keeping the owner's crop, straighten, spots and lens choice.
@@ -724,7 +724,7 @@ pub fn club_soft(look: Look, why: &str, keepouts: &[Ellipse]) -> (Look, String) 
 
 /// Each photo's faces from the cull's cache (measured now where missing): its main faces (the
 /// subjects' circles) and all of them (for keep-outs); none with face checks off
-/// (`SIFTSHOT_FACES=off`) or without an engine.
+/// (`SHOTSEER_FACES=off`) or without an engine.
 pub fn faces_of(paths: &[PathBuf], engine: Option<&crate::faces::Engine>) -> Vec<(Vec<crate::faces::Face>, Vec<crate::faces::Face>)> {
     let Some(engine) = engine else { return vec![(vec![], vec![]); paths.len()] };
     let mut cache = crate::cull::Cache::load();

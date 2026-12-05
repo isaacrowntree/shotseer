@@ -29,7 +29,7 @@ fn exe_name(k: &Known) -> String {
     if cfg!(windows) { format!("{}.exe", k.exe) } else { k.exe.to_string() }
 }
 
-/// The installed program, if Siftshot installed this tool and it's whole.
+/// The installed program, if Shotseer installed this tool and it's whole.
 pub fn installed_exe(k: &Known) -> Option<PathBuf> {
     let i = components::installed(&component_id(k))?;
     i.files.first().map(|f| tool_dir(k).join(f))
@@ -60,10 +60,10 @@ fn file_url(p: &Path) -> String {
     if s.starts_with('/') { format!("file://{s}") } else { format!("file:///{s}") }
 }
 
-/// The environment uv runs with: its Python, cache and tool folders inside Siftshot's, and no user
+/// The environment uv runs with: its Python, cache and tool folders inside Shotseer's, and no user
 /// configuration.
 fn uv_env(c: &mut Command, tools: &Path, bin: &Path) {
-    let cache = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("siftshot").join("uv");
+    let cache = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("shotseer").join("uv");
     c.env("UV_TOOL_DIR", tools)
         .env("UV_TOOL_BIN_DIR", bin)
         .env("UV_PYTHON_INSTALL_DIR", components::root().join("uv-python"))

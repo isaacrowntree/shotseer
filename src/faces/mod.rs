@@ -4,8 +4,8 @@
 //! Two engines report the same things. On Windows and Linux: ONNX Runtime with OpenCV Zoo's
 //! YuNet detector (MIT) and MediaPipe's Face Mesh V2 + blendshape models (Apache-2.0), downloaded
 //! as the `face-models` component. On macOS: Apple's Vision framework (`vision.rs`), built in, so
-//! face checks are on with nothing to install (`SIFTSHOT_FACES=onnx` runs the ONNX engine there
-//! instead, given the runtime and models in `SIFTSHOT_MODELS`, for comparing engines).
+//! face checks are on with nothing to install (`SHOTSEER_FACES=onnx` runs the ONNX engine there
+//! instead, given the runtime and models in `SHOTSEER_MODELS`, for comparing engines).
 //!
 //! An engine reports faces with eye centres, a nose point and an eye-closure measure; this
 //! module picks the main subjects, looks again at small faces in a higher-resolution decode,
@@ -169,7 +169,7 @@ pub enum Engine {
     Vision,
 }
 
-/// The engine chain: `force` (SIFTSHOT_FACES) picks one step, else Vision, then ONNX.
+/// The engine chain: `force` (SHOTSEER_FACES) picks one step, else Vision, then ONNX.
 fn chain<E>(force: Option<&str>, vision: impl FnOnce() -> Option<E>, onnx: impl FnOnce() -> Option<E>) -> Option<E> {
     match force {
         Some("off") => None,
@@ -188,19 +188,19 @@ impl Engine {
     /// The face engine for this machine (None: face checks are off, with [`Engine::why_off`]).
     /// The newest engine that runs wins: Apple Vision (macOS, built into the OS), then the ONNX
     /// models if installed (the `face-models` component, as on Windows), then none.
-    /// `SIFTSHOT_FACES=vision|onnx|off` forces one step of that chain (for tests and comparisons).
+    /// `SHOTSEER_FACES=vision|onnx|off` forces one step of that chain (for tests and comparisons).
     pub fn load() -> Option<Engine> {
-        Self::load_forced(std::env::var("SIFTSHOT_FACES").ok().as_deref())
+        Self::load_forced(std::env::var("SHOTSEER_FACES").ok().as_deref())
     }
 
-    /// [`Engine::load`] with `SIFTSHOT_FACES`'s value given (tests pass it instead of the environment).
+    /// [`Engine::load`] with `SHOTSEER_FACES`'s value given (tests pass it instead of the environment).
     pub fn load_forced(force: Option<&str>) -> Option<Engine> {
         chain(force, Self::load_vision, Self::load_onnx)
     }
 
     /// Why there are no face checks, in a sentence for the UI (None when an engine loads).
     pub fn why_off() -> Option<String> {
-        Self::why_off_forced(std::env::var("SIFTSHOT_FACES").ok().as_deref())
+        Self::why_off_forced(std::env::var("SHOTSEER_FACES").ok().as_deref())
     }
 
     fn why_off_forced(force: Option<&str>) -> Option<String> {
@@ -208,7 +208,7 @@ impl Engine {
             return None;
         }
         Some(if force == Some("off") {
-            "Face checks are switched off (SIFTSHOT_FACES=off).".into()
+            "Face checks are switched off (SHOTSEER_FACES=off).".into()
         } else if cfg!(target_os = "macos") {
             // stream ONBOARD (J12-08): the Mac never downloads face models, so never ask for them.
             "Face checks are off: Apple Vision didn't start on this Mac (it needs macOS 14 or later). Culling works without them.".into()
@@ -716,7 +716,7 @@ mod tests {
     #[test]
     fn engine_chain_can_be_forced() {
         // The chain with stand-in engines: no runtime is loaded (loading ONNX Runtime sets PATH for
-        // the whole process), and SIFTSHOT_FACES is passed in, never set.
+        // the whole process), and SHOTSEER_FACES is passed in, never set.
         let v = || Some("vision");
         let o = || Some("onnx");
         let none = || None::<&str>;

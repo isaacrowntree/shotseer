@@ -1,6 +1,6 @@
 //! The destination library: what is already there, by content.
 //!
-//! State lives *inside* the library in `.siftshot/` so it travels with the
+//! State lives *inside* the library in `.shotseer/` so it travels with the
 //! drive (Windows, macOS and Linux all see the same ledger):
 //!
 //! * `imported.tsv` — ledger of every file ever imported (name|size|time key).
@@ -19,9 +19,9 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 use walkdir::WalkDir;
 
-pub const STATE_DIR: &str = ".siftshot";
+pub const STATE_DIR: &str = ".shotseer";
 
-/// A random id for this library's storage (in `.siftshot/library-id`), so two machines can tell
+/// A random id for this library's storage (in `.shotseer/library-id`), so two machines can tell
 /// whether they're looking at the same drive or synced folder.
 pub fn library_id(root: &Path) -> Result<String> {
     let p = root.join(STATE_DIR).join("library-id");
@@ -37,17 +37,17 @@ pub fn library_id(root: &Path) -> Result<String> {
     Ok(id)
 }
 
-/// Folders siftshot never walks into: its own state, Windows system folders, macOS app
-/// libraries (Apple Photos, Photo Booth, Aperture, Lightroom previews), and another siftshot
+/// Folders shotseer never walks into: its own state, Windows system folders, macOS app
+/// libraries (Apple Photos, Photo Booth, Aperture, Lightroom previews), and another shotseer
 /// library nested inside the one being walked (a folder below the walk's root with its own
-/// `.siftshot`, e.g. a travel machine's library inside the main one on a shared drive: its files
+/// `.shotseer`, e.g. a travel machine's library inside the main one on a shared drive: its files
 /// belong to that library, not this one). Reading inside a `.photoslibrary` makes macOS ask for
-/// Photos access, which siftshot doesn't need.
+/// Photos access, which shotseer doesn't need.
 pub fn skip_dir(e: &walkdir::DirEntry) -> bool {
     skip_app_dir(e) || is_nested_library(e)
 }
 
-/// A folder below the walk's root that is a siftshot library of its own.
+/// A folder below the walk's root that is a shotseer library of its own.
 pub fn is_nested_library(e: &walkdir::DirEntry) -> bool {
     e.depth() > 0 && e.file_type().is_dir() && e.path().join(STATE_DIR).is_dir()
 }
@@ -356,7 +356,7 @@ pub fn forget(root: &Path, keys: &HashSet<String>) -> Result<usize> {
 
 // ---------- your flags, stars and colour labels, stored with the library ----------
 
-/// The per-photo files in `.siftshot`, each a JSON object keyed by library-relative path (forward
+/// The per-photo files in `.shotseer`, each a JSON object keyed by library-relative path (forward
 /// slashes): flags ("pick" | "reject"), ratings (1–5 stars; no entry = none) and colour labels
 /// (Lightroom's label names), keywords (hierarchical, `Places|Sydney`) and IPTC fields ([`Iptc`]). Folder renames, tidy and sync carry every one of them
 /// (through [`crate::records`], which adds the edit and each change's time).
@@ -365,7 +365,7 @@ pub const PER_PHOTO: [&str; 5] = ["flags.json", "ratings.json", "labels.json", "
 /// Lightroom's colour labels (its default label set), as written to `xmp:Label`.
 pub const LABELS: [&str; 5] = ["Red", "Yellow", "Green", "Blue", "Purple"];
 
-/// The library root that holds `file` (the nearest ancestor with a `.siftshot` folder).
+/// The library root that holds `file` (the nearest ancestor with a `.shotseer` folder).
 pub fn root_of(file: &Path) -> Option<PathBuf> {
     file.ancestors().skip(1).find(|a| a.join(STATE_DIR).is_dir()).map(Path::to_path_buf)
 }
@@ -437,7 +437,7 @@ impl Iptc {
 
 /// Set (or with `None` remove) one photo's entry in a per-photo file.
 fn set_entry<T: serde::Serialize + serde::de::DeserializeOwned>(file: &Path, name: &str, value: Option<T>) -> Result<()> {
-    let root = root_of(file).ok_or_else(|| anyhow::anyhow!("{} is not in a siftshot library", file.display()))?;
+    let root = root_of(file).ok_or_else(|| anyhow::anyhow!("{} is not in a shotseer library", file.display()))?;
     let rel = file.strip_prefix(&root)?.to_string_lossy().replace('\\', "/");
     let mut map: HashMap<String, T> = load_map(&root, name);
     match value {
@@ -486,7 +486,7 @@ pub fn set_keywords(file: &Path, keywords: &[String]) -> Result<()> {
 
 /// Add and remove keywords on a photo (removing matches any case).
 pub fn edit_keywords(file: &Path, add: &[String], remove: &[String]) -> Result<Vec<String>> {
-    let root = root_of(file).ok_or_else(|| anyhow::anyhow!("{} is not in a siftshot library", file.display()))?;
+    let root = root_of(file).ok_or_else(|| anyhow::anyhow!("{} is not in a shotseer library", file.display()))?;
     let rel = file.strip_prefix(&root)?.to_string_lossy().replace('\\', "/");
     let gone: HashSet<String> = remove.iter().filter_map(|k| crate::xmp::clean_keyword(k)).map(|k| k.to_lowercase()).collect();
     let mut k: Vec<String> = load_keywords(&root).remove(&rel).unwrap_or_default();
@@ -507,7 +507,7 @@ pub fn set_iptc(file: &Path, iptc: &Iptc) -> Result<()> {
 
 /// Where a library with storage id `id`, last seen at `remembered`, is now: its old path's tail
 /// on each of `volumes` (`E:\Photos` → `F:\Photos`, `/Volumes/A/Photos` → `/Volumes/B/Photos`), or
-/// any folder up to three levels into a volume holding `.siftshot/library-id` = `id`. Every place
+/// any folder up to three levels into a volume holding `.shotseer/library-id` = `id`. Every place
 /// found, never `remembered` itself.
 pub fn find_moved(remembered: &Path, id: &str, volumes: &[PathBuf]) -> Vec<PathBuf> {
     let matches = |p: &Path| std::fs::read_to_string(p.join(STATE_DIR).join("library-id")).is_ok_and(|s| s.trim() == id);
@@ -571,7 +571,7 @@ pub fn follow_moved(s: &mut crate::config::Settings, catalogs: &Path, volumes: &
         match find_moved(&dest, &c.id, volumes).as_slice() {
             [] => {}
             [one] => {
-                notes.push(format!("Your {what} library is now at {} (it was at {}). Siftshot follows it.", one.display(), dest.display()));
+                notes.push(format!("Your {what} library is now at {} (it was at {}). Shotseer follows it.", one.display(), dest.display()));
                 preset.dest = Some(one.clone());
             }
             many => notes.push(format!(

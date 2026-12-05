@@ -1,15 +1,15 @@
 [package]
-name = "siftshot-app"
+name = "shotseer-app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
 publish = false
-description = "siftshot desktop app: tray, import view and library browser"
+description = "shotseer desktop app: tray, import view and library browser"
 
 [[bin]]
-name = "Siftshot"
+name = "Shotseer"
 path = "src/main.rs"
 
 [lints]
@@ -28,7 +28,7 @@ percent-encoding = "2.3.2"
 rayon = "1.12.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-siftshot = { path = ".." }
+shotseer = { path = ".." }
 tauri = { version = "2.12.7", features = ["tray-icon", "image-png"] }
 tauri-plugin-decorum = "1.1.1"
 tauri-plugin-deep-link = "2.6.3"

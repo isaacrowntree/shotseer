@@ -2,11 +2,11 @@
 
 use super::*;
 
-/// The first run, before anything else. `SIFTSHOT_E2E_REPEAT=first_run:<n>` starts the app afresh (no
+/// The first run, before anything else. `SHOTSEER_E2E_REPEAT=first_run:<n>` starts the app afresh (no
 /// settings, nothing downloaded) before each repeat, so the first run's start-up is what repeats
 /// (WebDriver routes).
 pub(super) async fn start(c: &mut Ctx) {
-    let n = if c.s.wanted("first_run") { siftshot_e2e::repeats("first_run") } else { 0 };
+    let n = if c.s.wanted("first_run") { shotseer_e2e::repeats("first_run") } else { 0 };
     for i in 0..n {
         if i > 0 {
             let run = c.s.run().to_path_buf();
@@ -38,7 +38,7 @@ pub(super) async fn recovery(mut c: &mut Ctx) {
 }
 
 /// stream ONBOARD (J1): the first run is a short guided flow, not the Settings form: Welcome → Library
-/// (a Siftshot folder of its own, free space shown) → Backup → Stay ready (open at login, where the
+/// (a Shotseer folder of its own, free space shown) → Backup → Stay ready (open at login, where the
 /// icon is) → Optional downloads, picked per row and installed in the background while the window is
 /// used. Finishing writes the settings file; the login item is a scratch file under test.
 async fn first_run(c: &mut Ctx) {
@@ -53,7 +53,7 @@ async fn first_run(c: &mut Ctx) {
     assert!(welcome.contains("Lightroom"), "{welcome}");
     s.shot("01-first-run").await;
     s.click("#fr-next").await;
-    // Library: a new Siftshot folder by default, with the free space of its drive.
+    // Library: a new Shotseer folder by default, with the free space of its drive.
     s.wait_js("document.querySelector('#first-run')?.dataset.step", 5, |v| v == &json!("library")).await;
     assert_eq!(s.js("return document.querySelector('#fr-lib-new').checked").await, TRUE_V);
     let dest = s.js("return document.querySelector('#first-run .sub .path bdi')?.textContent").await;
@@ -98,7 +98,7 @@ async fn first_run(c: &mut Ctx) {
 
 const TRUE_V: Value = Value::Bool(true);
 
-/// The scratch components folder (`SIFTSHOT_COMPONENTS`).
+/// The scratch components folder (`SHOTSEER_COMPONENTS`).
 fn components_dir(c: &Ctx) -> PathBuf {
     c.s.run().join("components")
 }
@@ -211,7 +211,7 @@ async fn library_comes_back(c: &mut Ctx) {
     std::fs::write(&settings_file, before).unwrap();
 }
 
-/// stream ONBOARD (J12-04/05): when Siftshot can't start, the whole window says so (not a 3 s toast),
+/// stream ONBOARD (J12-04/05): when Shotseer can't start, the whole window says so (not a 3 s toast),
 /// with Report a problem (prefilled, shown first, opened in the browser: never sent by itself) and Try again.
 async fn cant_start_screen(c: &mut Ctx) {
     let s = &c.s;

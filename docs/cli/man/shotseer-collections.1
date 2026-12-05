@@ -1,0 +1,29 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-collections 1  "collections " 
+.SH NAME
+shotseer\-collections \- Collections: saved queries over flags, stars, labels, dates, camera, lens, text, people, and hand\-picked lists (Lightroom\*(Aqs collections arrive as those)
+.SH SYNOPSIS
+\fBshotseer collections\fR [\fB\-\-library\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+Collections: saved queries over flags, stars, labels, dates, camera, lens, text, people, and hand\-picked lists (Lightroom\*(Aqs collections arrive as those)
+.SH OPTIONS
+.TP
+\fB\-\-library\fR \fI<LIBRARY>\fR
+The library (default: the photo library in Settings)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH SUBCOMMANDS
+.TP
+shotseer\-collections\-list(1)
+List saved collections
+.TP
+shotseer\-collections\-add(1)
+Save a collection (replaces one of the same name)
+.TP
+shotseer\-collections\-show(1)
+The shots in a collection (by name or id), or in an unsaved query
+.TP
+shotseer\-collections\-remove(1)
+Delete a collection (by name or id)

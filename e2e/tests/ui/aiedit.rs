@@ -1,5 +1,5 @@
 //! Editing as an agent (stream AIEDIT, ADR 0019 addendum): the owner marks subjects by hand in Edit
-//! and the agent's `siftshot look` reports them; an agent's suggested edits (made with the CLI, as an
+//! and the agent's `shotseer look` reports them; an agent's suggested edits (made with the CLI, as an
 //! agent does) show as a badge on their tiles, can be seen over the photo (Y, drawn on the GPU as the
 //! Rust renderer draws it), applied (Shift+Y) and dismissed, each one undo step; "Apply all
 //! suggestions" applies a day's.
@@ -36,20 +36,20 @@ async fn edit_tile(s: &Session, tile: &str) -> Value {
     s.wait_js("document.querySelector('#viewer-canvas')?.dataset.path ?? null", 10, |v| v.is_string()).await
 }
 
-/// The siftshot CLI (as an agent runs it) on a photo the app named; its JSON.
+/// The shotseer CLI (as an agent runs it) on a photo the app named; its JSON.
 fn cli(s: &Session, args: &[&str], photo: &Value) -> Value {
     let p = s.route.local(photo.as_str().unwrap());
     let o = std::process::Command::new(s.route.cli())
         .args(args)
         .arg(&p)
         .arg("--json")
-        .env("SIFTSHOT_CONFIG", s.run().join("settings.json"))
-        .env("SIFTSHOT_FACES", "off")
-        .env("SIFTSHOT_TEST_INSTANCE", "1")
+        .env("SHOTSEER_CONFIG", s.run().join("settings.json"))
+        .env("SHOTSEER_FACES", "off")
+        .env("SHOTSEER_TEST_INSTANCE", "1")
         .output()
-        .expect("siftshot");
+        .expect("shotseer");
     let out = String::from_utf8_lossy(&o.stdout);
-    serde_json::from_str(&out).unwrap_or_else(|e| panic!("siftshot {args:?}: {e}: {out} {}", String::from_utf8_lossy(&o.stderr)))
+    serde_json::from_str(&out).unwrap_or_else(|e| panic!("shotseer {args:?}: {e}: {out} {}", String::from_utf8_lossy(&o.stderr)))
 }
 
 /// Wait until the CLI reports `n` marked subjects; returns them.
@@ -80,7 +80,7 @@ async fn subjects_marked_by_hand_reach_look(c: &mut Ctx) {
     day_again(s).await;
     let tile = photo_tile(s, 3, "subject-tile").await;
     let path = edit_tile(s, &tile).await;
-    // A clean start (the step can be repeated: SIFTSHOT_E2E_REPEAT), then the photo opened again.
+    // A clean start (the step can be repeated: SHOTSEER_E2E_REPEAT), then the photo opened again.
     cli(s, &["subjects", "--set", "[]", "--yes"], &path);
     day_again(s).await;
     let tile = photo_tile(s, 3, "subject-tile-2").await;
@@ -204,7 +204,7 @@ async fn suggested_edit_badge_apply_dismiss_undo(c: &mut Ctx) {
     })().catch(e => window.__sugParity = {error: String(e)}); return 1"#).await;
     let parity = s.wait_js("window.__sugParity", 30, |v| !v.is_null()).await;
     println!("  suggested edit, gpu vs rust: {parity}");
-    let bias = if s.route.platform == siftshot_e2e::Platform::Linux { 1.5 } else { 1.0 };
+    let bias = if s.route.platform == shotseer_e2e::Platform::Linux { 1.5 } else { 1.0 };
     let f = |k: &str| parity[k].as_f64().unwrap_or(f64::NAN);
     assert!(
         f("diff") < 2.0
@@ -220,7 +220,7 @@ async fn suggested_edit_badge_apply_dismiss_undo(c: &mut Ctx) {
     // Halation only acts around the fixture's brightest areas: when it shows, the GPU draws it too.
     assert!(f("halEffect") < 0.05 || f("popped") < f("unhalated"), "the GPU draws Halation as the Rust renderer does: {parity}");
     // Stream AUTOFACE: the face keep-out the agent sent in the cropped frame is kept in the upright
-    // photo, and the lift follows the person matte (SIFTSHOT_TEST_MATTE) on the GPU as in Rust.
+    // photo, and the lift follows the person matte (SHOTSEER_TEST_MATTE) on the GPU as in Rust.
     assert!(parity["subject"] == json!("people") && f("keepouts") == 1.0, "keep-outs and the people mode stored: {parity}");
     assert!(f("matteEffect") > 0.3 && f("popped") < f("unmatted"), "the GPU lifts the person matte as the Rust renderer does: {parity}");
     s.shot("07o-suggestion-shown").await;

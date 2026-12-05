@@ -22,7 +22,7 @@
   const downloading = $derived(c.installing);
   const waiting = $derived(!c.installing && !!c.waiting);
   $effect(() => { if (downloading) untrack(() => announce(`Downloading ${o.what || "components"} in the background`)); });
-  $effect(() => { if (waiting) untrack(() => announce(c.pending.app ? `Siftshot ${c.pending.app} is available` : "Updates available")); });
+  $effect(() => { if (waiting) untrack(() => announce(c.pending.app ? `Shotseer ${c.pending.app} is available` : "Updates available")); });
 </script>
 
 {#if c.installing}
@@ -36,7 +36,7 @@
 {:else if c.waiting}
   <div class="health" id="health-updates">
     <button class="what" type="button" onclick={() => c.show()}>
-      <span><i class="dot" aria-hidden="true"></i>{c.pending.app ? `Siftshot ${c.pending.app} is available` : `${c.pending.components.length === 1 ? "An update" : "Updates"} available`}</span>
+      <span><i class="dot" aria-hidden="true"></i>{c.pending.app ? `Shotseer ${c.pending.app} is available` : `${c.pending.components.length === 1 ? "An update" : "Updates"} available`}</span>
       <span class="sub">Review in Updates & components</span>
     </button>
   </div>
@@ -44,7 +44,7 @@
 {#if app.info?.last_crash}
   <div class="health" id="health-crash">
     <button class="what" type="button" onclick={() => (app.reportOpen = true)}>
-      <span>Siftshot ran into a problem last time</span><span class="sub">Report it so it can be fixed…</span>
+      <span>Shotseer ran into a problem last time</span><span class="sub">Report it so it can be fixed…</span>
     </button>
     <button class="x" type="button" aria-label="Dismiss" title="Dismiss" onclick={() => { commands.crashSeen().catch(() => {}); app.info!.last_crash = null; }}>✕</button>
   </div>

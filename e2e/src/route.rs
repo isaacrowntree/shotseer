@@ -5,7 +5,7 @@
 //! | | Windows (from WSL or Windows) | macOS | Linux (OrbStack/Docker container) |
 //! |---|---|---|---|
 //! | driver | tauri-driver + msedgedriver | test bridge + CGEvent input | tauri-driver + WebKitWebDriver (Xvfb) |
-//! | run folder | `%TEMP%\siftshot-e2e` | `$TMPDIR/siftshot-e2e` | `/e2e` (a host scratch folder) |
+//! | run folder | `%TEMP%\shotseer-e2e` | `$TMPDIR/shotseer-e2e` | `/e2e` (a host scratch folder) |
 //! | card | `subst` on a free drive letter | FAT32 disk image under `/Volumes/SONY_E2E` | a folder, renamed away to pull it |
 
 use std::path::{Path, PathBuf};
@@ -33,7 +33,7 @@ pub const MAC_VOLUME: &str = "SONY_E2E";
 
 pub struct Route {
     pub platform: Platform,
-    /// The fixture folder (`card/`, the app, `siftshot-cli`), as this process sees it.
+    /// The fixture folder (`card/`, the app, `shotseer-cli`), as this process sees it.
     pub dir: PathBuf,
     /// The same folder as the app sees it (a Windows path when the test runs under WSL).
     pub dir_app: String,
@@ -57,10 +57,10 @@ pub struct Route {
 impl Route {
     pub fn new() -> Route {
         let platform = platform();
-        let dir = match std::env::var_os("SIFTSHOT_E2E_DIR") {
+        let dir = match std::env::var_os("SHOTSEER_E2E_DIR") {
             Some(d) => PathBuf::from(d),
-            None if platform == Platform::Windows => to_local(&format!(r"{}\siftshot-e2e", windows_temp())),
-            None => std::env::temp_dir().join("siftshot-e2e"),
+            None if platform == Platform::Windows => to_local(&format!(r"{}\shotseer-e2e", windows_temp())),
+            None => std::env::temp_dir().join("shotseer-e2e"),
         };
         let dir_app = if platform == Platform::Windows && !cfg!(windows) {
             let o = Command::new("wslpath").arg("-w").arg(&dir).output().expect("wslpath");
@@ -232,7 +232,7 @@ impl Route {
         }
         match self.platform {
             Platform::Windows => {
-                // Only processes started from the test folder: never the user's own Siftshot.
+                // Only processes started from the test folder: never the user's own Shotseer.
                 let script = format!(
                     "Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -like '{}\\*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}",
                     self.dir_app
@@ -257,17 +257,17 @@ impl Route {
         }
     }
 
-    /// The siftshot CLI built for this host (named so it can't be confused with the app on a case-insensitive disk).
+    /// The shotseer CLI built for this host (named so it can't be confused with the app on a case-insensitive disk).
     pub fn cli(&self) -> PathBuf {
-        self.dir.join(if cfg!(windows) { "siftshot-cli.exe" } else { "siftshot-cli" })
+        self.dir.join(if cfg!(windows) { "shotseer-cli.exe" } else { "shotseer-cli" })
     }
 
     /// The app binary as the driver/launcher names it.
     pub fn app_exe(&self) -> String {
         match self.platform {
-            Platform::Windows => format!(r"{}\Siftshot.exe", self.dir_app),
-            Platform::Mac => self.dir.join("Siftshot-e2e.app").display().to_string(),
-            Platform::Linux => self.dir.join("Siftshot").display().to_string(),
+            Platform::Windows => format!(r"{}\Shotseer.exe", self.dir_app),
+            Platform::Mac => self.dir.join("Shotseer-e2e.app").display().to_string(),
+            Platform::Linux => self.dir.join("Shotseer").display().to_string(),
         }
     }
 }

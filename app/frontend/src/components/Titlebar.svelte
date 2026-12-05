@@ -22,8 +22,8 @@
       { label: "Settings…", keys: kbd("settings"), run: () => (app.settingsOpen = "normal") },
       "sep",
       { label: "Close window", keys: "Alt+F4", run: () => getCurrentWindow().close() },
-      // stream ONBOARD (J1-07): closing leaves Siftshot running; this is the way out.
-      { label: "Quit Siftshot", run: () => commands.firstCloseAnswer(true).catch(() => {}) },
+      // stream ONBOARD (J1-07): closing leaves Shotseer running; this is the way out.
+      { label: "Quit Shotseer", run: () => commands.firstCloseAnswer(true).catch(() => {}) },
     ],
     View: () => [
       { label: "Photos", run: () => app.showLibrary("photos") },
@@ -43,7 +43,7 @@
       { label: "Report a problem…", run: () => (app.reportOpen = true) },
       { label: "Show logs", run: () => commands.showLogs().catch((e) => say.fail("show the logs", e)) },
       "sep",
-      { label: `Siftshot ${app.info?.version ?? ""}`, run: () => {}, disabled: true },
+      { label: `Shotseer ${app.info?.version ?? ""}`, run: () => {}, disabled: true },
     ],
   };
   function run(i: Item) {
@@ -60,7 +60,7 @@
   <header class="titlebar chrome" class:mac={platform === "mac"} data-tauri-drag-region>
     {#if platform !== "mac"}
       <img src="/logo.svg" alt="" width="16" height="16" data-tauri-drag-region />
-      <span class="name" data-tauri-drag-region>Siftshot</span>
+      <span class="name" data-tauri-drag-region>Shotseer</span>
     {/if}
     <nav class="menus" aria-label="Menu">
       {#each Object.keys(menus) as m (m)}

@@ -28,9 +28,9 @@ impl Drop for Rig {
 
 fn rig_with(stall: Duration) -> Rig {
     let dir = tempfile::tempdir().unwrap();
-    let staging = dir.path().join("Photos/.siftshot/tether");
+    let staging = dir.path().join("Photos/.shotseer/tether");
     let phones = Phones::beside(&dir.path().join("settings.json"));
-    let control = PhoneControl::new(phones, "Siftshot on Test Mac");
+    let control = PhoneControl::new(phones, "Shotseer on Test Mac");
     let listener = bind(SocketAddr::from(([127, 0, 0, 1], 0))).unwrap();
     let port = listener.local_addr().unwrap().port();
     let (tx, uploads) = mpsc::channel();
@@ -194,7 +194,7 @@ fn pairing_needs_an_open_window_and_gives_each_phone_its_own_token() {
     assert!(code.bytes().all(|b| b.is_ascii_digit()));
     let a = phone.pair(&code, "Google Pixel 9");
     assert_eq!(a.status, 200, "{a:?}");
-    assert_eq!(a.json["peer"], "Siftshot on Test Mac");
+    assert_eq!(a.json["peer"], "Shotseer on Test Mac");
     let one = a.json["secret"].as_str().unwrap().to_string();
     assert!(base64::Engine::decode(&base64::engine::general_purpose::STANDARD, &one).is_ok_and(|b| b.len() == 32));
     // The code worked once: the window is closed.
@@ -514,8 +514,8 @@ fn helpers() {
     assert_eq!(sniff(b"random garbage"), None);
     assert_eq!(sniff(&[0xFF, 0xD8, 0xFF]), Some("jpg"));
     assert_eq!(sniff(b"\0\0\0\x18ftypmif1\0\0\0\0"), Some("heic"));
-    assert_eq!(instance_name("Studio Mac"), "Siftshot on Studio Mac");
-    assert_eq!(instance_name("a.b\nc"), "Siftshot on a-b-c");
+    assert_eq!(instance_name("Studio Mac"), "Shotseer on Studio Mac");
+    assert_eq!(instance_name("a.b\nc"), "Shotseer on a-b-c");
     assert!(instance_name(&"🎯".repeat(30)).len() <= 63);
     assert_eq!(clean_name("  "), "phone");
     assert_eq!(clean_name("Anna\u{0}'s iPhone"), "Anna's iPhone");

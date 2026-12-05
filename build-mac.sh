@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Build Siftshot on this Mac and install it in /Applications: ./build-mac.sh
+# Build Shotseer on this Mac and install it in /Applications: ./build-mac.sh
 #
-# Until there's a notarised release, this is how Mac users get Siftshot (docs/adr/0013). It checks what the build
+# Until there's a notarised release, this is how Mac users get Shotseer (docs/adr/0013). It checks what the build
 # needs and offers to install anything missing (asking first), then runs `cargo xtask mac-install`, which builds the
 # app, signs it with a certificate of its own (so macOS remembers its permissions across rebuilds) and installs it.
 # Running it again skips what's already there; it's also how you update: git pull && ./build-mac.sh
 #
 #   --check       only check (and offer to install) the prerequisites
-#   --no-install  build and sign into target/ only (target/release/bundle/macos/Siftshot.app)
+#   --no-install  build and sign into target/ only (target/release/bundle/macos/Shotseer.app)
 #   --yes         don't ask (CI): install what's missing, replace and quit an existing copy
-#   --cli         also link the `siftshot` command into /usr/local/bin
+#   --cli         also link the `shotseer` command into /usr/local/bin
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -45,9 +45,9 @@ major() { echo "${1%%.*}"; }
 say "Checking this Mac"
 [ "$(uname -s)" = Darwin ] || fail "This builds the Mac app; run it on a Mac."
 [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" = 1 ] ||
-  fail "Siftshot needs Apple silicon (M1 or later): its AI runs on MLX, which Intel Macs don't have."
+  fail "Shotseer needs Apple silicon (M1 or later): its AI runs on MLX, which Intel Macs don't have."
 os="$(sw_vers -productVersion)"
-[ "$(major "$os")" -ge 14 ] || fail "Siftshot needs macOS 14 or later (this is $os)."
+[ "$(major "$os")" -ge 14 ] || fail "Shotseer needs macOS 14 or later (this is $os)."
 ok "Apple silicon, macOS $os"
 
 say "Checking the build tools"
@@ -84,7 +84,7 @@ if ! command -v cargo >/dev/null; then
 fi
 rv="$(rustc --version | cut -d' ' -f2)"
 if [ "$(echo "$rv" | cut -d. -f2)" -lt 88 ] && command -v rustup >/dev/null; then
-  run_or_stop "Rust $rv is too old (Siftshot builds with the latest stable)" rustup update stable
+  run_or_stop "Rust $rv is too old (Shotseer builds with the latest stable)" rustup update stable
 fi
 ok "Rust $(rustc --version | cut -d' ' -f2)"
 if ! cargo tauri --version >/dev/null 2>&1; then
@@ -126,7 +126,7 @@ ok "$(cmake --version | head -1)"
 
 [ "$check" = 1 ] && { say "Everything the build needs is here."; exit 0; }
 
-say "Building Siftshot (the first build takes a while: it compiles MLX; rebuilds are quicker)"
+say "Building Shotseer (the first build takes a while: it compiles MLX; rebuilds are quicker)"
 start=$SECONDS
 cargo xtask mac-install "${pass[@]+"${pass[@]}"}"
 say "Done in $(((SECONDS - start) / 60))m$(((SECONDS - start) % 60))s."

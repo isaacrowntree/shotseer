@@ -8,15 +8,15 @@
 //! a mask and a people matte, Pop and Sheen with keep-outs, Mist and Halation, the vignette.
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 use image::{Rgb, RgbImage};
-use siftshot::develop::grade::{Ellipse, Mask, SubjectShape};
-use siftshot::develop::matte::{Matte, OutputMap, Placed};
-use siftshot::develop::people::{LiftRole, PersonRole};
-use siftshot::develop::{Edit, geometry, keepout, spots, tone};
-use siftshot::dust::remove::find_heal;
-use siftshot::dust::synth::{Truth, scene};
-use siftshot::dust::{Spot, to_upright};
-use siftshot::lens::model::Correction;
-use siftshot::preview::{Layer, orient, turn};
+use shotseer::develop::grade::{Ellipse, Mask, SubjectShape};
+use shotseer::develop::matte::{Matte, OutputMap, Placed};
+use shotseer::develop::people::{LiftRole, PersonRole};
+use shotseer::develop::{Edit, geometry, keepout, spots, tone};
+use shotseer::dust::remove::find_heal;
+use shotseer::dust::synth::{Truth, scene};
+use shotseer::dust::{Spot, to_upright};
+use shotseer::lens::model::Correction;
+use shotseer::preview::{Layer, orient, turn};
 use std::sync::Arc;
 
 /// A colourful scene over the dusty one: skin, purple, saturated patches, dark hair strands against a
@@ -286,7 +286,7 @@ fn main() {
         let mut r = keepout::resolve(&e, upright);
         let m = c.matte.then(|| Arc::new(matte(upright)));
         let (map, exposure, knee) =
-            (OutputMap::new(r.quarter, &r.geometry_of(), upright), r.exposure, siftshot::develop::process(r.sanitize().process).knee);
+            (OutputMap::new(r.quarter, &r.geometry_of(), upright), r.exposure, shotseer::develop::process(r.sanitize().process).knee);
         if let (Some(m), Some(mask)) = (&m, r.mask.as_mut()) {
             mask.matte = Some(Arc::new(Placed { matte: m.clone(), map, exposure, knee }));
         }
@@ -295,7 +295,7 @@ fn main() {
         spots(&mut img, &e, o);
         let lc = lens();
         if c.lens {
-            img = siftshot::lens::correct(&img, &lc, Layer::Light);
+            img = shotseer::lens::correct(&img, &lc, Layer::Light);
         }
         let mut out = geometry(&img, &e);
         tone(&mut out, &r);

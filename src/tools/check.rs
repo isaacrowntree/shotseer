@@ -1,4 +1,4 @@
-//! `siftshot tools check <tool>`: contract §5. `describe` against the schema; `run --json --preview`
+//! `shotseer tools check <tool>`: contract §5. `describe` against the schema; `run --json --preview`
 //! on a bundled sample (event stream, exit code, input unchanged, metadata copied); a real run into a
 //! scratch folder (outputs never over inputs, never replacing a file); then a cancelled run that must
 //! leave nothing partial behind. A tool that takes clips gets a sample clip made with ffmpeg; one
@@ -80,11 +80,11 @@ enum Sample {
 
 /// A 2 s clip (ffmpeg's test pattern and a tone) for tools that take clips.
 fn sample_clip(to: &Path) -> Result<(), String> {
-    let ff = crate::video::ffmpeg().ok_or("making a sample clip needs ffmpeg: siftshot components --install --only ffmpeg")?;
+    let ff = crate::video::ffmpeg().ok_or("making a sample clip needs ffmpeg: shotseer components --install --only ffmpeg")?;
     let st = std::process::Command::new(ff)
         .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25:duration=2", "-f", "lavfi", "-i"])
         .args(["sine=frequency=440:duration=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"])
-        .args(["-metadata", "title=SiftshotCheck"])
+        .args(["-metadata", "title=ShotseerCheck"])
         .arg(to)
         .stdin(std::process::Stdio::null())
         .output()
@@ -122,7 +122,7 @@ pub fn check(tool: &Tool, scratch: &Path) -> Report {
         format!("{} ms{}", took.as_millis(), if took > Duration::from_secs(1) { " (the contract asks for under a second)" } else { "" }),
     );
     if d.contract != CONTRACT {
-        r.step("contract version", false, format!("the tool speaks contract {}, this Siftshot {CONTRACT}", d.contract));
+        r.step("contract version", false, format!("the tool speaks contract {}, this Shotseer {CONTRACT}", d.contract));
         return r;
     }
     let drawable = d.controls().len();
@@ -329,7 +329,7 @@ fn metadata_steps(r: &mut Report, out: &Path, what: &str) {
     let make = jpeg::exif(&b).and_then(|e| jpeg::exif_make(&e));
     r.step(
         &format!("{what} keeps EXIF"),
-        make.as_deref() == Some("SiftshotCheck"),
+        make.as_deref() == Some("ShotseerCheck"),
         format!("Make: {}", make.as_deref().unwrap_or("missing")),
     );
     r.step(&format!("{what} keeps the ICC profile"), jpeg::icc(&b) == Some(jpeg::tiny_icc()), "");

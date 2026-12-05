@@ -20,10 +20,10 @@ Sections:
 | D3 | **Tether port bind retry** (`tether::bind` retries "address in use" for up to 1 s; the `stopping_frees_the_port` test re-listens through it) | **Keep**: it covers a rare macOS race where the kernel frees the port late. The alternative is to find what holds it. | nothing |
 | D4 | **Drag-out default** | **Original files plus sidecars**, with Alt/⌥ for the edited 2560 px picture (as merged). The alternative is the edited picture by default, which is slow and capped at 20. | nothing |
 | D5 | **Clip frames travel with sync** (about 140 KB per clip) | **Travel** (as merged). The alternative is to rebuild them on each machine, a one-line change in `photo_state::ClipFrames`. | nothing |
-| D6 | **`siftshot index` indexes clips too** | **Always** (as merged). The alternative is a `--clips` flag. | nothing |
-| D7 | **clean-backdrop v3.2.0** (branch `speed`) | Fast maths as default? Install size OK? Then push, merge and tag, and bump siftshot's pin (`src/tools/mod.rs`, rev `b00f956…`). | Stream TOOLS3 |
-| D8 | **focalcut `siftshot-contract`** (`6e65078`) | Push. First scrub client and event names from the tree; whether to rewrite history is your call. Then bump the pin. | Stream TOOLS3 |
-| D9 | **color-grade-ai**: its `generate_lut.rb` | **Port to Python**, or keep Ruby. Then push `siftshot-contract` (`37ccec0`). | Stream TOOLS3 |
+| D6 | **`shotseer index` indexes clips too** | **Always** (as merged). The alternative is a `--clips` flag. | nothing |
+| D7 | **clean-backdrop v3.2.0** (branch `speed`) | Fast maths as default? Install size OK? Then push, merge and tag, and bump shotseer's pin (`src/tools/mod.rs`, rev `b00f956…`). | Stream TOOLS3 |
+| D8 | **focalcut `shotseer-contract`** (`6e65078`) | Push. First scrub client and event names from the tree; whether to rewrite history is your call. Then bump the pin. | Stream TOOLS3 |
+| D9 | **color-grade-ai**: its `generate_lut.rb` | **Port to Python**, or keep Ruby. Then push `shotseer-contract` (`37ccec0`). | Stream TOOLS3 |
 | D10 | **Raise the Shutterdrop issues upstream** (stream SHUTTERDROP report) | Yes or no. `receiver.py`'s `_normalise_eol` corrupts nearly every JPEG and HEIC; the token travels in clear; one shared secret and no revoke; no socket timeout; a stale host after the address changes; no token on `/health`; a QR code needs app support. | Shutterdrop fixes, protocol v2 |
 | D11 | **Live publish: frames still waiting when tethering stops** (not picked yet) | **Let go** (as merged): publish them later from the day with the Publish sheet. The alternative is to keep them queued, so a pick after the shoot still sends them live. | nothing |
 | D12 | **Live publish extras** | **Later**: map a tether segment to a Nexxara collection, and a route to take a photo back off Nexxara. Both add to contract v1 and need Nexxara API work. | Stream LIVEPUB2 |
@@ -56,12 +56,12 @@ Sections:
   - migration push;
   - deploy on a better network;
   - push main;
-  - delete branch `siftshot-publish`;
+  - delete branch `shotseer-publish`;
   - smoke tests;
   - delete the `nexxara-env-backup` scratch copy.
   - Live publishing needed no Nexxara change, but it can't reach the real site until these steps are done.
 - Tool repos: D7–D9 above.
-- siftshot itself stays local (never pushed) unless you say otherwise.
+- shotseer itself stays local (never pushed) unless you say otherwise.
 
 ## 3. Streams ready to run
 
@@ -96,11 +96,11 @@ From the "Rust quality" table and maturity list in 2026-11-ui-fixes.md, minus wh
   - `insta` snapshots for `--json` output;
   - more fuzz targets (EXIF, sync request bodies, the Shutterdrop receiver's HTTP parser).
 - **Tooling:**
-  - move to spake2 0.5 once it is released (it brings curve25519-dalek 5.1). Then remove the RUSTSEC-2026-0620 ignore in deny.toml. Check that pairing between two Siftshot versions still works, or say it doesn't.
+  - move to spake2 0.5 once it is released (it brings curve25519-dalek 5.1). Then remove the RUSTSEC-2026-0620 ignore in deny.toml. Check that pairing between two Shotseer versions still works, or say it doesn't.
   - `cargo audit` beside `cargo deny`;
   - the release profile (LTO, codegen-units, panic strategy) measured;
   - `divan` benches guarding the performance numbers;
-  - splitting the `siftshot` crate along its module seams, for compile time.
+  - splitting the `shotseer` crate along its module seams, for compile time.
 
 ### CULL3: culling extras (needs D1)
 - J3-06 as decided.
@@ -120,9 +120,9 @@ Mist, a Black Pro-Mist filter (process 4, ADR 0019 addendum "stream MIST"): CPU 
 
 ### PHONE: done (branch stream-PHONE, 2026-11-30)
 The phone library (ADR 0024, docs/phone.md): a PWA served by the app over HTTPS on LAN addresses only, named
-`<install-id>.siftshot.zackdesign.biz` through the DNS broker Worker (`services/dns-broker`), Let's Encrypt by DNS-01,
+`<install-id>.shotseer.zackdesign.biz` through the DNS broker Worker (`services/dns-broker`), Let's Encrypt by DNS-01,
 paired per phone with a QR code, read-only, sharing through `navigator.share` with files (2048 px default, full size,
-watermarks on request). CLI `siftshot mobile status|on|off|pair|qr|revoke`. Left:
+watermarks on request). CLI `shotseer mobile status|on|off|pair|qr|revoke`. Left:
 - **Owner, with a helper:** deploy the broker (its README: KV namespace, zone id, `CF_API_TOKEN` secret,
   `wrangler deploy`); then switch Phone on, pair the iPhone, Add to Home Screen, share to Instagram (Story, Post,
   Reel) and WhatsApp. Never tried on a real phone or against the real Let's Encrypt yet.
@@ -222,16 +222,16 @@ frames land in Suggested rejects.
 
 ## 4. Running a stream
 
-1. **Worktree:** `git worktree add -b stream-<NAME> ../siftshot-wt/<NAME> main`.
-2. **Build env:** `CARGO_BUILD_JOBS=6 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 SIFTSHOT_KEEP_BUILDS=1 CARGO_TARGET_DIR=$PWD/target`.
+1. **Worktree:** `git worktree add -b stream-<NAME> ../shotseer-wt/<NAME> main`.
+2. **Build env:** `CARGO_BUILD_JOBS=6 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 SHOTSEER_KEEP_BUILDS=1 CARGO_TARGET_DIR=$PWD/target`.
 3. **Gate:** `cargo xtask check` and `cargo xtask e2e --linux`.
    - The UI test takes a lock, so only one runs at a time. Never stop OrbStack.
-   - Repeat new UI steps with `SIFTSHOT_E2E_REPEAT=step:n`.
+   - Repeat new UI steps with `SHOTSEER_E2E_REPEAT=step:n`.
 4. **Rules:**
    - Fix flaky tests at the root, never by retrying or ignoring them.
    - No Local Network prompts and no leftover windows.
    - Use the latest crate versions, and degrade gracefully where an OS can't do something.
    - Every CLI command gets `--json` and a contract row.
 5. **Merge:** `git merge --no-ff`, then `cargo xtask gen`, then check plus the Linux UI test on main.
-6. **Clean up:** remove the worktree, the branch, and the Docker volume `siftshot-e2e-target-<FNV-1a of the worktree path>`.
+6. **Clean up:** remove the worktree, the branch, and the Docker volume `shotseer-e2e-target-<FNV-1a of the worktree path>`.
 7. **Record it:** add a row to the progress table in 2026-11-ui-fixes.md.

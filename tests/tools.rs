@@ -1,20 +1,20 @@
-//! The tool runner and conformance check against Siftshot's fake tool (`siftshot tools fake`, which
-//! follows the contract and can be told to misbehave via SIFTSHOT_FAKE_TOOL), plus the real
+//! The tool runner and conformance check against Shotseer's fake tool (`shotseer tools fake`, which
+//! follows the contract and can be told to misbehave via SHOTSEER_FAKE_TOOL), plus the real
 //! clean-backdrop and focalcut when installed (ignored: they need installing, clean-backdrop its 973 MB
 //! model). The fake tool's clip modes (`timeline`: clips → one file; `split`: a clip → two) stand in for
 //! focalcut's timelines and subject clips.
 
-use siftshot::tools::contract::{Event, Exit};
-use siftshot::tools::runner::{self, Cancel, Limits, RunArgs};
-use siftshot::tools::{Source, Tool, check, jpeg, outputs};
+use shotseer::tools::contract::{Event, Exit};
+use shotseer::tools::runner::{self, Cancel, Limits, RunArgs};
+use shotseer::tools::{Source, Tool, check, jpeg, outputs};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 fn fake(flags: &str) -> Tool {
     Tool {
         id: "fake-tool".into(),
-        command: vec![PathBuf::from(env!("CARGO_BIN_EXE_siftshot")), "tools".into(), "fake".into()],
-        env: vec![("SIFTSHOT_FAKE_TOOL".into(), flags.into())],
+        command: vec![PathBuf::from(env!("CARGO_BIN_EXE_shotseer")), "tools".into(), "fake".into()],
+        env: vec![("SHOTSEER_FAKE_TOOL".into(), flags.into())],
         source: Source::Given,
     }
 }
@@ -45,7 +45,7 @@ fn quick() -> Limits {
 fn describe_is_parsed_into_controls_and_valid() {
     let (d, raw) = runner::describe(&fake("")).expect("describe");
     assert_eq!(d.id, "fake-tool");
-    assert!(siftshot::tools::schema::validate_describe(&raw).is_empty());
+    assert!(shotseer::tools::schema::validate_describe(&raw).is_empty());
     let keys: Vec<String> = d.controls().into_iter().map(|p| p.key).collect();
     assert_eq!(keys, ["brightness", "invert", "tint", "note"]);
     assert_eq!(d.defaults()["brightness"], 30);
@@ -141,23 +141,23 @@ fn a_silent_tool_times_out_and_is_stopped() {
 fn outputs_are_recorded_against_their_originals_and_follow_moves() {
     let t = tempfile::tempdir().expect("tmp");
     let lib = t.path();
-    std::fs::create_dir_all(lib.join(".siftshot")).expect("state");
+    std::fs::create_dir_all(lib.join(".shotseer")).expect("state");
     let inputs = photos(&lib.join("2026-11-28"), 1);
     let tool = fake("");
     let (d, _) = runner::describe(&tool).expect("describe");
     let mut params = d.defaults();
     params.insert("brightness".into(), serde_json::json!(55));
     let a = RunArgs { inputs, params, preview: false, out: None };
-    let rep = siftshot::tools::run_and_record(&tool, &d, &a, &mut |_| {}, &Cancel::new()).expect("run");
+    let rep = shotseer::tools::run_and_record(&tool, &d, &a, &mut |_| {}, &Cancel::new()).expect("run");
     assert_eq!(rep.exit(), Exit::Ok);
     let links = outputs::load(lib);
     let l = links.get("2026-11-28/p0_fake.jpg").expect("recorded");
     assert_eq!((l.original.as_str(), l.tool.as_str(), l.version.as_str()), ("2026-11-28/p0.jpg", "fake-tool", "0.1.0"));
     assert!(l.params.contains("\"brightness\":55"));
     // The day is renamed: both ends of the link follow.
-    let from = siftshot::relpath::RelPath::parse("2026-11-28").expect("rel");
-    let to = siftshot::relpath::RelPath::parse("2026-11-28 Studio").expect("rel");
-    assert!(siftshot::photo_state::rekey(lib, &siftshot::photo_state::Moves::folder(from, to)).is_empty());
+    let from = shotseer::relpath::RelPath::parse("2026-11-28").expect("rel");
+    let to = shotseer::relpath::RelPath::parse("2026-11-28 Studio").expect("rel");
+    assert!(shotseer::photo_state::rekey(lib, &shotseer::photo_state::Moves::folder(from, to)).is_empty());
     let l = outputs::load(lib).remove("2026-11-28 Studio/p0_fake.jpg").expect("moved");
     assert_eq!(l.original, "2026-11-28 Studio/p0.jpg");
 }
@@ -196,17 +196,17 @@ fn clips(dir: &Path, n: usize) -> Vec<PathBuf> {
 fn a_timeline_is_one_result_for_every_clip_and_recorded_against_them_all() {
     let t = tempfile::tempdir().expect("tmp");
     let lib = t.path();
-    std::fs::create_dir_all(lib.join(".siftshot")).expect("state");
+    std::fs::create_dir_all(lib.join(".shotseer")).expect("state");
     let mut inputs = clips(&lib.join("2026-11-28"), 3);
     let junk = lib.join("2026-11-28").join("notes.txt");
     std::fs::write(&junk, b"x").expect("write");
     inputs.push(junk);
     let tool = fake("timeline");
     let (d, raw) = runner::describe(&tool).expect("describe");
-    assert!(siftshot::tools::schema::validate_describe(&raw).is_empty());
+    assert!(shotseer::tools::schema::validate_describe(&raw).is_empty());
     assert_eq!((d.inputs.kinds.as_slice(), d.outputs.kind.as_str()), (&["clip".to_string()][..], "file"));
     let a = RunArgs { inputs: inputs.clone(), params: d.defaults(), preview: false, out: None };
-    let rep = siftshot::tools::run_and_record(&tool, &d, &a, &mut |_| {}, &Cancel::new()).expect("run");
+    let rep = shotseer::tools::run_and_record(&tool, &d, &a, &mut |_| {}, &Cancel::new()).expect("run");
     assert_eq!(rep.exit(), Exit::SomeFailed, "notes.txt isn't a clip");
     let made = rep.made();
     assert_eq!(made.len(), 1, "one output for all the clips");
@@ -224,9 +224,9 @@ fn a_timeline_is_one_result_for_every_clip_and_recorded_against_them_all() {
         let m = outputs::made_from(lib, &format!("2026-11-28/{c}.MP4"));
         assert_eq!(m.iter().map(|l| l.output.as_str()).collect::<Vec<_>>(), ["2026-11-28/C0000_fake.txt"], "{c}");
     }
-    let from = siftshot::relpath::RelPath::parse("2026-11-28").expect("rel");
-    let to = siftshot::relpath::RelPath::parse("2026-11-28 Wedding").expect("rel");
-    assert!(siftshot::photo_state::rekey(lib, &siftshot::photo_state::Moves::folder(from, to)).is_empty());
+    let from = shotseer::relpath::RelPath::parse("2026-11-28").expect("rel");
+    let to = shotseer::relpath::RelPath::parse("2026-11-28 Wedding").expect("rel");
+    assert!(shotseer::photo_state::rekey(lib, &shotseer::photo_state::Moves::folder(from, to)).is_empty());
     let l = outputs::load(lib).remove("2026-11-28 Wedding/C0000_fake.txt").expect("moved");
     assert_eq!(l.original, "2026-11-28 Wedding/C0000.MP4");
     assert_eq!(l.also, ["2026-11-28 Wedding/C0001.MP4", "2026-11-28 Wedding/C0002.MP4"]);
@@ -239,13 +239,13 @@ fn a_timeline_is_one_result_for_every_clip_and_recorded_against_them_all() {
 fn several_clips_from_one_are_listed_on_its_result_and_each_recorded() {
     let t = tempfile::tempdir().expect("tmp");
     let lib = t.path();
-    std::fs::create_dir_all(lib.join(".siftshot")).expect("state");
+    std::fs::create_dir_all(lib.join(".shotseer")).expect("state");
     let inputs = clips(&lib.join("2026-11-28"), 2);
     let tool = fake("split");
     let (d, _) = runner::describe(&tool).expect("describe");
     let a = RunArgs { inputs: inputs.clone(), params: d.defaults(), preview: false, out: None };
     let mut seen = vec![];
-    let rep = siftshot::tools::run_and_record(&tool, &d, &a, &mut |e| seen.push(e.clone()), &Cancel::new()).expect("run");
+    let rep = shotseer::tools::run_and_record(&tool, &d, &a, &mut |e| seen.push(e.clone()), &Cancel::new()).expect("run");
     assert_eq!(rep.exit(), Exit::Ok);
     let made = rep.made();
     assert_eq!(made.len(), 2);
@@ -270,7 +270,7 @@ fn several_clips_from_one_are_listed_on_its_result_and_each_recorded() {
 #[test]
 fn clip_tools_conform_and_a_broken_one_is_caught() {
     let t = tempfile::tempdir().expect("tmp");
-    if siftshot::video::ffmpeg().is_none() {
+    if shotseer::video::ffmpeg().is_none() {
         // The check makes its sample clip with ffmpeg; without one it says so instead of passing.
         let r = check::check(&fake("timeline"), &t.path().join("noff"));
         assert!(!r.ok && r.steps.iter().any(|s| s.name == "sample" && s.detail.contains("ffmpeg")), "{:#?}", r.steps);
@@ -288,22 +288,22 @@ fn clip_tools_conform_and_a_broken_one_is_caught() {
     }
 }
 
-/// The real focalcut (`siftshot tools install focalcut`, or on PATH): its timelines conform. Subject
+/// The real focalcut (`shotseer tools install focalcut`, or on PATH): its timelines conform. Subject
 /// clips need SAM 3 (gated) and aren't part of the check.
 #[test]
-#[ignore = "needs focalcut: siftshot tools install focalcut"]
+#[ignore = "needs focalcut: shotseer tools install focalcut"]
 fn focalcut_conforms() {
-    let tool = siftshot::tools::find("focalcut").expect("focalcut isn't installed");
+    let tool = shotseer::tools::find("focalcut").expect("focalcut isn't installed");
     let t = tempfile::tempdir().expect("tmp");
     let r = check::check(&tool, t.path());
     assert!(r.ok, "{:#?}", r.steps);
 }
 
-/// The real clean-backdrop (installed by `siftshot tools install clean-backdrop`, or on PATH).
+/// The real clean-backdrop (installed by `shotseer tools install clean-backdrop`, or on PATH).
 #[test]
-#[ignore = "needs clean-backdrop and its 973 MB model: siftshot tools install clean-backdrop"]
+#[ignore = "needs clean-backdrop and its 973 MB model: shotseer tools install clean-backdrop"]
 fn clean_backdrop_conforms() {
-    let tool = siftshot::tools::find("clean-backdrop").expect("clean-backdrop isn't installed");
+    let tool = shotseer::tools::find("clean-backdrop").expect("clean-backdrop isn't installed");
     let t = tempfile::tempdir().expect("tmp");
     let r = check::check(&tool, t.path());
     assert!(r.ok, "{:#?}", r.steps);

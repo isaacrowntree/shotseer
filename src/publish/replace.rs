@@ -37,7 +37,7 @@ pub enum Action {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum MatchedBy {
-    /// Siftshot's record of what it sent.
+    /// Shotseer's record of what it sent.
     Record,
     /// The file name.
     Name,
@@ -81,7 +81,7 @@ fn stem(name: &str) -> String {
     Path::new(name).file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
-/// Plan `locals` against the gallery's photos (`remote`) and Siftshot's records of it. With
+/// Plan `locals` against the gallery's photos (`remote`) and Shotseer's records of it. With
 /// `replace` off, a matched photo with a new key is planned as new (as `upload` always did).
 pub fn plan(locals: &[Local], remote: &[RemotePhoto], records: &[Record], replace: bool) -> Vec<Item> {
     let by_id: HashMap<&str, &RemotePhoto> = remote.iter().map(|r| (r.id.as_str(), r)).collect();
@@ -179,7 +179,7 @@ pub fn counts(items: &[Item]) -> Counts {
 }
 
 /// Read gallery `edition`'s photos and plan `photos` against them (keys computed without
-/// rendering), with Siftshot's records of it: what `upload --replace|--dry-run` and the app's
+/// rendering), with Shotseer's records of it: what `upload --replace|--dry-run` and the app's
 /// Publish sheet show before sending.
 pub fn plan_against(
     p: &dyn super::Publisher,
@@ -202,9 +202,9 @@ pub fn plan_against(
     Ok((plan(&locals, &remote, &records, replace), remote))
 }
 
-/// Does gallery `edition` already have photos from Siftshot (a record of one sent, or a photo with
-/// Siftshot's `blake3:` key)? Then replacing changed photos is the Publish sheet's default.
-pub fn has_siftshot_photos(server_url: &str, edition: &str, remote: &[RemotePhoto]) -> bool {
+/// Does gallery `edition` already have photos from Shotseer (a record of one sent, or a photo with
+/// Shotseer's `blake3:` key)? Then replacing changed photos is the Publish sheet's default.
+pub fn has_shotseer_photos(server_url: &str, edition: &str, remote: &[RemotePhoto]) -> bool {
     remote.iter().any(|r| r.content_hash.as_deref().is_some_and(|h| h.starts_with("blake3:")))
         || !super::records::for_edition(&super::records::default_path(), server_url, edition).is_empty()
 }

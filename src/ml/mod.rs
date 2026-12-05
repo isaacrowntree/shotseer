@@ -46,7 +46,7 @@ pub const MODEL_FILE_FAST: &str = "siglip2-base-512-vision-fp16-fused.onnx";
 pub fn model_path() -> PathBuf {
     let d = models_dir();
     let fast = d.join(MODEL_FILE_FAST);
-    if cfg!(windows) && fast.is_file() && std::env::var("SIFTSHOT_EP").as_deref() != Ok("cpu") {
+    if cfg!(windows) && fast.is_file() && std::env::var("SHOTSEER_EP").as_deref() != Ok("cpu") {
         return fast;
     }
     if let Some(m) = crate::components::model_file() {
@@ -71,14 +71,14 @@ fn runtime_has_cuda() -> bool {
     ["onnxruntime_providers_cuda.dll", "libonnxruntime_providers_cuda.so"].iter().any(|f| dir.join(f).is_file())
 }
 
-/// The tag vocabulary, built into siftshot (small, and tied to this build's model).
+/// The tag vocabulary, built into shotseer (small, and tied to this build's model).
 const TAGS_JSON: &[u8] = include_bytes!("../../models/tags.json");
 const TAGS_F32: &[u8] = include_bytes!("../../models/tags.f32");
 
-/// The tag vocabulary to use: the built-in one, unless `SIFTSHOT_TAGS` names a folder holding
+/// The tag vocabulary to use: the built-in one, unless `SHOTSEER_TAGS` names a folder holding
 /// its own `tags.json` + `tags.f32` (for experimenting). An override that can't be read is an error.
 fn tag_files() -> Result<(Vec<u8>, Vec<u8>)> {
-    match std::env::var_os("SIFTSHOT_TAGS") {
+    match std::env::var_os("SHOTSEER_TAGS") {
         Some(d) => {
             let d = PathBuf::from(d);
             let read = |n: &str| std::fs::read(d.join(n)).with_context(|| format!("reading {}", d.join(n).display()));
@@ -101,9 +101,9 @@ fn remove_stale_tag_copies(dir: &Path) {
 }
 
 pub fn models_dir() -> PathBuf {
-    std::env::var_os("SIFTSHOT_MODELS")
+    std::env::var_os("SHOTSEER_MODELS")
         .map(PathBuf::from)
-        .unwrap_or_else(|| dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("siftshot").join("models"))
+        .unwrap_or_else(|| dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("shotseer").join("models"))
 }
 
 fn runtime_file() -> &'static str {
@@ -131,7 +131,7 @@ pub fn available() -> bool {
 #[cfg(target_os = "macos")]
 fn mlx_model() -> Option<PathBuf> {
     let p = crate::components::dir(crate::components::MODEL).join(crate::components::MAC_MODEL_FILE);
-    (p.is_file() && std::env::var("SIFTSHOT_EP").as_deref() != Ok("onnx")).then_some(p)
+    (p.is_file() && std::env::var("SHOTSEER_EP").as_deref() != Ok("onnx")).then_some(p)
 }
 
 /// Has ONNX Runtime been loaded in this process (so a new runtime needs a restart)?
@@ -156,7 +156,7 @@ pub(crate) fn init_runtime() -> Result<&'static ort::environment::Environment> {
         }
         ort::init_from(&lib)
             .map_err(|e| format!("loading {}: {e}", lib.display()))
-            .and_then(|b| b.with_name("siftshot").build().map_err(|e| e.to_string()))
+            .and_then(|b| b.with_name("shotseer").build().map_err(|e| e.to_string()))
     });
     r.as_ref().map_err(|e| anyhow::anyhow!("{e}"))
 }

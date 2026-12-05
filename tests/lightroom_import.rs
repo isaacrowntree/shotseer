@@ -1,5 +1,5 @@
-//! `siftshot lightroom import` against a catalog built here from Lightroom Classic's schema (the
-//! tables and columns `siftshot::lightroom::import` reads; see its module notes for the sources).
+//! `shotseer lightroom import` against a catalog built here from Lightroom Classic's schema (the
+//! tables and columns `shotseer::lightroom::import` reads; see its module notes for the sources).
 //! Never the owner's catalog: everything is in a scratch folder, and the CLI runs with its own
 //! settings file.
 
@@ -118,7 +118,7 @@ fn setup() -> Setup {
     let t = tempfile::tempdir().unwrap();
     let lib = t.path().join("Photos");
     let day = lib.join(DAY);
-    fs::create_dir_all(lib.join(".siftshot")).unwrap();
+    fs::create_dir_all(lib.join(".shotseer")).unwrap();
     fs::create_dir_all(&day).unwrap();
     for f in ["DSC1.ARW", "DSC2.ARW", "DSC3.ARW", "DSC4.JPG"] {
         fs::write(day.join(f), format!("not really {f}")).unwrap();
@@ -131,13 +131,13 @@ fn setup() -> Setup {
 
 impl Setup {
     fn run(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_siftshot"))
+        Command::new(env!("CARGO_BIN_EXE_shotseer"))
             .args(args)
-            .env("SIFTSHOT_CONFIG", self.t.path().join("settings.json"))
-            .env("SIFTSHOT_CATALOGS", self.t.path().join("catalogs"))
-            .env("SIFTSHOT_TEST_INSTANCE", "1")
+            .env("SHOTSEER_CONFIG", self.t.path().join("settings.json"))
+            .env("SHOTSEER_CATALOGS", self.t.path().join("catalogs"))
+            .env("SHOTSEER_TEST_INSTANCE", "1")
             .env("HOME", self.t.path().join("home"))
-            .env("SIFTSHOT_LOG", "warn")
+            .env("SHOTSEER_LOG", "warn")
             .stdin(Stdio::null())
             .output()
             .unwrap()
@@ -167,14 +167,14 @@ fn has(list: &Value, photo: &str, kind: &str) -> bool {
 }
 
 #[test]
-fn a_catalog_from_another_computer_comes_in_and_siftshots_newer_marks_stay() {
+fn a_catalog_from_another_computer_comes_in_and_shotseers_newer_marks_stay() {
     let s = setup();
-    let lr_touch = siftshot::records::now_ms() - 3_600_000; // Lightroom's last change: an hour ago
+    let lr_touch = shotseer::records::now_ms() - 3_600_000; // Lightroom's last change: an hour ago
     catalog(&s.lrcat, lr_touch);
-    // Siftshot flagged DSC2 a pick after that: it stays.
+    // Shotseer flagged DSC2 a pick after that: it stays.
     // (Written directly: the library's setters would read this process's settings, not a scratch file.)
-    fs::write(s.lib.join(".siftshot/flags.json"), format!(r#"{{"{DAY}/DSC2.ARW": "pick"}}"#)).unwrap();
-    siftshot::records::touch_at_for_tests(&s.lib, &format!("{DAY}/DSC2.ARW"), "flags.json", siftshot::records::now_ms()).unwrap();
+    fs::write(s.lib.join(".shotseer/flags.json"), format!(r#"{{"{DAY}/DSC2.ARW": "pick"}}"#)).unwrap();
+    shotseer::records::touch_at_for_tests(&s.lib, &format!("{DAY}/DSC2.ARW"), "flags.json", shotseer::records::now_ms()).unwrap();
     let lib_before = snapshot(&s.lib);
     let cat_before = fs::read(&s.lrcat).unwrap();
 
@@ -199,9 +199,9 @@ fn a_catalog_from_another_computer_comes_in_and_siftshots_newer_marks_stay() {
     ] {
         assert!(has(&v["changes"], photo, kind), "{photo} {kind}: {}", v["changes"]);
     }
-    assert!(has(&v["kept"], "DSC2.ARW", "flag"), "Siftshot's newer pick stays: {}", v["kept"]);
+    assert!(has(&v["kept"], "DSC2.ARW", "flag"), "Shotseer's newer pick stays: {}", v["kept"]);
     assert!(!has(&v["changes"], "DSC2.ARW", "flag"));
-    assert!(!has(&v["changes"], "DSC4.JPG", "flag"), "an unflagged photo in Lightroom leaves Siftshot's flag alone");
+    assert!(!has(&v["changes"], "DSC4.JPG", "flag"), "an unflagged photo in Lightroom leaves Shotseer's flag alone");
     assert_eq!(v["unknown_labels"], serde_json::json!(["Custom"]));
     let cols = v["collections"].as_array().unwrap();
     let best = cols.iter().find(|c| c["name"] == "Weddings / Best").expect("the static collection, with its set");
@@ -220,25 +220,25 @@ fn a_catalog_from_another_computer_comes_in_and_siftshots_newer_marks_stay() {
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert_eq!(v["dry_run"], false);
     let rel = |f: &str| format!("{DAY}/{f}");
-    let flags = siftshot::library::load_flags(&s.lib);
+    let flags = shotseer::library::load_flags(&s.lib);
     assert_eq!(flags.get(&rel("DSC1.ARW")).map(String::as_str), Some("pick"));
-    assert_eq!(flags.get(&rel("DSC2.ARW")).map(String::as_str), Some("pick"), "kept: Siftshot's was newer");
+    assert_eq!(flags.get(&rel("DSC2.ARW")).map(String::as_str), Some("pick"), "kept: Shotseer's was newer");
     assert_eq!(flags.get(&rel("DSC4.JPG")), None);
-    let stars = siftshot::library::load_ratings(&s.lib);
+    let stars = shotseer::library::load_ratings(&s.lib);
     assert_eq!((stars.get(&rel("DSC1.ARW")), stars.get(&rel("DSC2.ARW")), stars.get(&rel("DSC3.ARW"))), (Some(&3), Some(&5), Some(&4)));
-    assert_eq!(siftshot::library::load_labels(&s.lib).get(&rel("DSC1.ARW")).map(String::as_str), Some("Red"));
-    assert_eq!(siftshot::library::load_keywords(&s.lib).get(&rel("DSC1.ARW")), Some(&vec!["Places|Sydney".to_string()]));
-    let iptc = siftshot::library::load_iptc(&s.lib).remove(&rel("DSC1.ARW")).unwrap();
+    assert_eq!(shotseer::library::load_labels(&s.lib).get(&rel("DSC1.ARW")).map(String::as_str), Some("Red"));
+    assert_eq!(shotseer::library::load_keywords(&s.lib).get(&rel("DSC1.ARW")), Some(&vec!["Places|Sydney".to_string()]));
+    let iptc = shotseer::library::load_iptc(&s.lib).remove(&rel("DSC1.ARW")).unwrap();
     assert_eq!(
         (iptc.caption.as_deref(), iptc.copyright.as_deref(), iptc.city.as_deref(), iptc.country.as_deref()),
         (Some("Bondi at dawn"), Some("© Someone"), Some("Sydney"), Some("Australia"))
     );
     // The values carry Lightroom's change time, so sync and a later import compare correctly.
-    assert_eq!(siftshot::records::changed(&s.lib)[&rel("DSC1.ARW")]["flags.json"] / 1000, lr_touch / 1000);
-    // The collection is a hand-picked Siftshot collection, in Lightroom's order.
-    let c = siftshot::collections::load(&s.lib).into_iter().find(|c| c.name == "Weddings / Best").expect("collection saved");
+    assert_eq!(shotseer::records::changed(&s.lib)[&rel("DSC1.ARW")]["flags.json"] / 1000, lr_touch / 1000);
+    // The collection is a hand-picked Shotseer collection, in Lightroom's order.
+    let c = shotseer::collections::load(&s.lib).into_iter().find(|c| c.name == "Weddings / Best").expect("collection saved");
     let id = c.query.list.clone().expect("a hand-picked list");
-    assert_eq!(siftshot::collections::load_lists(&s.lib)[&id], vec![rel("DSC3.ARW"), rel("DSC1.ARW")]);
+    assert_eq!(shotseer::collections::load_lists(&s.lib)[&id], vec![rel("DSC3.ARW"), rel("DSC1.ARW")]);
     let o = s.run(&["collections", "show", "Weddings / Best", "--library", s.lib.to_str().unwrap(), "--json"]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let shown: Value = serde_json::from_slice(&o.stdout).unwrap();
@@ -262,7 +262,7 @@ fn a_catalog_from_another_computer_comes_in_and_siftshots_newer_marks_stay() {
 #[test]
 fn an_open_catalog_is_read_from_a_copy_and_never_touched() {
     let s = setup();
-    catalog(&s.lrcat, siftshot::records::now_ms());
+    catalog(&s.lrcat, shotseer::records::now_ms());
     let mut lock = s.lrcat.as_os_str().to_owned();
     lock.push(".lock");
     fs::write(&lock, b"Lightroom").unwrap();
@@ -270,7 +270,7 @@ fn an_open_catalog_is_read_from_a_copy_and_never_touched() {
     let tmp_before = std::fs::read_dir(std::env::temp_dir())
         .unwrap()
         .flatten()
-        .filter(|e| e.file_name().to_string_lossy().starts_with("siftshot-lrcat-"))
+        .filter(|e| e.file_name().to_string_lossy().starts_with("shotseer-lrcat-"))
         .count();
     let (o, v) = s.import(&["--dry-run"]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -280,7 +280,7 @@ fn an_open_catalog_is_read_from_a_copy_and_never_touched() {
     let tmp_after = std::fs::read_dir(std::env::temp_dir())
         .unwrap()
         .flatten()
-        .filter(|e| e.file_name().to_string_lossy().starts_with("siftshot-lrcat-"))
+        .filter(|e| e.file_name().to_string_lossy().starts_with("shotseer-lrcat-"))
         .count();
     assert!(tmp_after <= tmp_before, "the private copy is removed");
 }

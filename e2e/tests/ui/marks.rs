@@ -47,7 +47,7 @@ async fn tether_batch(s: &Session, imported: usize, days: &[&str]) {
 /// R19: a clip takes stars in the grid like a photo (marks no longer need an analysis).
 async fn rate_a_clip(c: &mut Ctx) {
     let s = &c.s;
-    let state = s.run().join("Videos").join(".siftshot");
+    let state = s.run().join("Videos").join(".shotseer");
     s.wait_js("document.querySelectorAll('#main .tile .video-mark').length", 10, |v| v.as_u64().unwrap_or(0) > 0).await;
     let clip = tag(s, "document.querySelector('#main .tile .video-mark').closest('.tile')", "clip").await;
     s.press_on(&clip, "3").await;
@@ -234,7 +234,7 @@ async fn mark_from_month_view(c: &mut Ctx) {
     s.wait_js("document.querySelectorAll('#main .tile').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
     s.press_on("#main .tile", "Enter").await;
     s.wait_js("!!document.querySelector('#viewer')", 10, TRUE).await;
-    let flags = s.run().join("Photos").join(".siftshot").join("flags.json");
+    let flags = s.run().join("Photos").join(".shotseer").join("flags.json");
     let picks = || std::fs::read_to_string(&flags).unwrap_or_default().matches("\"pick\"").count();
     let had = picks();
     s.press("p").await;

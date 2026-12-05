@@ -28,7 +28,7 @@ async fn library_day(c: &mut Ctx) {
 /// Lightroom's keys on a focused tile: P/U flags, 3 stars, 7 yellow, Mod+Z undoes, 0 clears; Mod+/ lists them.
 async fn marks_with_keys(c: &mut Ctx) {
     let s = &c.s;
-    let state = s.run().join("Photos").join(".siftshot");
+    let state = s.run().join("Photos").join(".shotseer");
     let saved = |f: &str| std::fs::read_to_string(state.join(f)).unwrap_or_default();
     s.press_on(".tile", "p").await;
     s.wait_js("document.querySelector('.tile').classList.contains('flag-pick')", 5, TRUE).await;

@@ -1,6 +1,6 @@
 # Sensor dust (Nov 2026)
 
-Detection is in `src/dust.rs` (ADR 0007); `siftshot dust <day-or-library> [--json] [--state DIR] [--no-save]`.
+Detection is in `src/dust.rs` (ADR 0007); `shotseer dust <day-or-library> [--json] [--state DIR] [--no-save]`.
 
 ## Synthetic test (`cargo test dust`)
 12 photos 900×600 at f/11, smooth sky gradient above, busy texture below, 1 % noise, a dark "person"
@@ -148,7 +148,7 @@ fair comparison; both binaries built from their commits in the same target dir.
 | Build | CPU time (user + sys) | Peak memory | Wall (under load) | Found |
 |---|---|---|---|---|
 | main (`f9e63eb`) | 36.0–38.6 s | 2.51–2.84 GB | 5.7–7.1 s | 6/6 |
-| this branch, CPU decode (`SIFTSHOT_CPU_DECODE=1`; Windows' path) | 31.2–32.5 s (−14 %) | 1.56–1.67 GB (−40 %) | 5.8–9.2 s | 6/6 |
+| this branch, CPU decode (`SHOTSEER_CPU_DECODE=1`; Windows' path) | 31.2–32.5 s (−14 %) | 1.56–1.67 GB (−40 %) | 5.8–9.2 s | 6/6 |
 | this branch, ImageIO hardware decode (macOS default) | 26.9–27.1 s (−27 %) | 1.57–1.66 GB (−40 %) | 5.0–6.5 s | 6/6 |
 
 Before the real-photo fixes (opaque specks, hairs, the in-photo check) this branch took 15 s
@@ -157,12 +157,12 @@ a texture-heavy day has dark detail, is most of the difference. (Earlier, at low
 
 What changed: box blurs without transposes (running column sums over row bands); the stack's
 background blur at 1/4 size (it is smooth at σ = 16); pass 1 keeps measurements, not pixels, and
-works 4 photos at a time (`SIFTSHOT_DUST_PAR`); pass 2 prepares only the regions the fits can
+works 4 photos at a time (`SHOTSEER_DUST_PAR`); pass 2 prepares only the regions the fits can
 reach (bit-identical to the whole-photo prep; whole photo when candidates are many) and fits a
 photo's candidates in parallel; the grid fit is one pass per radius with the error in closed
 form; on macOS the half-size decode goes to ImageIO (the media engine, DCT-scaled, 4 at a time:
 ~30 ms and a fifth of the CPU of `jpeg-decoder`, ~400 MB of decoder buffers on top),
-`SIFTSHOT_CPU_DECODE=1` forces the CPU decoder. `SIFTSHOT_DUST_TIMES=1` prints where a day's
+`SHOTSEER_CPU_DECODE=1` forces the CPU decoder. `SHOTSEER_DUST_TIMES=1` prints where a day's
 time goes. Recall stays 6/6 with the same 6 reports.
 
 GPU: the per-pixel work left is small (pass 1 is decode + a few separable blurs, pass 2 a few
@@ -173,11 +173,11 @@ DCT-scaled JPEG decode (`IWICBitmapSourceTransform`), not built yet.
 ## Real photos: what to run
 On a day folder in a library (nothing is changed without `--remove`):
 ```sh
-siftshot dust <day> --no-save                    # specks found, per body (no cache written)
-SIFTSHOT_DUST_TIMES=1 /usr/bin/time -l siftshot dust <day> --no-save   # timings, peak memory
-siftshot dust <day> --sheet /tmp/dust-sheet      # every speck before/after, by aperture
-siftshot dust <day> --remove                     # save the spots in each photo's edit
-siftshot xmp <day> --dry-run                     # the crs:RetouchAreas Lightroom would get
+shotseer dust <day> --no-save                    # specks found, per body (no cache written)
+SHOTSEER_DUST_TIMES=1 /usr/bin/time -l shotseer dust <day> --no-save   # timings, peak memory
+shotseer dust <day> --sheet /tmp/dust-sheet      # every speck before/after, by aperture
+shotseer dust <day> --remove                     # save the spots in each photo's edit
+shotseer xmp <day> --dry-run                     # the crs:RetouchAreas Lightroom would get
 ```
 Check on the sheet: no ring or halo in "visualize (removed)"; healed cores match their
 surroundings; f/2–2.8 photos get only the specks the map predicts are visible.
@@ -188,8 +188,8 @@ the catalog's own values): X/Y normalised to the stored (unoriented, uncropped) 
 fraction of the long edge, `OffsetY` is the source's absolute Y. Our sensor coordinates map directly.
 The XMP writer (`xmp::lr_spots`, `retouch_xml`) writes each spot as an ACR 17 heal circle: same
 centre, radius out to where the speck takes < 0.5 % (1.2–3.5 half-depth radii), feather 0.5,
-source = our heal source or 2.5 radii beside it towards the centre. siftshot owns
-`crs:RetouchAreas` only while it is absent or exactly what it wrote (`siftshot:Retouch` hash):
+source = our heal source or 2.5 radii beside it towards the centre. shotseer owns
+`crs:RetouchAreas` only while it is absent or exactly what it wrote (`shotseer:Retouch` hash):
 spot removal done in Lightroom is never replaced.
 
 ## Next

@@ -17,7 +17,7 @@ export function dayName(folder: string, long = true) {
   return { date, event: m[2], iso: m[1] };
 }
 
-/** "C:\\Users\\me\\Pictures\\Siftshot" → "…\\Pictures\\Siftshot" */
+/** "C:\\Users\\me\\Pictures\\Shotseer" → "…\\Pictures\\Shotseer" */
 export function shortPath(p: string) {
   const sep = p.includes("\\") ? "\\" : "/";
   const parts = p.split(/[\\/]/).filter(Boolean);
@@ -57,20 +57,20 @@ const OS_WORDS = {
   mac: {
     reveal: "Show in Finder", fileManager: "Finder", share: true, alt: "⌥", trash: "Trash", tray: "menu bar", thisComputer: "this Mac", mod: "⌘",
     openAtLogin: "Open at login", openAtLoginLong: "Open at login",
-    loginNeedsInstall: "Move Siftshot to Applications first: only an installed copy can open at login.",
+    loginNeedsInstall: "Move Shotseer to Applications first: only an installed copy can open at login.",
     quitHint: "Quit any time with ⌘Q or from the menu bar icon.",
   },
   windows: {
     reveal: "Show in File Explorer", fileManager: "File Explorer", share: true, alt: "Alt", trash: "Recycle Bin", tray: "tray", thisComputer: "this PC", mod: "Ctrl",
     openAtLogin: "Start with Windows", openAtLoginLong: "Start with Windows (in the tray)",
-    loginNeedsInstall: "Only the installed Siftshot can start with your computer.",
-    quitHint: "Quit any time from the icon's menu or File › Quit Siftshot.",
+    loginNeedsInstall: "Only the installed Shotseer can start with your computer.",
+    quitHint: "Quit any time from the icon's menu or File › Quit Shotseer.",
   },
   linux: {
     reveal: "Show in folder", fileManager: "the file manager", share: false, alt: "Alt", trash: "Trash", tray: "tray", thisComputer: "this computer", mod: "Ctrl",
     openAtLogin: "Start at login", openAtLoginLong: "Start at login (in the tray)",
-    loginNeedsInstall: "Only the installed Siftshot can start with your computer.",
-    quitHint: "Quit any time from the icon's menu or File › Quit Siftshot.",
+    loginNeedsInstall: "Only the installed Shotseer can start with your computer.",
+    quitHint: "Quit any time from the icon's menu or File › Quit Shotseer.",
   },
 } as const;
 export const os = OS_WORDS[platform];

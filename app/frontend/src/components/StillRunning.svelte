@@ -1,5 +1,5 @@
 <script lang="ts">
-  // stream ONBOARD (J1-07): the window's first close. Closing leaves Siftshot running to notice cards;
+  // stream ONBOARD (J1-07): the window's first close. Closing leaves Shotseer running to notice cards;
   // say so once, with where its icon is, and let the user hide the window or quit. Not asked again.
   import { app } from "../lib/state.svelte";
   import { commands } from "../lib/bindings";
@@ -15,11 +15,11 @@
 
 <dialog id="still-running" class="sheet" bind:this={dlg} oncancel={(e) => { e.preventDefault(); answer(false); }}>
   <header>
-    <h1>Siftshot keeps running</h1>
+    <h1>Shotseer keeps running</h1>
     <p>{app.stillRunning}</p>
   </header>
   <footer>
-    <button class="btn" type="button" id="still-quit" onclick={() => answer(true)}>Quit Siftshot</button>
+    <button class="btn" type="button" id="still-quit" onclick={() => answer(true)}>Quit Shotseer</button>
     <button class="btn primary" type="button" id="still-hide" onclick={() => answer(false)}>Close the window</button>
   </footer>
   <p class="hint">{os.quitHint} This is only asked once.</p>

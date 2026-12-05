@@ -4,7 +4,7 @@ Accepted, 2026-11-26
 
 ## Context
 
-Cameras hand over each shot with their built-in FTP transfer (`src/tether.rs`). siftshot first had its own small
+Cameras hand over each shot with their built-in FTP transfer (`src/tether.rs`). shotseer first had its own small
 FTP server (about 400 lines). Every camera brand's FTP client behaves a little differently, and a protocol
 implementation is exactly the kind of code we'd rather not own.
 
@@ -12,7 +12,7 @@ implementation is exactly the kind of code we'd rather not own.
 
 Use [libunftp](https://github.com/bolcom/libunftp) (Apache-2.0, maintained, used in production) with its
 filesystem back-end (`unftp-sbe-fs`), without default features and with the `ring` TLS provider (cross-compiles to
-Windows from WSL). siftshot keeps only what is specific to cameras:
+Windows from WSL). shotseer keeps only what is specific to cameras:
 
 - `CameraFs` wraps the filesystem back-end: changing into a folder creates it (cameras CWD into their upload
   folder without always making it), uploads are stored flat by file name (shots are filed by date, and libunftp

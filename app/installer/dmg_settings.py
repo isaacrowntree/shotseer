@@ -1,4 +1,4 @@
-# dmgbuild settings for Siftshot's drag-to-Applications disk image (cargo xtask package, on macOS).
+# dmgbuild settings for Shotseer's drag-to-Applications disk image (cargo xtask package, on macOS).
 import os.path
 app = defines["app"]
 format = "ULFO"                      # LZFSE: small, fast, macOS 10.11+

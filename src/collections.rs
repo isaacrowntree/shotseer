@@ -1,4 +1,4 @@
-//! Smart collections: saved queries over a library, kept with it (`.siftshot/collections.json`,
+//! Smart collections: saved queries over a library, kept with it (`.shotseer/collections.json`,
 //! so they travel with the drive) and evaluated over its catalog ([`crate::catalog`]), so even a
 //! 50k-photo library answers without reading any photo.
 //!
@@ -923,7 +923,7 @@ mod tests {
     #[test]
     fn saved_with_the_library_and_checked() {
         let d = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(d.path().join(".siftshot")).unwrap();
+        std::fs::create_dir_all(d.path().join(".shotseer")).unwrap();
         let c = put(
             d.path(),
             Collection { id: String::new(), name: "Best of Fiesta".into(), query: Query { min_stars: Some(4), ..Default::default() } },

@@ -1,4 +1,4 @@
-# The Linux route of the UI test (`cargo xtask e2e --linux`): Siftshot on WebKitGTK under Xvfb, driven
+# The Linux route of the UI test (`cargo xtask e2e --linux`): Shotseer on WebKitGTK under Xvfb, driven
 # through tauri-driver + WebKitWebDriver (real WebDriver input). The repository is mounted at /src; the
 # build goes to a container-local target dir (a Docker volume), never the host's target/.
 FROM debian:trixie
@@ -21,5 +21,5 @@ RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-to
     && rm -rf $CARGO_HOME/registry $CARGO_HOME/git
 
 # Cargo's download cache and the build live in volumes (see xtask `e2e_linux`), the source in /src.
-ENV CARGO_TARGET_DIR=/target SIFTSHOT_E2E_IN_CONTAINER=1
+ENV CARGO_TARGET_DIR=/target SHOTSEER_E2E_IN_CONTAINER=1
 WORKDIR /src

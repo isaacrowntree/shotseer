@@ -1,0 +1,25 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-duplicates 1  "duplicates " 
+.SH NAME
+shotseer\-duplicates \- The same photo in several places: exact copies (by content) across the library, every other catalogued library that\*(Aqs plugged in, and the folders or cards given; with \-\-near, also look\-alikes taken close together in the library (needs the AI index). Shows only: nothing is ever deleted
+.SH SYNOPSIS
+\fBshotseer duplicates\fR [\fB\-\-library\fR] [\fB\-\-near\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIPLACES\fR] 
+.SH DESCRIPTION
+The same photo in several places: exact copies (by content) across the library, every other catalogued library that\*(Aqs plugged in, and the folders or cards given; with \-\-near, also look\-alikes taken close together in the library (needs the AI index). Shows only: nothing is ever deleted
+.SH OPTIONS
+.TP
+\fB\-\-library\fR \fI<LIBRARY>\fR
+The library (default: the photo library in Settings)
+.TP
+\fB\-\-near\fR
+Also look\-alikes taken close together (needs the AI index)
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+[\fIPLACES\fR]
+More places to look (cards, old drives, folders)

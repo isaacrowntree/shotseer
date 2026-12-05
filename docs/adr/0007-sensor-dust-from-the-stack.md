@@ -16,7 +16,7 @@ masked out and divides it out.
 
 1. **Per body, per day.** Photos are grouped by camera body (EXIF make, model and BodySerialNumber when
    the camera writes one; the Sony A7 V doesn't, so two bodies of one model would share a map) and
-   analysed one day folder at a time (`dust::day`), cached in `.siftshot/dust-v<N>/<day>.json` keyed by
+   analysed one day folder at a time (`dust::day`), cached in `.shotseer/dust-v<N>/<day>.json` keyed by
    the day's file names, sizes and times (ADR 0001: a new detector version rebuilds).
 2. **Sensor coordinates.** Photos are decoded without their EXIF orientation (`preview::decode_unoriented`),
    so portrait and landscape shots vote on the same pixels; results are reported in sensor fractions and,

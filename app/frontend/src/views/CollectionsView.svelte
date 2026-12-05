@@ -195,7 +195,7 @@
     {#if error}<div class="empty"><h2>Couldn't show that</h2><p>{error}</p><button class="btn primary" type="button" onclick={() => reload()}>Try again</button></div>
     {:else if busy}<div class="loading"><div class="spinner"></div>Looking through your library…</div>
     {:else if offShots}
-      <p class="offline-note">This library isn't plugged in: these are the thumbnails Siftshot kept. Plug the drive in to open or edit them.</p>
+      <p class="offline-note">This library isn't plugged in: these are the thumbnails Shotseer kept. Plug the drive in to open or edit them.</p>
       <div class="days"><Grid>{#each offShots as s (s.id)}
         <figure class="off" title={`${s.files[0]} · ${s.taken.replace("T", " ")}`}><img src={offlineThumb(s)} alt="" loading="lazy" /><figcaption>Offline</figcaption></figure>
       {/each}</Grid></div>

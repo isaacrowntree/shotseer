@@ -1,9 +1,9 @@
 """Dust evaluation on real photos with injected dust (see inject.py and eval-2026-11.md).
 
-  # detection: runs `siftshot dust --json --no-save` on a day, timing and peak memory, scores vs ground truth
-  python3 -I eval.py detect <siftshot-binary> <day-dir> <day.gt.json> [--out result.json]
-  # removal baselines (no siftshot API needed): divide by the true shadow (oracle) or by the
-  # shadow model siftshot's detection fitted (what dividing-out removal will do with those numbers)
+  # detection: runs `shotseer dust --json --no-save` on a day, timing and peak memory, scores vs ground truth
+  python3 -I eval.py detect <shotseer-binary> <day-dir> <day.gt.json> [--out result.json]
+  # removal baselines (no shotseer API needed): divide by the true shadow (oracle) or by the
+  # shadow model shotseer's detection fitted (what dividing-out removal will do with those numbers)
   python3 -I eval.py baseline <day-dir> <day.gt.json> <detect.json> <out-dir> --mode oracle|fitted
   # removal quality of any upright renderings named like the day's photos (e.g. a develop export)
   python3 -I eval.py score <day-dir> <day.gt.json> <removed-dir> [--label NAME]
@@ -136,7 +136,7 @@ def profile(rho, hard):
 
 
 def cmd_baseline(a):
-    """Write upright removals: oracle (true shadow divided out) or fitted (siftshot's per-photo fits divided out)."""
+    """Write upright removals: oracle (true shadow divided out) or fitted (shotseer's per-photo fits divided out)."""
     gt = json.load(open(a.gt))
     det = json.load(open(a.detect))
     os.makedirs(a.out, exist_ok=True)

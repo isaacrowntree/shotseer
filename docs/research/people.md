@@ -14,11 +14,11 @@ What People ships (ADR 0018) and the measurements behind it. Everything here run
 ## Commands
 
 ```sh
-export SIFTSHOT_MODELS=<dir with libonnxruntime.dylib (Mac ONNX route), face_detection_yunet.onnx,
+export SHOTSEER_MODELS=<dir with libonnxruntime.dylib (Mac ONNX route), face_detection_yunet.onnx,
        face_landmarks.onnx, face_blendshapes.onnx, w600k_r50.onnx, face_recognition_sface.onnx>
 E="cargo run --release --example peopleeval --"
 $E embed  lfw/ arcface_vision_mlx.json --model arcface          # Mac route: Vision + MLX
-SIFTSHOT_FACES=onnx SIFTSHOT_EP=onnx \
+SHOTSEER_FACES=onnx SHOTSEER_EP=onnx \
 $E embed  lfw/ arcface_yunet_ort.json  --model arcface          # Windows route: YuNet + ONNX Runtime (CPU)
 $E verify arcface_vision_mlx.json lfw/pairs.txt                 # 10-fold verification accuracy
 $E cluster arcface_vision_mlx.json --join 0.4,0.45,0.48,0.5     # pairwise precision / recall / F1
@@ -30,8 +30,8 @@ python3 -I docs/research/people/fit5.py landmarks.tsv 1e-4 weights.rs   # → fa
 The whole pipeline on a throwaway library, with the CLI (scratch settings, components folder holding the models):
 
 ```sh
-SIFTSHOT_CONFIG=<scratch>/config.json SIFTSHOT_COMPONENTS=<scratch>/components \
-  siftshot people setup on --commercial no && siftshot people index && siftshot people list
+SHOTSEER_CONFIG=<scratch>/config.json SHOTSEER_COMPONENTS=<scratch>/components \
+  shotseer people setup on --commercial no && shotseer people index && shotseer people list
 ```
 
 ## Vision's five points
@@ -99,7 +99,7 @@ age gaps, low light), which the real-shoot evaluation below measures.
 | Peak memory, model alone (parity run) | ~720 MB (MLX) / ~1.5 GB (ORT) | ~370 / ~490 MB |
 
 Finding and aligning faces: 4–6 ms per LFW image (250 px) on all cores, either detector. Whole runs over 323
-Unsplash photos (up to 4,000 px) through `siftshot people index`:
+Unsplash photos (up to 4,000 px) through `shotseer people index`:
 
 | Route | Model | wall time | per photo | max RSS |
 |---|---|---|---|---|
@@ -121,12 +121,12 @@ model files, same ONNX Runtime on the CPU).
 The owner's shoots are the real test: events, dance, stage light, motion, profiles. On a copy of a library (never
 the original, CLAUDE.md):
 
-1. `siftshot people setup on --commercial no && siftshot people index <copy>`; `siftshot people list`.
-2. Label ground truth for two or three shoots: name the people you know (`siftshot people name`), merge what
-   belongs together (`siftshot people merge`), split what doesn't (People view → Faces → Move to a new person).
+1. `shotseer people setup on --commercial no && shotseer people index <copy>`; `shotseer people list`.
+2. Label ground truth for two or three shoots: name the people you know (`shotseer people name`), merge what
+   belongs together (`shotseer people merge`), split what doesn't (People view → Faces → Move to a new person).
    Every correction is a measured error: count merges (a person split in two: recall) and splits/"not this
    person" (two people in one: precision) per 1,000 faces.
-3. Switch models (`siftshot people setup on --commercial yes`, then `index`: re-embeds the stored crops in seconds)
+3. Switch models (`shotseer people setup on --commercial yes`, then `index`: re-embeds the stored crops in seconds)
    and count again; the names carry over, so differences show as new corrections needed.
 4. Note faces never found (small, profile, dark) against `MIN_EYE_PX` (16 px) and `MAX_TURN` (0.35) in
    `src/people/mod.rs`, and the threshold that needs fewest corrections per model.

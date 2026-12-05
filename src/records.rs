@@ -1,6 +1,6 @@
-//! Everything siftshot keeps about one photo, as one record: the per-photo files
+//! Everything shotseer keeps about one photo, as one record: the per-photo files
 //! ([`library::PER_PHOTO`]: flags, stars, labels, keywords, IPTC) plus its edit (crop, straighten,
-//! tone, lens, dust spots), each with the time it last changed (`.siftshot/changed.json`).
+//! tone, lens, dust spots), each with the time it last changed (`.shotseer/changed.json`).
 //!
 //! The record is built from that list, so a new per-photo kind travels, renames and is protected
 //! without anyone remembering to add it. Sync sends records whole ([`crate::sync`]), with explicit
@@ -20,12 +20,12 @@ pub const CHANGED: &str = "changed.json";
 /// A photo's edit lives in `edits.json` beside the per-photo files.
 pub const EDITS: &str = "edits.json";
 
-/// The kinds a record holds (file names in `.siftshot`).
+/// The kinds a record holds (file names in `.shotseer`).
 pub fn kinds() -> impl Iterator<Item = &'static str> {
     library::PER_PHOTO.into_iter().chain([EDITS])
 }
 
-/// Every `.siftshot` file keyed by photo path that must follow a photo (renames, sync freeing,
+/// Every `.shotseer` file keyed by photo path that must follow a photo (renames, sync freeing,
 /// tidy): the record kinds and their change times.
 pub fn files() -> impl Iterator<Item = &'static str> {
     kinds().chain([CHANGED])
@@ -54,7 +54,7 @@ impl Record {
     }
 }
 
-/// A value as siftshot stores it, checked (a value from another machine is never trusted as is):
+/// A value as shotseer stores it, checked (a value from another machine is never trusted as is):
 /// `null` means none. Unknown kinds and malformed values are refused.
 pub fn normalize(kind: &str, v: &Value) -> Result<Value> {
     if v.is_null() {
@@ -131,7 +131,7 @@ pub fn write_atomic(p: &Path, bytes: &[u8]) -> Result<()> {
 /// Note that `kind` of the photo at `rel` changed now (called by every writer of a record).
 pub fn touch(root: &Path, rel: &str, kind: &str) -> Result<()> {
     touch_at(root, rel, kind, now_ms())?;
-    // The photo now has state: note what it is, so a move outside Siftshot can be re-attached.
+    // The photo now has state: note what it is, so a move outside Shotseer can be re-attached.
     if let Ok(r) = crate::relpath::RelPath::parse(rel) {
         let _ = crate::photo_state::reattach::note(root, &[r]);
     }

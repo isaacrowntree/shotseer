@@ -10,7 +10,7 @@
 //! geometry they were placed in. They render where they are; reading the edit ([`migrate`], from
 //! `initial_edit`/`edit_for`) and saving it move them into `keepouts` through that geometry, so they
 //! land exactly where they were (`a_migrated_keepout_lands_where_it_was`) and then follow later turns
-//! and crops. `siftshot keepouts migrate` writes that for a folder on request.
+//! and crops. `shotseer keepouts migrate` writes that for a folder on request.
 //!
 //! The maps, for a photo of upright aspect `a` (width / height):
 //! - a quarter turn clockwise: centre (x, y) → (1 − y, x), radii swapped (the long edge is the same),

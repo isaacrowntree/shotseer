@@ -1,12 +1,12 @@
 //! External tools behind one contract (ADR 0021, docs/tools/contract.md): clean-backdrop and the
-//! owner's other tools stay standalone programs; Siftshot finds them, reads `describe`, builds a
+//! owner's other tools stay standalone programs; Shotseer finds them, reads `describe`, builds a
 //! panel from the parameter schema, runs them over a selection ([`runner`]) and records which
-//! outputs came from which photo ([`outputs`]). `siftshot tools check` is the conformance test
+//! outputs came from which photo ([`outputs`]). `shotseer tools check` is the conformance test
 //! ([`check`]). Python tools install through the `uv` component, pinned to a git revision
 //! ([`install`]).
 //!
-//! Where tools come from, in order: the ones Siftshot installed (components folder), the known
-//! ones found on PATH (a user's own `uv tool install`), and under a test, `SIFTSHOT_TEST_TOOLS`
+//! Where tools come from, in order: the ones Shotseer installed (components folder), the known
+//! ones found on PATH (a user's own `uv tool install`), and under a test, `SHOTSEER_TEST_TOOLS`
 //! (a JSON list of `{ "id", "command": [...] }`). Any command can also be given by path.
 
 pub mod check;
@@ -21,7 +21,7 @@ pub mod schema;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-/// A tool Siftshot knows how to install: its repository and the revision this Siftshot was tested with.
+/// A tool Shotseer knows how to install: its repository and the revision this Shotseer was tested with.
 #[derive(Debug, Clone, Copy)]
 pub struct Known {
     pub id: &'static str,
@@ -43,7 +43,7 @@ pub struct Known {
     pub model_size: u64,
 }
 
-/// The tools Siftshot offers to install.
+/// The tools Shotseer offers to install.
 pub const KNOWN: &[Known] = &[
     Known {
         id: "clean-backdrop",
@@ -66,7 +66,7 @@ pub const KNOWN: &[Known] = &[
         kinds: &["clip"],
         exe: "focalcut",
         repo: "https://github.com/isaacrowntree/focalcut",
-        // focalcut branch siftshot-contract (contract v1), not pushed yet: bump to the pushed commit.
+        // focalcut branch shotseer-contract (contract v1), not pushed yet: bump to the pushed commit.
         rev: "6e65078219aeeaddd2b573af2a086b1112a43d03",
         // Subject clips (SAM 3) need torch + transformers; timelines need neither.
         nvidia_extra: Some("sam"),
@@ -85,7 +85,7 @@ pub fn known(id: &str) -> Option<&'static Known> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "lowercase", rename = "ToolSource")]
 pub enum Source {
-    /// Installed by Siftshot into its components folder.
+    /// Installed by Shotseer into its components folder.
     Installed,
     /// Found on PATH.
     Path,
@@ -116,9 +116,9 @@ struct TestTool {
     env: std::collections::BTreeMap<String, String>,
 }
 
-/// `SIFTSHOT_TEST_TOOLS`: tools for a test, never the real ones.
+/// `SHOTSEER_TEST_TOOLS`: tools for a test, never the real ones.
 fn test_tools() -> Option<Vec<Tool>> {
-    let p = std::env::var_os("SIFTSHOT_TEST_TOOLS")?;
+    let p = std::env::var_os("SHOTSEER_TEST_TOOLS")?;
     let list: Vec<TestTool> = std::fs::read(&p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     Some(list.into_iter().map(|t| Tool { id: t.id, command: t.command, env: t.env.into_iter().collect(), source: Source::Given }).collect())
 }

@@ -1,0 +1,37 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-render 1  "render " 
+.SH NAME
+shotseer\-render \- Render a photo with its edit (or, with \-\-suggested, its suggestion applied) to a JPEG, to check it
+.SH SYNOPSIS
+\fBshotseer render\fR [\fB\-\-suggested\fR] [\fB\-\-size\fR] [\fB\-\-camera\-picture\fR] [\fB\-\-check\fR] [\fB\-\-hdr\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fB\-\-out\fR> <\fIFILE\fR> 
+.SH DESCRIPTION
+Render a photo with its edit (or, with \-\-suggested, its suggestion applied) to a JPEG, to check it
+.SH OPTIONS
+.TP
+\fB\-\-suggested\fR
+With the photo\*(Aqs suggested edit applied
+.TP
+\fB\-\-out\fR \fI<OUT>\fR
+The JPEG to write
+.TP
+\fB\-\-size\fR \fI<SIZE>\fR [default: 1600]
+Long edge, px
+.TP
+\fB\-\-camera\-picture\fR
+Start from the camera\*(Aqs own JPEG instead of developing the raw\*(Aqs sensor data (to compare; Settings `develop_from_raw` sets the default)
+.TP
+\fB\-\-check\fR
+Also check the face keep\-outs (always with \-\-suggested)
+.TP
+\fB\-\-hdr\fR
+Write an HDR JPEG (ADR 0029): the SDR picture with a gain map, so HDR screens show the raw\*(Aqs lights above white (at the edit\*(Aqs HDR amount). A photo with nothing above white, or not developed from its raw, stays a plain JPEG
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fIFILE\fR>
+The photo

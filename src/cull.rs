@@ -136,11 +136,11 @@ impl Default for Options {
     }
 }
 
-/// UI tests only: `SIFTSHOT_TEST_CULL_DELAY_MS` slows every photo's measurement by that much, so a
+/// UI tests only: `SHOTSEER_TEST_CULL_DELAY_MS` slows every photo's measurement by that much, so a
 /// test can act while a day is still being analysed (R9 in docs/research/ui-review-2026-11-26.md).
 fn test_delay() {
     static MS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    let ms = *MS.get_or_init(|| std::env::var("SIFTSHOT_TEST_CULL_DELAY_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(0));
+    let ms = *MS.get_or_init(|| std::env::var("SHOTSEER_TEST_CULL_DELAY_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(0));
     if ms > 0 {
         std::thread::sleep(std::time::Duration::from_millis(ms));
     }
@@ -160,7 +160,7 @@ pub fn measure_with(path: &Path, engine: Option<&Engine>) -> Option<Signals> {
     // A face engine's request that failed even after retrying leaves the faces unmeasured (None),
     // never "no faces": the photo is then measured again on the next pass.
     let not_measured = |what: &str, e: anyhow::Error| {
-        tracing::warn!("siftshot: {what} of {} not measured, will try again: {e:#}", path.display());
+        tracing::warn!("shotseer: {what} of {} not measured, will try again: {e:#}", path.display());
     };
     let mut faces = engine.and_then(|e| e.analyse(path, &big).map_err(|e| not_measured("faces", e)).ok());
     let img = crate::preview::fit(big, 1024);
@@ -691,7 +691,7 @@ fn cache_key(p: &Path) -> String {
 
 impl Cache {
     pub fn path() -> PathBuf {
-        dirs::cache_dir().unwrap_or_else(|| PathBuf::from(".")).join("siftshot").join("cull-v5.json") // v5: eye-region sharpness
+        dirs::cache_dir().unwrap_or_else(|| PathBuf::from(".")).join("shotseer").join("cull-v5.json") // v5: eye-region sharpness
     }
     pub fn load() -> Cache {
         Self::load_from(&Self::path())

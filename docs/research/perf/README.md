@@ -13,7 +13,7 @@ cargo xtask perf --check              # also fail if a budget is missed by more 
 cargo xtask perf --only bench,cull    # parts: bench, cull, search, ingest, video, app
 cargo xtask perf --runs 5 --ai        # more runs; --ai links the installed AI model in (indexing runs during the app runs)
 cargo xtask perf --reuse              # keep the benches' last results (target: the app part again)
-cargo xtask perf --clean              # detach and delete the disk image and scratch ($SIFTSHOT_PERF_DIR, default <temp>/siftshot-perf)
+cargo xtask perf --clean              # detach and delete the disk image and scratch ($SHOTSEER_PERF_DIR, default <temp>/shotseer-perf)
 ```
 
 Not part of `cargo xtask check` or CI (minutes long; shared runners are noisy). Run it before a release on both
@@ -27,7 +27,7 @@ measurement (other worktrees share the machine), but anything else busy on the m
    come from 24 scenes × 3 sharpness variants; bursts of 2–6 frames with mixed sharpness; every file patched in its
    first 4 KB with its shot time and a seed, so its BLAKE3 is unique, and lengthened by up to 4 MB (a hole) so sizes
    differ like real files' (the import's duplicate check compares sizes first). On the Mac the files are APFS clones on
-   sparse disk images in the scratch folder (`$SIFTSHOT_PERF_DIR`, default `<temp>/siftshot-perf`): the library's at
+   sparse disk images in the scratch folder (`$SHOTSEER_PERF_DIR`, default `<temp>/shotseer-perf`): the library's at
    `mnt`, the card's at `mnt-card`, so 2 × 50k shots cost a few GB.
    Windows: a Dev Drive (ReFS block cloning) folder, or `--raw-mb 1`.
 2. **Library benches** (`examples/*.rs`, `--json` output; shared helpers in `examples/perfkit/`):
@@ -39,30 +39,30 @@ measurement (other worktrees share the machine), but anything else busy on the m
      with verify off, on, and with a second destination (T5). Destination on the host disk.
    - `vframe` on a 4K 10-bit 4:2:2 HEVC clip made with ffmpeg (T20).
 3. **The app drives itself** (no WebDriver, so WKWebView and WebView2 run the same scenario):
-   - `SIFTSHOT_PERF=<trace.jsonl>`: Rust (`app/src/perf.rs`) and the frontend (`lib/perf.ts`, `performance.now()` on
+   - `SHOTSEER_PERF=<trace.jsonl>`: Rust (`app/src/perf.rs`) and the frontend (`lib/perf.ts`, `performance.now()` on
      the epoch clock) append named marks. Each view marks when it has rendered (`view:import`, `view:day`, …); every
      thumbnail load is marked by a captured `load` listener. Unset, nothing runs: no plugin, no IPC, no listener, the
      scenario code (`lib/perfscript.ts`) is never loaded.
-   - `SIFTSHOT_PERF_SCRIPT=card`: boot, 10 s idle with the library open (T15, T21), then the driver attaches the card's
+   - `SHOTSEER_PERF_SCRIPT=card`: boot, 10 s idle with the library open (T15, T21), then the driver attaches the card's
      disk image (a real mount, which DiskArbitration reports; T1 runs from the moment the mount point changes volume) where
-     `SIFTSHOT_CARD_ROOTS` points (elsewhere: renames a folder into place), import preview, first thumbnail (T2), viewport (T3), then pages
+     `SHOTSEER_CARD_ROOTS` points (elsewhere: renames a folder into place), import preview, first thumbnail (T2), viewport (T3), then pages
      through the grid as fast as thumbnails arrive (T4).
-   - `SIFTSHOT_PERF_SCRIPT=day`: open the 3,000-shot day (T8), wait for its cull, loupe cold open, next ×100 and prev ×100
+   - `SHOTSEER_PERF_SCRIPT=day`: open the 3,000-shot day (T8), wait for its cull, loupe cold open, next ×100 and prev ×100
      at up to 10/s, each step timed to the 2560 px frame decoded (T6), zoom to 100% ×5 (T7), held Shift+P across 50
      frames (main-thread cost per mark, T8), 10 s auto-scroll from `requestAnimationFrame` gaps (T9), then (10k, 50k)
      three more days and the library home (T17/T18). Memory peak over the day and loupe part is T16.
    - Each run gets a fresh home folder (empty thumbnail and cull caches, its own WebKit data; ffmpeg linked in) and a
-     freshly re-attached disk image. Under `SIFTSHOT_PERF` only, the window is kept on top, WebKit's background
+     freshly re-attached disk image. Under `SHOTSEER_PERF` only, the window is kept on top, WebKit's background
      throttling is off (`backgroundThrottling: disabled`: a hidden page or a locked screen would otherwise suspend its
      timers) and the display kept awake (`caffeinate`). A locked screen draws no frames and WebKit holds back its image
      loads, so the app scenarios wait for the screen to be unlocked (up to 15 minutes) and are otherwise left out
      (`app_skipped` in the results); a frame wait that times out (250 ms) counts as a `stall`, and T9 needs none. Each run records whether the screen was
      locked and the load average.
-   - The app is launched with `SIFTSHOT_TEST_INSTANCE=1` and scratch settings (standalone: no sync, Bonjour or tether,
+   - The app is launched with `SHOTSEER_TEST_INSTANCE=1` and scratch settings (standalone: no sync, Bonjour or tether,
      so no Local Network prompt), and the exact process is quit however the run ends.
    - Memory: every 250 ms, the app plus every process it is responsible for (macOS: WebKit WebContent, Networking and
      GPU helpers via `responsibility_get_pid_responsible_for_pid`; physical footprint, as Activity Monitor) or, on
-     Windows, Siftshot.exe and its descendants (WebView2), private bytes.
+     Windows, Shotseer.exe and its descendants (WebView2), private bytes.
 4. **Results**: `results/<date>-<host>-<size>.json` (commit, machine, every metric as median/min/max over the runs,
    each bench's raw output, per-run metrics), a row below, and a table on stderr.
 
@@ -78,7 +78,7 @@ measurement (other worktrees share the machine), but anything else busy on the m
 - `thumbs::warm_library` starts 15 s after launch and fills 400 px thumbnails newest day first (the 3,000-shot day is
   the oldest), as in normal use.
 - T22 (accessibility) belongs to stream F's axe checks; the budget is listed so the summary shows it.
-- Windows: the app's caches (`%LOCALAPPDATA%\siftshot`) can't be moved per run, so thumbnails may be warm after the
+- Windows: the app's caches (`%LOCALAPPDATA%\shotseer`) can't be moved per run, so thumbnails may be warm after the
   first run; run it natively on Windows (from WSL the app's trace isn't reachable). `e2e/tests/perf.rs` (real-input
   cross-check) is still to come, after stream T's e2e restructuring.
 
@@ -125,7 +125,7 @@ differs).
 `examples/thumbbench.rs` drives the thumbnail server without the app on a perfcard card (7008×4672 embedded JPEGs,
 35 MB ARWs), in two modes: `baseline` reproduces the server before stream H (one FIFO channel, every size rendered,
 100% zoom re-encoded at 8192, cache keyed by path + size + mtime + width, no memory cache); `new` is
-`siftshot::thumbs` as `app/src/thumbs.rs` runs it (lanes, one worker kept for the loupe, 2 GB cap, 128 MB memory
+`shotseer::thumbs` as `app/src/thumbs.rs` runs it (lanes, one worker kept for the loupe, 2 GB cap, 128 MB memory
 budget). Each scenario starts from an empty cache; 8 workers in both. Three runs per mode on 2,000 shots, median
 (min–max). The machine was shared with other worktrees' builds (load average 30–135 during the runs), so absolute
 times are pessimistic; the ratios are the point. Raw: [results/thumbbench-2026-11-27/](results/thumbbench-2026-11-27/).

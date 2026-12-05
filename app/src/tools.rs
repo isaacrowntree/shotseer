@@ -1,12 +1,12 @@
 //! Tools (ADR 0021): the panel's list (from each tool's `describe`), before/after previews, runs
 //! over the selection (photos or clips) with progress and cancel, installing a known tool, and what
-//! tools made from a photo or clip. The work is `siftshot::tools`; outputs (photos, clips, timelines,
+//! tools made from a photo or clip. The work is `shotseer::tools`; outputs (photos, clips, timelines,
 //! .cube files) are recorded against their originals there.
 
 use crate::prelude::*;
-use siftshot::tools::contract::{Describe, Event, Hardware, Made, Param};
-use siftshot::tools::runner::{self, Cancel, RunArgs};
-use siftshot::tools::{self as t, Source, Tool};
+use shotseer::tools::contract::{Describe, Event, Hardware, Made, Param};
+use shotseer::tools::runner::{self, Cancel, RunArgs};
+use shotseer::tools::{self as t, Source, Tool};
 
 /// This module's commands, joined with every other module's by `every_command!` in main.rs.
 macro_rules! tools_commands {
@@ -133,7 +133,7 @@ pub(crate) async fn tools_list() -> Res<Vec<ToolInfo>> {
             }
         }
         // Known tools not here (never under a test: tests list their own).
-        if std::env::var_os("SIFTSHOT_TEST_TOOLS").is_none() {
+        if std::env::var_os("SHOTSEER_TEST_TOOLS").is_none() {
             for k in t::KNOWN.iter().filter(|k| !avail.iter().any(|a| a.id == k.id)) {
                 out.push(info_of(None, None, None, Some(k)));
             }
@@ -157,7 +157,7 @@ fn lookup(id: &str) -> Res<(Tool, Describe)> {
 
 fn params_of(d: &Describe, json: &str) -> serde_json::Map<String, serde_json::Value> {
     let given = serde_json::from_str::<serde_json::Value>(json).ok().and_then(|v| v.as_object().cloned()).unwrap_or_default();
-    siftshot::tools::contract::clean_params(d, &given)
+    shotseer::tools::contract::clean_params(d, &given)
 }
 
 /// A before/after preview of one photo with these parameters, as a data URL.
@@ -296,7 +296,7 @@ pub(crate) fn tool_cancel() {
 #[tauri::command]
 #[specta::specta]
 pub(crate) fn tool_install(app: AppHandle, tool: String) -> Res<()> {
-    let k = t::known(&tool).ok_or_else(|| Problem::said(format!("Siftshot doesn't know a tool called {tool}")))?;
+    let k = t::known(&tool).ok_or_else(|| Problem::said(format!("Shotseer doesn't know a tool called {tool}")))?;
     let cancel = {
         let mut r = RUNNING.lock().unwrap_or_else(|p| p.into_inner());
         if r.is_some() {
@@ -372,12 +372,12 @@ pub(crate) struct ToolOutputInfo {
 pub(crate) async fn tool_made_from(path: String) -> Res<Vec<ToolOutputInfo>> {
     tauri::async_runtime::spawn_blocking(move || {
         let Some(p) = local_path(&path) else { return Ok(vec![]) };
-        let Some(lib) = siftshot::library::root_of(&p) else { return Ok(vec![]) };
-        let Some(rel) = siftshot::relpath::RelPath::from_abs(&lib, &p) else { return Ok(vec![]) };
+        let Some(lib) = shotseer::library::root_of(&p) else { return Ok(vec![]) };
+        let Some(rel) = shotseer::relpath::RelPath::from_abs(&lib, &p) else { return Ok(vec![]) };
         let mut out: Vec<ToolOutputInfo> = t::outputs::made_from(&lib, rel.as_str())
             .into_iter()
             .map(|l| {
-                let abs = siftshot::relpath::RelPath::parse(&l.output).map(|r| r.to_abs(&lib)).unwrap_or_else(|_| lib.join(&l.output));
+                let abs = shotseer::relpath::RelPath::parse(&l.output).map(|r| r.to_abs(&lib)).unwrap_or_else(|_| lib.join(&l.output));
                 ToolOutputInfo {
                     name: abs.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(),
                     exists: abs.exists(),

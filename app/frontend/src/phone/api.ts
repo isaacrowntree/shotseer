@@ -4,7 +4,7 @@
 // pairing changes (paired again, revoked, forgotten), so nothing of one pairing outlives it.
 import { normaliseCode } from "./logic";
 
-const KEY = "siftshot.token";
+const KEY = "shotseer.token";
 
 export interface Shot {
   id: string;
@@ -51,7 +51,7 @@ export function token(): string | null {
 /** Drop the thumbnails the service worker kept (they belong to the pairing that fetched them). */
 export async function dropKept(): Promise<void> {
   try {
-    for (const k of await caches.keys()) if (k.startsWith("siftshot-thumbs")) await caches.delete(k);
+    for (const k of await caches.keys()) if (k.startsWith("shotseer-thumbs")) await caches.delete(k);
   } catch {
     /* no Cache Storage (an old browser, a private window): nothing kept */
   }
@@ -77,7 +77,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   try {
     r = await fetch(path, { ...init, headers: { ...(init.headers ?? {}), ...(t ? { authorization: `Bearer ${t}` } : {}), "content-type": "application/json" }, cache: "no-store" });
   } catch {
-    throw new Offline("Can't reach the computer. Is Siftshot open, and is this phone on the same Wi-Fi?");
+    throw new Offline("Can't reach the computer. Is Shotseer open, and is this phone on the same Wi-Fi?");
   }
   const body = await r.json().catch(() => ({}));
   if (r.status === 401) {

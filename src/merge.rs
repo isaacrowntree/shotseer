@@ -316,7 +316,7 @@ pub fn move_file(from: &Path, to: &Path, verify: bool) -> Result<()> {
         return Ok(());
     }
     let md = std::fs::metadata(from)?;
-    let tmp = to.with_file_name(format!(".{}.siftshot-part", crate::util::name(to)));
+    let tmp = to.with_file_name(format!(".{}.shotseer-part", crate::util::name(to)));
     std::fs::copy(from, &tmp).with_context(|| format!("copying {}", from.display()))?;
     let _ = verify; // a move deletes the source: always checked by checksum
     if std::fs::metadata(&tmp)?.len() != md.len() || hash_file(&tmp)? != hash_file(from)? {
@@ -362,7 +362,7 @@ pub fn execute(plan: MergePlan, o: &MergeOptions, catalog: Option<&Path>, progre
     std::fs::create_dir_all(&state)?;
     let log_path = state.join(format!("merge-{}.tsv", chrono::Local::now().format("%Y%m%d-%H%M%S")));
     let mut log = std::io::BufWriter::new(std::fs::File::create(&log_path)?);
-    writeln!(log, "# siftshot merge log: from<TAB>to. Undo with: siftshot merge --undo \"{}\"", log_path.display())?;
+    writeln!(log, "# shotseer merge log: from<TAB>to. Undo with: shotseer merge --undo \"{}\"", log_path.display())?;
     if let (Some(c), Some(b)) = (catalog, &backup) {
         writeln!(log, "# catalog\t{}\t{}", c.display(), b.display())?;
     }
@@ -508,7 +508,7 @@ pub fn undo(log: &Path) -> Result<(usize, Vec<(PathBuf, String)>)> {
             Err(e) => errors.push((t.clone(), format!("{e:#}"))),
         }
     }
-    // The log lives in `<library>/.siftshot/`.
+    // The log lives in `<library>/.shotseer/`.
     if let Some(library) = log.parent().filter(|d| d.file_name().is_some_and(|n| n == STATE_DIR)).and_then(Path::parent)
         && !forget.is_empty()
         && let Err(e) = crate::library::forget(library, &forget)
@@ -536,7 +536,7 @@ pub fn undo(log: &Path) -> Result<(usize, Vec<(PathBuf, String)>)> {
     Ok((n, errors))
 }
 
-/// A past tidy-up, from its log in `<library>/.siftshot/merge-*.tsv`.
+/// A past tidy-up, from its log in `<library>/.shotseer/merge-*.tsv`.
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
 pub struct MergeLog {
     pub log: String,

@@ -7,7 +7,7 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
-const DISMISSED = "siftshot.installDismissed";
+const DISMISSED = "shotseer.installDismissed";
 
 export const pwa = $state({
   /** A new build took over: the page offers a reload (never forces one mid-share). */

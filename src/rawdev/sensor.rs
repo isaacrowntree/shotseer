@@ -4,7 +4,7 @@
 //! Canon CR2/CR3, Fujifilm RAF, Panasonic RW2, Olympus ORF, Pentax PEF, Samsung SRW and DNG).
 //!
 //! What it gives, [`Mosaic`], is what the in-house decoder gave before, sample for sample on Sony's
-//! ARWs: the develop ([`super::demosaic`], [`super::fit`]) is Siftshot's. Sony's M and S sizes come
+//! ARWs: the develop ([`super::demosaic`], [`super::fit`]) is Shotseer's. Sony's M and S sizes come
 //! as linear RGB ([`Mosaic::rgb`]: no demosaic), and so do Fujifilm's X-Trans raws, demosaiced by
 //! LightCraft's `craft-develop` ([`xtrans`]). Anything else that isn't one sample per pixel on a 2×2
 //! Bayer pattern with square pixels (linear DNGs, Foveon, the F828's four colours) is refused, and so
@@ -163,7 +163,7 @@ pub(crate) fn mosaic(mut r: craft_raw::RawImage) -> Option<Mosaic> {
 /// An X-Trans raw (Fujifilm's 6×6 pattern) as linear RGB: craft-develop's sensor stage (levels, the as-shot
 /// white balance applied before its X-Trans demosaic and taken off again after, the camera's default crop),
 /// handed over like Sony's M and S sizes ([`Mosaic::rgb`]): the develop levels it and applies the white
-/// balance; the camera match and everything after are Siftshot's as for any raw.
+/// balance; the camera match and everything after are Shotseer's as for any raw.
 fn xtrans(r: &craft_raw::RawImage) -> Option<Mosaic> {
     use craft_develop::sensor::{RawDevelopExt, demosaic::Method};
     if (r.pixel_aspect - 1.0).abs() > 0.01 {
@@ -178,7 +178,7 @@ fn xtrans(r: &craft_raw::RawImage) -> Option<Mosaic> {
     if !wb.iter().all(|v| v.is_finite() && *v > 0.1 && *v < 10.0) {
         return None;
     }
-    // Without OpcodeList3: craft-develop would lay the file's lens warp on the picture here, and Siftshot's
+    // Without OpcodeList3: craft-develop would lay the file's lens warp on the picture here, and Shotseer's
     // lens step (from the same opcodes, `lens::exif::corrections`) would lay it again.
     let mut r = r.clone();
     r.opcodes.list3.clear();

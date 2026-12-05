@@ -1,5 +1,5 @@
 <script lang="ts">
-  // stream MAC (M16): macOS refused Siftshot access to a card (Privacy › Files & Folders ›
+  // stream MAC (M16): macOS refused Shotseer access to a card (Privacy › Files & Folders ›
   // Removable Volumes). A plain sentence and the way to fix it, until access comes back.
   import { onMount } from "svelte";
   import { commands, events } from "../lib/bindings";
@@ -11,7 +11,7 @@
 </script>
 {#if volume !== null}
   <div class="privacy" role="alert" id="cards-blocked">
-    <span>macOS isn't letting Siftshot read the card{volume ? ` “${volume}”` : ""}. Allow <b>Removable Volumes</b> for Siftshot in System Settings › Privacy & Security › Files & Folders.</span>
+    <span>macOS isn't letting Shotseer read the card{volume ? ` “${volume}”` : ""}. Allow <b>Removable Volumes</b> for Shotseer in System Settings › Privacy & Security › Files & Folders.</span>
     <button class="btn primary" type="button" onclick={() => commands.openPrivacySettings()}>Open Privacy Settings</button>
   </div>
 {/if}

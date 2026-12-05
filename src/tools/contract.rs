@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// The contract version this Siftshot speaks.
+/// The contract version this Shotseer speaks.
 pub const CONTRACT: u32 = 1;
 
 /// `<tool> describe --json`.
@@ -160,7 +160,7 @@ pub enum Event {
         #[serde(default)]
         cancelled: bool,
     },
-    /// An event this Siftshot doesn't know (a later contract addition): ignored.
+    /// An event this Shotseer doesn't know (a later contract addition): ignored.
     #[serde(other)]
     Other,
 }
@@ -244,7 +244,7 @@ pub enum Control {
 
 impl Describe {
     /// The panel's controls in `x-order` (then any others, alphabetically). Properties a front end
-    /// can't draw are left out (and reported by `siftshot tools check`).
+    /// can't draw are left out (and reported by `shotseer tools check`).
     pub fn controls(&self) -> Vec<Param> {
         let Some(props) = self.params.get("properties").and_then(Value::as_object) else { return vec![] };
         let mut keys: Vec<String> = self

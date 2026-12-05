@@ -1,10 +1,10 @@
 //! Where a destination's sign-in token is kept: the OS keychain (macOS Keychain, Windows Credential
-//! Manager, the Secret Service on Linux) through the `keyring` crate. Nothing else in Siftshot
+//! Manager, the Secret Service on Linux) through the `keyring` crate. Nothing else in Shotseer
 //! holds a secret that lets someone act as the user on a website, so this is the one place.
 //!
 //! A computer without a keychain (a Linux box with no Secret Service running) degrades to a file
 //! only the user can read, beside the settings, and the sheet says so (`Stored::File`). Tests and the
-//! UI test never touch the real keychain: they pass a [`FileStore`] (or set `SIFTSHOT_TEST_KEYCHAIN`
+//! UI test never touch the real keychain: they pass a [`FileStore`] (or set `SHOTSEER_TEST_KEYCHAIN`
 //! to a file, read only at the app's and the CLI's edge by [`default_store`]).
 
 use anyhow::{Context, Result};
@@ -13,8 +13,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-/// The keychain's service name for every Siftshot secret.
-pub const SERVICE: &str = "Siftshot";
+/// The keychain's service name for every Shotseer secret.
+pub const SERVICE: &str = "Shotseer";
 
 /// Where a secret ended up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -154,10 +154,10 @@ impl SecretStore for FileStore {
     }
 }
 
-/// The store the app and the CLI use: `SIFTSHOT_TEST_KEYCHAIN=<file>` (tests: never the real
+/// The store the app and the CLI use: `SHOTSEER_TEST_KEYCHAIN=<file>` (tests: never the real
 /// keychain), else the OS keychain with a private file beside the settings as the fallback.
 pub fn default_store() -> Box<dyn SecretStore> {
-    if let Some(f) = std::env::var_os("SIFTSHOT_TEST_KEYCHAIN") {
+    if let Some(f) = std::env::var_os("SHOTSEER_TEST_KEYCHAIN") {
         return Box::new(FileStore::new(PathBuf::from(f)));
     }
     let fallback = crate::config::Settings::path().with_file_name("secrets.json");

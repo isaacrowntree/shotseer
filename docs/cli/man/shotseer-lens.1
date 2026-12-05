@@ -1,0 +1,23 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-lens 1  "lens " 
+.SH NAME
+shotseer\-lens \- Your lens profiles: Adobe .lcp files from a lens maker, for lenses the lens database doesn\*(Aqt know. A matching one corrects before the file\*(Aqs own data and the lens database
+.SH SYNOPSIS
+\fBshotseer lens\fR [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+Your lens profiles: Adobe .lcp files from a lens maker, for lenses the lens database doesn\*(Aqt know. A matching one corrects before the file\*(Aqs own data and the lens database
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH SUBCOMMANDS
+.TP
+shotseer\-lens\-add\-profile(1)
+Add a lens profile (an Adobe .lcp, as lens makers ship them), copied into Shotseer\*(Aqs data folder. It\*(Aqs used for photos taken with that lens: a raw profile when developing from raw, a JPEG one for what the camera rendered
+.TP
+shotseer\-lens\-profiles(1)
+Your lens profiles (numbered), what each covers, and where Shotseer keeps them
+.TP
+shotseer\-lens\-remove\-profile(1)
+Remove a lens profile file (by number or file name). Asks first

@@ -1,0 +1,32 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-people 1  "people " 
+.SH NAME
+shotseer\-people \- People: faces recognised and grouped into persons, all on this computer (see `shotseer people \-\-help`)
+.SH SYNOPSIS
+\fBshotseer people\fR [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+People: faces recognised and grouped into persons, all on this computer (see `shotseer people \-\-help`)
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH SUBCOMMANDS
+.TP
+shotseer\-people\-setup(1)
+Switch People on (answering whether you use shotseer for paid or commercial work: "no" uses ArcFace, whose licence is non\-commercial research use; "yes" uses SFace) or off
+.TP
+shotseer\-people\-index(1)
+Find and group the faces in photos not looked at yet (the app does this in the background)
+.TP
+shotseer\-people\-list(1)
+List the people found, most photographed first
+.TP
+shotseer\-people\-name(1)
+Name a person (by number from `list`, or their current name); an empty name clears it
+.TP
+shotseer\-people\-merge(1)
+Merge people who are the same person into the first one named
+.TP
+shotseer\-people\-forget(1)
+Forget one person (their name, grouping and faces), or with \-\-all every face, vector, crop and name of the library

@@ -1,5 +1,5 @@
 //! Receiving shots while shooting, from one source at a time: the camera's FTP transfer, a camera
-//! on USB, or a phone running Shutterdrop (`siftshot::tether`, `tether::phone`).
+//! on USB, or a phone running Shutterdrop (`shotseer::tether`, `tether::phone`).
 
 use crate::prelude::*;
 
@@ -21,10 +21,10 @@ macro_rules! tether_commands {
         ] $($rest)*)
     };
 }
-use siftshot::config::TetherSource;
-use siftshot::segments::Segment;
-use siftshot::tether::phone::{self, PairingCode, PhoneControl, PhoneInfo, Phones};
-use siftshot::tether::{self, TetherInfo};
+use shotseer::config::TetherSource;
+use shotseer::segments::Segment;
+use shotseer::tether::phone::{self, PairingCode, PhoneControl, PhoneInfo, Phones};
+use shotseer::tether::{self, TetherInfo};
 pub(crate) use tether_commands;
 
 /// The receiver, following the settings: the login applies at once (`tether::Control`), a new port
@@ -116,7 +116,7 @@ fn fail(app: &AppHandle, reason: String) {
 
 /// Under test the receiver listens on loopback only (no Local Network prompt, nothing on the LAN).
 fn loopback_only() -> bool {
-    std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() || !crate::sync::local_network("tether FTP receiver")
+    std::env::var_os("SHOTSEER_TEST_INSTANCE").is_some() || !crate::sync::local_network("tether FTP receiver")
 }
 
 /// Follow the saved setting (called at startup and whenever Settings are saved).
@@ -285,7 +285,7 @@ fn start_phone(app: &AppHandle, s: &Settings, staging: PathBuf, importer: Arc<te
         match phone::advertise(&name, port) {
             Ok(a) => a,
             Err(e) => {
-                tracing::warn!("siftshot: phones can't find this computer over Bonjour: {e:#}");
+                tracing::warn!("shotseer: phones can't find this computer over Bonjour: {e:#}");
                 None
             }
         }
@@ -367,7 +367,7 @@ fn start_usb(app: &AppHandle, s: &Settings) {
     });
 }
 
-/// UI tests only (`SIFTSHOT_TEST_INSTANCE` + `SIFTSHOT_TEST_TETHER=<port>:<user>:<password>`): FTP on
+/// UI tests only (`SHOTSEER_TEST_INSTANCE` + `SHOTSEER_TEST_TETHER=<port>:<user>:<password>`): FTP on
 /// loopback, no USB, whenever the Settings switch turns tethering on (a step switches it on and off,
 /// so the rest of the run isn't tethered). The hook's port (0: one the OS picks, shown by
 /// `tether_info`) is used while the settings keep the default port, and its login while the
@@ -375,20 +375,20 @@ fn start_usb(app: &AppHandle, s: &Settings) {
 /// login and port steps). "New" password gives the hook's password. Phones: on a port the OS
 /// picks (loopback, never advertised) while the settings keep the default phone port.
 fn test_tether_on() -> bool {
-    std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() && std::env::var_os("SIFTSHOT_TEST_TETHER").is_some()
+    std::env::var_os("SHOTSEER_TEST_INSTANCE").is_some() && std::env::var_os("SHOTSEER_TEST_TETHER").is_some()
 }
 fn test_hook() -> Option<(u16, String, String)> {
-    test_tether_on().then(|| parse_test_tether(&std::env::var("SIFTSHOT_TEST_TETHER").unwrap_or_default())).flatten()
+    test_tether_on().then(|| parse_test_tether(&std::env::var("SHOTSEER_TEST_TETHER").unwrap_or_default())).flatten()
 }
 fn test_tether(s: &mut Settings) {
     let Some((port, user, password)) = test_hook() else { return };
     if s.tether.source == TetherSource::Usb {
         s.tether.source = TetherSource::Ftp;
     }
-    if s.tether.port == siftshot::config::TetherSettings::default().port {
+    if s.tether.port == shotseer::config::TetherSettings::default().port {
         s.tether.port = port;
     }
-    if s.tether.phone_port == siftshot::config::TetherSettings::default().phone_port {
+    if s.tether.phone_port == shotseer::config::TetherSettings::default().phone_port {
         s.tether.phone_port = 0;
     }
     if s.tether.password.is_empty() {
@@ -566,16 +566,16 @@ pub(crate) async fn tether_end_segments(app: AppHandle) -> Res<()> {
 pub(crate) async fn segment_rename(app: AppHandle, day: String, number: u32, name: Option<String>, place: Option<String>) -> Res<String> {
     tauri::async_runtime::spawn_blocking(move || {
         let day = local_path(&day).ok_or("Not a local folder.")?;
-        let library = siftshot::library::root_of(&day.join("x")).ok_or("That folder isn't in a siftshot library.")?;
+        let library = shotseer::library::root_of(&day.join("x")).ok_or("That folder isn't in a shotseer library.")?;
         let s = Settings::load();
         // The segment being shot into right now: rename through the receiver, so it stays in step.
         let current = s.tether.segment.as_ref().is_some_and(|c| c.number == number)
             && s.tether.segment_day.as_deref().zip(s.photos.dest.as_ref()).is_some_and(|(r, d)| d.join(r) == day);
         if current && let Ok(imp) = importer(&app.state::<AppState>()) {
             imp.name_segment(name.clone(), place.clone()).map_err(err)?;
-            return Ok(siftshot::segments::find(&day, number).unwrap_or_default().display().to_string());
+            return Ok(shotseer::segments::find(&day, number).unwrap_or_default().display().to_string());
         }
-        siftshot::segments::rename(&library, &day, number, name, place, siftshot::config::lightroom_catalog(&s).as_deref())
+        shotseer::segments::rename(&library, &day, number, name, place, shotseer::config::lightroom_catalog(&s).as_deref())
             .map(|p| p.display().to_string())
             .map_err(err)
     })

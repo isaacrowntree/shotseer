@@ -1,10 +1,10 @@
 {
-  "name": "siftshot-dns-broker",
+  "name": "shotseer-dns-broker",
   "private": true,
   "license": "(MIT OR Apache-2.0)",
   "version": "0.1.0",
   "type": "module",
-  "description": "Places the phone library's DNS records (A/AAAA, ACME TXT) for signed Siftshot installs (ADR 0025)",
+  "description": "Places the phone library's DNS records (A/AAAA, ACME TXT) for signed Shotseer installs (ADR 0025)",
   "scripts": {
     "test": "vitest run",
     "check": "tsc --noEmit",

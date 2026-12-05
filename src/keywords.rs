@@ -3,7 +3,7 @@
 //! hierarchy (`Events|wedding`, `Dance|partner dancing`) so they land in their own branch of
 //! Lightroom's Keyword List. Fewer, better: only tags that describe a good share of the photos,
 //! at most a handful, never hundreds of generic words. Suggestions are switchable per library
-//! (`.siftshot/library-settings.json`).
+//! (`.shotseer/library-settings.json`).
 
 use crate::ml::TagScore;
 use anyhow::Result;
@@ -133,7 +133,7 @@ mod tests {
         let u = of(&k, &["a.jpg".into(), "b.jpg".into(), "c.jpg".into()]);
         assert_eq!(u[0], KeywordUse { keyword: "Portfolio".into(), photos: 2 });
         let d = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(d.path().join(".siftshot")).unwrap();
+        std::fs::create_dir_all(d.path().join(".shotseer")).unwrap();
         assert!(library_settings(d.path()).suggest_keywords, "on by default");
         set_library_settings(d.path(), &LibrarySettings { suggest_keywords: false }).unwrap();
         assert!(!library_settings(d.path()).suggest_keywords);

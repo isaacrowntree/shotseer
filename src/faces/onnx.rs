@@ -23,7 +23,7 @@ pub struct Nets {
     blend: Session,
 }
 
-/// Where the models are: the `face-models` component, else `SIFTSHOT_MODELS` / the models folder.
+/// Where the models are: the `face-models` component, else `SHOTSEER_MODELS` / the models folder.
 fn model(name: &str) -> PathBuf {
     let c = crate::components::dir(crate::components::FACES).join(name);
     if c.is_file() { c } else { crate::ml::models_dir().join(name) }

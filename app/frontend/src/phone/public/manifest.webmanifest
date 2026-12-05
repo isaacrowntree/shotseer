@@ -1,7 +1,7 @@
 {
-  "name": "Siftshot",
-  "short_name": "Siftshot",
-  "description": "Your Siftshot library on this phone: browse and share",
+  "name": "Shotseer",
+  "short_name": "Shotseer",
+  "description": "Your Shotseer library on this phone: browse and share",
   "id": "/",
   "start_url": "/",
   "scope": "/",

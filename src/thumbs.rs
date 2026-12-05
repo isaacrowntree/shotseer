@@ -495,7 +495,7 @@ pub const DEFAULT_CAP_MB: u64 = 2048;
 pub const DEFAULT_MEM_MB: u64 = 128;
 
 impl Thumbs {
-    /// Caches under `root` (the app: `<cache dir>/siftshot/thumbs`). Anything there from an older layout is
+    /// Caches under `root` (the app: `<cache dir>/shotseer/thumbs`). Anything there from an older layout is
     /// removed in the background (ADR 0001: caches are rebuilt, never migrated).
     pub fn open(root: &Path, cap_bytes: u64, mem_bytes: u64) -> Thumbs {
         let dir = root.join("v5");

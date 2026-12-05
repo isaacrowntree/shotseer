@@ -1,6 +1,6 @@
-# Contributing to siftshot
+# Contributing to shotseer
 
-Contributions are welcome: bug reports, cards and files that siftshot gets wrong, and pull requests alike.
+Contributions are welcome: bug reports, cards and files that shotseer gets wrong, and pull requests alike.
 
 ## What I promise you
 
@@ -17,7 +17,7 @@ Contributions are welcome: bug reports, cards and files that siftshot gets wrong
 - **One change per PR.** A bugfix and a feature in one branch is two PRs.
 - **Run the checks.** `cargo xtask check` (formatting, clippy, svelte-check and every test) must pass; CI runs the
   same on Windows, macOS and Linux.
-- **Add a test for behaviour you change.** Anything that touches the import path needs one: siftshot moves and
+- **Add a test for behaviour you change.** Anything that touches the import path needs one: shotseer moves and
   copies people's only copies of their photos. `src/testkit.rs` builds synthetic cards (real TIFF/JPEG/EXIF
   structures, RAWs with embedded previews, real clips), so tests need no media, network or GPU.
 - **New or updated dependencies** must be under a licence in `deny.toml`'s allow-list (`cargo deny check`);
@@ -25,7 +25,7 @@ Contributions are welcome: bug reports, cards and files that siftshot gets wrong
 - **Change Rust, not the generated files.** `app/frontend/src/lib/bindings.ts` (commands, events, types;
   tauri-specta), `docs/cli/` and `site/cli.html` (clap) are written by the tests (`cargo xtask gen`); CI fails
   if they drift. They never conflict in a merge: `.gitattributes` keeps your branch's copy (the
-  `siftshot-generated` driver, set up in git's config by any `cargo xtask` run), so after merging run
+  `shotseer-generated` driver, set up in git's config by any `cargo xtask` run), so after merging run
   `cargo xtask gen` (it also rewrites the shortcuts page and the notices) and commit the result.
 - **Commands and UI steps are listed per module.** A new Tauri command goes in its module's `<module>_commands!`
   list (a test fails on one that's missing); a new UI test step in its area's `steps` (`e2e/tests/ui/<area>.rs`).
@@ -38,8 +38,8 @@ Contributions are welcome: bug reports, cards and files that siftshot gets wrong
 ## Development setup
 
 ```sh
-git clone https://github.com/isaacrowntree/siftshot
-cd siftshot
+git clone https://github.com/isaacrowntree/shotseer
+cd shotseer
 cargo test                 # the library and CLI: no webview needed
 cargo xtask check          # everything CI runs
 cargo xtask app            # the desktop app for this OS
@@ -51,8 +51,8 @@ Windows, WKWebView on macOS, WebKitGTK 4.1 on Linux); macOS builds need Xcode wi
 
 On a Mac, `./build-mac.sh --check` checks (and offers to install) everything the Mac build needs: the Command Line
 Tools, Xcode's Metal toolchain, Rust, the Tauri CLI, Node + pnpm and CMake. `./build-mac.sh --no-install` then builds
-and signs `target/release/bundle/macos/Siftshot.app` without touching /Applications; plain `./build-mac.sh`
-installs it. It signs with your `~/.siftshot-signing` identity (made on the first run as "Siftshot Local Build"),
+and signs `target/release/bundle/macos/Shotseer.app` without touching /Applications; plain `./build-mac.sh`
+installs it. It signs with your `~/.shotseer-signing` identity (made on the first run as "Shotseer Local Build"),
 so macOS's privacy prompts don't come back after each rebuild. A copy built this way never offers release updates.
 Docker can't build the Mac app (it needs the macOS SDK, the Metal compiler and codesign); it's only for the Linux UI
 test and CLI.
@@ -70,9 +70,9 @@ test and CLI.
 
 ## Licence
 
-siftshot is dual-licensed under MIT OR Apache-2.0. Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in siftshot by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
+shotseer is dual-licensed under MIT OR Apache-2.0. Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in shotseer by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
 
 Please don't paste code from a source with an incompatible licence; in particular, nothing under a
-non-commercial or source-available licence can go into siftshot, however small. That includes model weights
-siftshot downloads (InsightFace models, for example, are non-commercial and are deliberately not used). Facts
+non-commercial or source-available licence can go into shotseer, however small. That includes model weights
+shotseer downloads (InsightFace models, for example, are non-commercial and are deliberately not used). Facts
 about a file format are fine; someone else's implementation of them is not.

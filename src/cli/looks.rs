@@ -1,4 +1,4 @@
-//! `siftshot looks`: Edit's looks from the command line (stream UICLUB, ADR 0028), through the same
+//! `shotseer looks`: Edit's looks from the command line (stream UICLUB, ADR 0028), through the same
 //! library code as the app (`develop::looks`): list them, apply one to photos at an amount (adaptive
 //! ones made per photo with the keep-out and lift checks), save an edit as a look of yours, rename,
 //! delete, favour.
@@ -7,9 +7,9 @@ use crate::cli::out::{self, Code, fail, fail_hint, say};
 use anyhow::Result;
 use schemars::JsonSchema;
 use serde::Serialize;
-use siftshot::develop::autoface::{Check, Fixed};
-use siftshot::develop::history::Tool;
-use siftshot::develop::looks::{self, LookInfo};
+use shotseer::develop::autoface::{Check, Fixed};
+use shotseer::develop::history::Tool;
+use shotseer::develop::looks::{self, LookInfo};
 use std::path::{Path, PathBuf};
 
 /// `looks list --json`.
@@ -67,21 +67,21 @@ fn photo(f: &Path) -> Result<PathBuf> {
     if !f.is_file() {
         return Err(fail(Code::NotFound, format!("{} isn't there", f.display())));
     }
-    if siftshot::library::root_of(f).is_none() {
-        return Err(fail(Code::NotALibrary, format!("{} isn't in a Siftshot library", f.display())));
+    if shotseer::library::root_of(f).is_none() {
+        return Err(fail(Code::NotALibrary, format!("{} isn't in a Shotseer library", f.display())));
     }
-    Ok(siftshot::develop::edit_key(f))
+    Ok(shotseer::develop::edit_key(f))
 }
 
 fn look_of(name: &str) -> Result<LookInfo> {
-    looks::find(name).ok_or_else(|| fail_hint(Code::NotFound, format!("no look called \"{name}\""), "See them with `siftshot looks list`."))
+    looks::find(name).ok_or_else(|| fail_hint(Code::NotFound, format!("no look called \"{name}\""), "See them with `shotseer looks list`."))
 }
 
 fn yours(name: &str) -> Result<LookInfo> {
     match looks::find(name) {
         Some(i) if i.group == looks::LookGroup::Yours => Ok(i),
         Some(_) => Err(fail(Code::Usage, format!("\"{name}\" is a built-in look: only yours can be changed"))),
-        None => Err(fail_hint(Code::NotFound, format!("no look of yours called \"{name}\""), "See them with `siftshot looks list`.")),
+        None => Err(fail_hint(Code::NotFound, format!("no look of yours called \"{name}\""), "See them with `shotseer looks list`.")),
     }
 }
 
@@ -115,7 +115,7 @@ pub fn apply(name: String, files: Vec<PathBuf>, amount: f32, dry_run: bool, yes:
     if !dry_run {
         out::confirm(&format!("Apply \"{}\" to {} photo(s)?", info.name, files.len()), yes)?;
     }
-    let engine = siftshot::faces::Engine::load();
+    let engine = shotseer::faces::Engine::load();
     let (mut done, mut failed) = (vec![], vec![]);
     // One photo at a time: the edits and caches are written per photo.
     for (i, f) in files.iter().enumerate() {
@@ -123,7 +123,7 @@ pub fn apply(name: String, files: Vec<PathBuf>, amount: f32, dry_run: bool, yes:
         let r = if dry_run {
             looks::make(f, &info.id, looks::Mode::Full, engine.as_ref()).map(|m| {
                 let after = looks::amount(&m.before, &m.edit, amount);
-                LookRow { file: m.file, what: siftshot::develop::history::describe(&m.before, &after), check: m.check, fixed: m.fixed }
+                LookRow { file: m.file, what: shotseer::develop::history::describe(&m.before, &after), check: m.check, fixed: m.fixed }
             })
         } else {
             looks::apply(f, &info.id, amount, engine.as_ref()).map(|a| LookRow {
@@ -178,7 +178,7 @@ fn tools_of(list: &str) -> Result<Vec<Tool>> {
 pub fn save(name: String, from: PathBuf, tools: String, dry_run: bool) -> Result<()> {
     let from = photo(&from)?;
     let tools = tools_of(&tools)?;
-    let edit = siftshot::develop::effective_edit(&from);
+    let edit = shotseer::develop::effective_edit(&from);
     let look = if dry_run {
         LookInfo {
             id: format!("yours:{}", name.trim()),

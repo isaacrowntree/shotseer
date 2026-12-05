@@ -11,8 +11,8 @@
 //! In both, passive mode must hand the camera the address it actually reached (never 0.0.0.0, or
 //! the Wi-Fi address on the USB link), and only that camera may open the data connection.
 
-use siftshot::config::{Settings, TetherSettings};
-use siftshot::tether;
+use shotseer::config::{Settings, TetherSettings};
+use shotseer::tether;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -166,11 +166,11 @@ impl Camera {
 fn raw(taken: &str, seed: &str) -> Vec<u8> {
     let mut payload = seed.repeat(2000).into_bytes();
     payload.extend(std::iter::repeat_n(0xA5u8, 4 << 20)); // a few MB, so transfers take several reads
-    siftshot::testkit::raw_bytes(taken, None, &payload)
+    shotseer::testkit::raw_bytes(taken, None, &payload)
 }
 
 fn jpeg(taken: &str, seed: &str) -> Vec<u8> {
-    siftshot::testkit::jpeg_bytes(taken, seed.repeat(500).as_bytes())
+    shotseer::testkit::jpeg_bytes(taken, seed.repeat(500).as_bytes())
 }
 
 fn staged(staging: &Path) -> Vec<String> {

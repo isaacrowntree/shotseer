@@ -1,8 +1,8 @@
 //! Subjects marked by hand (stream AIEDIT): the owner pinpoints one to N subjects on a photo in the
 //! loupe or Edit view, when the subject isn't obvious to a face detector. Kept per photo in
-//! `.siftshot/subjects.json` (a registered store, ADR 0020), in the coordinates of the cropped output
+//! `.shotseer/subjects.json` (a registered store, ADR 0020), in the coordinates of the cropped output
 //! at the time they were marked, with that geometry; read back through today's geometry, so they
-//! survive crop and straighten changes. Marked subjects win over detected faces in `siftshot look`
+//! survive crop and straighten changes. Marked subjects win over detected faces in `shotseer look`
 //! and `suggest-edit --auto`.
 
 use super::Geometry;
@@ -63,7 +63,7 @@ fn save(lib: &Path, m: &Map) -> Result<()> {
 
 /// The library and the shot's key (`edit_key`) of a photo.
 pub(crate) fn key_of(file: &Path) -> Result<(PathBuf, String)> {
-    let root = crate::library::root_of(file).context("not in a Siftshot library")?;
+    let root = crate::library::root_of(file).context("not in a Shotseer library")?;
     let key = super::edit_key(file);
     let rel = RelPath::from_abs(&root, &key).context("not inside its library")?;
     Ok((root, rel.as_str().to_string()))

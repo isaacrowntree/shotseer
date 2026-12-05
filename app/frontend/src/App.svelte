@@ -49,7 +49,7 @@
 
   let loupe = $state<ReturnType<typeof Loupe>>();
   let main: HTMLElement;
-  onMount(() => { app.boot().catch((e) => (window as any).__siftshotErrors?.push(problemText(e, "start Siftshot"))); });
+  onMount(() => { app.boot().catch((e) => (window as any).__shotseerErrors?.push(problemText(e, "start Shotseer"))); });
   // A new page starts at the top; the same page changing in place (a tethered batch) keeps its scroll (R7).
   const page = $derived.by(() => {
     const v = app.view;

@@ -1,4 +1,4 @@
-// Siftshot phone library's service worker (ADR 0025; ideas from Rampset's, docs/research/pwa-from-rampset.md).
+// Shotseer phone library's service worker (ADR 0025; ideas from Rampset's, docs/research/pwa-from-rampset.md).
 //
 // - The app's shell (its page, scripts, styles, icons, launch screens) is cached whole at install,
 //   in a cache named after the build (`VERSION`, stamped by vite.phone.config.ts with the list of
@@ -16,8 +16,8 @@
 //   computer every time, untouched, so a revoke takes effect and sharing gets exactly its file.
 const VERSION = "dev";
 const PRECACHE = /*PRECACHE*/ [];
-const SHELL = `siftshot-shell-${VERSION}`;
-const THUMBS = "siftshot-thumbs-v2";
+const SHELL = `shotseer-shell-${VERSION}`;
+const THUMBS = "shotseer-thumbs-v2";
 const THUMBS_MAX = 1500;
 const NETWORK_TIMEOUT_MS = 4000;
 const CORE = ["/", "/manifest.webmanifest", "/icon-180.png", "/icon-192.png", "/icon-512.png"];
@@ -30,7 +30,7 @@ self.addEventListener("install", (e) => {
 self.addEventListener("activate", (e) => {
   e.waitUntil(
     (async () => {
-      for (const k of await caches.keys()) if (k.startsWith("siftshot-") && k !== SHELL && k !== THUMBS) await caches.delete(k);
+      for (const k of await caches.keys()) if (k.startsWith("shotseer-") && k !== SHELL && k !== THUMBS) await caches.delete(k);
       // The page's request starts while the worker boots (Safari 15.4+, Chrome).
       await self.registration?.navigationPreload?.enable().catch(() => {});
       await self.clients.claim();

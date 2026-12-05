@@ -28,7 +28,7 @@ each (ts-rs's files and specta's copy in the bindings), which can disagree (rena
 3. **Serde phases on.** A type that deserialises differently (fields with `#[serde(default)]` or
    `Option`s may be missing) is exported as `X_Serialize` and `X_Deserialize`; command arguments take
    the deserialise shape, results and `lib/types.ts` (what the UI uses) the serialise shape.
-4. **Floats are `number`** (`enable_lossless_floats`; siftshot never sends NaN or infinity), and
+4. **Floats are `number`** (`enable_lossless_floats`; shotseer never sends NaN or infinity), and
    64-bit integers are `number` (`dangerously_cast_bigints_to_number`: sizes and counts stay far below
    2^53), as they were under ts-rs.
 5. **Generation runs in the app's tests**, so it needs the app to build: natively on Windows, macOS and

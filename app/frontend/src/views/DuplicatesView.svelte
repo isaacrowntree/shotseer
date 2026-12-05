@@ -1,7 +1,7 @@
 <script lang="ts">
   // Stream G (G-X3): the same photo in several places. Exact copies across the library, other
   // libraries plugged in and the cards in; look-alikes inside the library (with the AI). Show me and
-  // Keep the best only: Siftshot never deletes a copy (rejects go to the Trash only from their button).
+  // Keep the best only: Shotseer never deletes a copy (rejects go to the Trash only from their button).
   import { app } from "../lib/state.svelte";
   import { say, problemText } from "../lib/messages.svelte";
   import { commands } from "../lib/bindings";
@@ -35,7 +35,7 @@
 {#if error}<div class="empty"><h2>Couldn't look for duplicates</h2><p>{error}</p><button class="btn primary" type="button" onclick={() => app.back()}>Back</button></div>
 {:else if !res}<div class="loading"><div class="spinner"></div>Comparing photos in your library{app.cards.length ? " and on the card" : ""}…</div>
 {:else}
-  <p class="scope">Looked in {res.places.join(", ")}. Siftshot only shows copies; it never deletes one.</p>
+  <p class="scope">Looked in {res.places.join(", ")}. Shotseer only shows copies; it never deletes one.</p>
   {#if !res.exact.length && !res.near.length}<div class="empty"><h2>No duplicates</h2><p>Every photo is in one place.</p><button class="btn primary" type="button" onclick={() => app.back()}>Back</button></div>{/if}
   <div class="groups">
     {#each res.exact as g (g.files[0])}
@@ -52,7 +52,7 @@
         </ul>
       </section>
     {/each}
-    {#if !res.near_available}<p class="scope">With the AI download, Siftshot also finds look-alikes (the same moment shot twice, the phone's copy of a camera shot).</p>{/if}
+    {#if !res.near_available}<p class="scope">With the AI download, Shotseer also finds look-alikes (the same moment shot twice, the phone's copy of a camera shot).</p>{/if}
     {#each res.near as g, k (k)}
       <section class="group">
         <h2>Look-alikes <span class="num">{plural(g.shots.length, "photo")} · {Math.round(g.similarity * 100)}% alike</span>

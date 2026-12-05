@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Hardened-runtime exceptions for Shotseer.app (cargo xtask package, ADR 0013). Not sandboxed, so
+     network, cards, USB cameras (ImageCaptureCore talks to the system's camera daemon) and child
+     processes (ffmpeg) need nothing here; WebKit's JavaScript JIT runs in WebKit's own processes and
+     MLX compiles Metal kernels through the system's Metal compiler service. -->
+<plist version="1.0">
+<dict>
+  <!-- ONNX Runtime is a downloaded component (libonnxruntime.dylib from PyPI, signed by its
+       publisher or not at all): loading it into a hardened process needs library validation off.
+       It is the Mac's AI fallback (SHOTSEER_EP=onnx) and the face models' runtime. -->
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+</dict>
+</plist>

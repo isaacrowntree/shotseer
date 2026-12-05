@@ -467,7 +467,7 @@ pub fn fuse(seen: &Seen, img: &RgbImage) -> Vec<Head> {
 /// face engine `engine`'s detector. None when neither can look.
 pub fn look(img: &RgbImage, engine: Option<&super::Engine>) -> Option<Seen> {
     #[cfg(target_os = "macos")]
-    if !matches!(std::env::var("SIFTSHOT_FACES").as_deref(), Ok("onnx") | Ok("off")) && super::vision::available() {
+    if !matches!(std::env::var("SHOTSEER_FACES").as_deref(), Ok("onnx") | Ok("off")) && super::vision::available() {
         let mut all: Option<Seen> = None;
         for q in 0..4u8 {
             let s = super::vision::people(&turn(img, q), q == 0).ok()?.unturned(q);

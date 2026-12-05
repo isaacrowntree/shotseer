@@ -1,0 +1,82 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH shotseer-publish-nexxara-upload 1  "upload " 
+.SH NAME
+shotseer\-publish\-nexxara\-upload \- Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable. With \-\-replace, photos already in the gallery (by Shotseer\*(Aqs record of what it sent, else by file name) whose file changed (a new edit) take over their gallery photo instead of arriving as new ones; unchanged ones are skipped
+.SH SYNOPSIS
+\fBshotseer publish nexxara upload\fR [\fB\-\-edition\fR] [\fB\-\-server\fR] [\fB\-\-picks\fR] [\fB\-\-send\fR] [\fB\-\-no\-time\fR] [\fB\-\-no\-keywords\fR] [\fB\-\-share\-names\fR] [\fB\-\-no\-quality\fR] [\fB\-\-no\-faces\fR] [\fB\-\-no\-captions\fR] [\fB\-\-no\-ai\fR] [\fB\-\-watermark\fR] [\fB\-\-resume\fR] [\fB\-\-bracket\fR] [\fB\-\-brackets\fR] [\fB\-\-replace\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIFILES\fR] 
+.SH DESCRIPTION
+Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable. With \-\-replace, photos already in the gallery (by Shotseer\*(Aqs record of what it sent, else by file name) whose file changed (a new edit) take over their gallery photo instead of arriving as new ones; unchanged ones are skipped
+.SH OPTIONS
+.TP
+\fB\-\-edition\fR \fI<ID>\fR
+The gallery\*(Aqs id (from `destinations`)
+.TP
+\fB\-\-server\fR \fI<URL>\fR
+Nexxara\*(Aqs address (default: Settings, else production)
+.TP
+\fB\-\-picks\fR \fI<DIR>\fR
+Also the photos picked under this folder (a day, a segment or a library)
+.TP
+\fB\-\-send\fR \fI<SEND>\fR [default: original]
+What goes: original (as it is; a RAW as its JPEG, else rendered), full (rendered with its edit), web (2560 px)
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+original
+.IP \(bu 2
+full
+.IP \(bu 2
+web
+.RE
+.TP
+\fB\-\-no\-time\fR
+Don\*(Aqt send the capture time
+.TP
+\fB\-\-no\-keywords\fR
+Don\*(Aqt send keywords
+.TP
+\fB\-\-share\-names\fR
+Send the names of the people in each photo (People; off unless asked for)
+.TP
+\fB\-\-no\-quality\fR
+Don\*(Aqt send quality scores
+.TP
+\fB\-\-no\-faces\fR
+Don\*(Aqt send face counts and boxes
+.TP
+\fB\-\-no\-captions\fR
+Don\*(Aqt send titles and captions
+.TP
+\fB\-\-no\-ai\fR
+Don\*(Aqt let Nexxara\*(Aqs AI describe what Shotseer didn\*(Aqt send
+.TP
+\fB\-\-watermark\fR
+Lay your watermarks that are on (`shotseer watermark list`) on the JPEGs Shotseer renders (full, web; an original goes as it is)
+.TP
+\fB\-\-resume\fR \fI<JOB>\fR
+Carry on with an interrupted upload (its id from `jobs` or the end of the run)
+.TP
+\fB\-\-bracket\fR \fI<NAME>\fR
+Put every photo in this bracket in the gallery (photos named in \-\-brackets go in theirs)
+.TP
+\fB\-\-brackets\fR \fI<MANIFEST>\fR
+A JSON object of file → bracket name (or {"name", "key", "order"}) deciding each photo\*(Aqs bracket; its files are uploaded too. Relative paths are from the manifest\*(Aqs folder
+.TP
+\fB\-\-replace\fR
+Send a changed photo already in the gallery as a replacement: it keeps its place, id, brackets (unless \-\-bracket/\-\-brackets name one: it moves there) and downloads
+.TP
+\fB\-n\fR, \fB\-\-dry\-run\fR
+Read the gallery and say what would go (new, replace, skip); send nothing
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+[\fIFILES\fR]
+Photos to upload

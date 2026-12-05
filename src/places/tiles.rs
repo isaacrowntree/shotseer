@@ -12,7 +12,7 @@ use std::sync::{Condvar, Mutex};
 
 /// Who is asking, as the policy wants: the app and where to find it, no personal detail.
 pub const USER_AGENT: &str =
-    concat!("Siftshot/", env!("CARGO_PKG_VERSION"), " (desktop photo app; +https://github.com/isaacrowntree/siftshot)");
+    concat!("Shotseer/", env!("CARGO_PKG_VERSION"), " (desktop photo app; +https://github.com/isaacrowntree/shotseer)");
 /// A tile is kept at least this long, whatever the server says (the policy's floor), seconds.
 pub const MIN_KEEP: u64 = 7 * 24 * 3600;
 /// The deepest zoom asked for (OpenStreetMap's standard layer stops at 19).
@@ -55,7 +55,7 @@ pub fn url(template: &str, z: u32, x: u32, y: u32) -> Option<String> {
 pub fn allowed(template: &str) -> bool {
     let rest = template.strip_prefix("https://").or_else(|| template.strip_prefix("http://"));
     let Some(rest) = rest else { return false };
-    if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() {
+    if std::env::var_os("SHOTSEER_TEST_INSTANCE").is_some() {
         let host = rest.split(['/', ':']).next().unwrap_or("");
         return host == "127.0.0.1" || host == "localhost";
     }
@@ -153,9 +153,9 @@ pub fn http_fetch(url: &str, etag: Option<&str>) -> Result<Fetched> {
     r
 }
 
-/// Where tiles are cached: `<cache>/siftshot/map-tiles`.
+/// Where tiles are cached: `<cache>/shotseer/map-tiles`.
 pub fn default_root() -> PathBuf {
-    dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("siftshot").join("map-tiles")
+    dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("shotseer").join("map-tiles")
 }
 
 #[cfg(test)]
@@ -205,9 +205,9 @@ mod tests {
 
     #[test]
     fn the_user_agent_names_the_app_and_nothing_personal() {
-        assert!(USER_AGENT.starts_with("Siftshot/"));
+        assert!(USER_AGENT.starts_with("Shotseer/"));
         assert!(!USER_AGENT.contains('@'), "no email address");
-        assert!(allowed("https://tile.openstreetmap.org/{z}/{x}/{y}.png") || std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some());
+        assert!(allowed("https://tile.openstreetmap.org/{z}/{x}/{y}.png") || std::env::var_os("SHOTSEER_TEST_INSTANCE").is_some());
         assert!(!allowed("file:///etc/{z}"));
     }
 

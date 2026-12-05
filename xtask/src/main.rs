@@ -1,4 +1,4 @@
-//! siftshot's project tasks, the same on Windows, macOS, Linux and WSL: `cargo xtask <task>`.
+//! shotseer's project tasks, the same on Windows, macOS, Linux and WSL: `cargo xtask <task>`.
 //!
 //! ```text
 //! check            fmt, clippy (library, CLI, app), svelte-check, tests: what CI runs
@@ -12,9 +12,9 @@
 //! gen              regenerate every generated file: bindings, CLI docs, shortcuts page, notices (run after a merge)
 //! shortcuts        write site/shortcuts.html from the app's shortcut table (app/frontend/src/lib/keys.ts)
 //! notices          write THIRD_PARTY_NOTICES.md and site/licenses.html (licences of everything shipped)
-//! mac <task…>      run a task on the Mac build host over SSH (address: $SIFTSHOT_MAC or ~/mac)
-//! mac-install      build Siftshot from source on this Mac and install it (what ./build-mac.sh runs)
-//! cli              the release CLI as target/siftshot-cli, signed like the app (one keychain "Always Allow" lasts)
+//! mac <task…>      run a task on the Mac build host over SSH (address: $SHOTSEER_MAC or ~/mac)
+//! mac-install      build Shotseer from source on this Mac and install it (what ./build-mac.sh runs)
+//! cli              the release CLI as target/shotseer-cli, signed like the app (one keychain "Always Allow" lasts)
 //! clean [--dry-run] remove stale build outputs from target/ (also done after every build task)
 //! fuzz <target> [secs]  fuzz one parser (xmp, onnx, media, sync_request) for secs (60); needs cargo-fuzz
 //! perf [--check] [--size 2k|10k|50k]  performance harness: benches + the self-driving app vs docs/research/perf/budgets.toml
@@ -75,7 +75,7 @@ fn main() {
         std::process::exit(1);
     }
     // Builds leave a new copy of every changed unit behind and cargo never removes the old ones (tens of
-    // GB within days): sweep after anything that builds. SIFTSHOT_KEEP_BUILDS=1 turns it off.
+    // GB within days): sweep after anything that builds. SHOTSEER_KEEP_BUILDS=1 turns it off.
     let built = matches!(
         args.first().map(String::as_str),
         Some("check" | "app" | "package" | "e2e" | "gen" | "bindings" | "cli-docs" | "mac-install" | "cli")
@@ -83,7 +83,7 @@ fn main() {
     // A target folder outside this checkout (CARGO_TARGET_DIR) is shared with other checkouts: their
     // fresh units aren't ours to prune, so only an explicit `cargo xtask clean` sweeps it.
     let shared = std::env::var_os("CARGO_TARGET_DIR").is_some_and(|t| Path::new(&t).is_absolute() && !Path::new(&t).starts_with(root()));
-    if built && !shared && std::env::var_os("SIFTSHOT_KEEP_BUILDS").is_none() {
+    if built && !shared && std::env::var_os("SHOTSEER_KEEP_BUILDS").is_none() {
         let _ = sweep(false, false);
     }
 }
@@ -91,7 +91,7 @@ fn main() {
 // ---------- stale build outputs ----------
 
 /// The workspace's own packages: rebuilt on every change, so their old units pile up fastest.
-const OURS: &[&str] = &["siftshot", "siftshot-app", "siftshot-e2e", "xtask"];
+const OURS: &[&str] = &["shotseer", "shotseer-app", "shotseer-e2e", "xtask"];
 /// Our packages: keep units built in the last day, and always the newest 24 (one per test, binary, example…).
 const OURS_DAYS: u64 = 1;
 const OURS_KEEP: usize = 24;
@@ -335,7 +335,7 @@ const GENERATED: &[&str] = &[
 /// tests are a Windows program (WSL runs it; it needs WebView2Loader.dll beside it).
 fn app_tests() -> Result<()> {
     let mut c = cargo();
-    c.args(["test", "-q", "-p", "siftshot-app"]).env("MACOSX_DEPLOYMENT_TARGET", "14.0");
+    c.args(["test", "-q", "-p", "shotseer-app"]).env("MACOSX_DEPLOYMENT_TARGET", "14.0");
     if !wsl() {
         return run(&mut c);
     }
@@ -394,7 +394,7 @@ fn tokens() -> Result<()> {
 fn generate() -> Result<()> {
     ui()?; // the app embeds app/dist
     app_tests()?;
-    run(cargo().args(["test", "-q", "--bin", "siftshot", "cli_docs"]))?;
+    run(cargo().args(["test", "-q", "--bin", "shotseer", "cli_docs"]))?;
     // The Edit view's shaders (WGSL → GLSL by naga) and the uniform vectors the frontend is checked with.
     run(cargo().args(["test", "-q", "--lib", "develop::gpu::tests"]))?;
     if root().join("app/frontend/node_modules").is_dir() {
@@ -495,7 +495,7 @@ fn unsafe_without_safety(text: &str) -> Vec<usize> {
     out
 }
 
-/// Generated files never conflict in a merge: `.gitattributes` gives them `merge=siftshot-generated`, a
+/// Generated files never conflict in a merge: `.gitattributes` gives them `merge=shotseer-generated`, a
 /// driver that keeps this branch's copy (`true` leaves the file as it is). `cargo xtask gen` then writes
 /// them from the merged source and `check` fails until they're fresh. The driver lives in git's config,
 /// which isn't versioned, so every xtask run sets it (once per clone; worktrees share it).
@@ -504,23 +504,23 @@ fn merge_driver() {
         return;
     }
     let git = |args: &[&str]| Command::new("git").current_dir(root()).args(args).output();
-    if git(&["config", "--get", "merge.siftshot-generated.driver"]).is_ok_and(|o| o.status.success()) {
+    if git(&["config", "--get", "merge.shotseer-generated.driver"]).is_ok_and(|o| o.status.success()) {
         return;
     }
-    let _ = git(&["config", "merge.siftshot-generated.name", "siftshot generated file: keep ours, then `cargo xtask gen`"]);
-    let _ = git(&["config", "merge.siftshot-generated.driver", "true"]);
+    let _ = git(&["config", "merge.shotseer-generated.name", "shotseer generated file: keep ours, then `cargo xtask gen`"]);
+    let _ = git(&["config", "merge.shotseer-generated.driver", "true"]);
 }
 
 fn check() -> Result<()> {
     run(cargo().args(["fmt", "--all", "--check"]))?;
     safety_comments()?;
     // Everything but the app (checked below, per platform).
-    let all = ["--workspace", "--exclude", "siftshot-app"];
+    let all = ["--workspace", "--exclude", "shotseer-app"];
     run(cargo().args(["clippy", "-q", "--all-targets"]).args(all).args(["--", "-D", "warnings"]))?;
     ui()?;
     // The app needs a webview: check it for Windows from WSL, natively elsewhere.
     let mut c = cargo();
-    c.args(["clippy", "-q", "-p", "siftshot-app", "--all-targets"]);
+    c.args(["clippy", "-q", "-p", "shotseer-app", "--all-targets"]);
     if wsl() {
         c.args(["--target", WIN]);
     }
@@ -543,7 +543,7 @@ fn check() -> Result<()> {
     if let Some(node) = which("node").filter(|_| broker.join("node_modules/vitest").is_dir()) {
         run(Command::new(&node).current_dir(&broker).args(["node_modules/vitest/vitest.mjs", "run"]))?;
     }
-    run(cargo().args(["test", "-q", "--workspace", "--exclude", "siftshot-app", "--exclude", "siftshot-e2e"]))?;
+    run(cargo().args(["test", "-q", "--workspace", "--exclude", "shotseer-app", "--exclude", "shotseer-e2e"]))?;
     // The GPU preview's uniforms (lib/gpu/uniforms.ts) against Rust's (develop::gpu::uniforms), on the
     // vectors the tests above just wrote.
     if let Some(node) = which("node") {
@@ -551,7 +551,7 @@ fn check() -> Result<()> {
     }
     oss::check()?; // licence policy (cargo-deny) and fresh third-party notices
     // The UI test's own unit tests (key specs, macOS key codes); the UI test itself is `cargo xtask e2e`.
-    run(cargo().args(["test", "-q", "-p", "siftshot-e2e", "--lib"]))?;
+    run(cargo().args(["test", "-q", "-p", "shotseer-e2e", "--lib"]))?;
     if !root().join(".git").exists() {
         return Ok(());
     }
@@ -566,7 +566,7 @@ fn check() -> Result<()> {
 fn app() -> Result<()> {
     ui()?;
     let mut c = cargo();
-    c.args(["build", "-q", "--release", "-p", "siftshot-app"]);
+    c.args(["build", "-q", "--release", "-p", "shotseer-app"]);
     if wsl() {
         c.args(["--target", WIN]);
     }
@@ -585,29 +585,29 @@ fn package(ver: Option<String>) -> Result<()> {
 const WIN_CLI_DIR: &str = "bin";
 
 /// What goes where in the Windows install folder: (built file, path in the pack). The CLI is
-/// `siftshot.exe`, the same name as on every other OS, in its own folder: beside `Siftshot.exe` it
+/// `shotseer.exe`, the same name as on every other OS, in its own folder: beside `Shotseer.exe` it
 /// would be the same file name (Windows paths ignore case), and with the app folder on PATH typing
-/// `siftshot` started the GUI (J14-01). Only `bin\` goes on PATH.
-const WIN_PACK: [(&str, &str); 2] = [("siftshot.exe", "bin/siftshot.exe"), ("Siftshot.exe", "Siftshot.exe")];
+/// `shotseer` started the GUI (J14-01). Only `bin\` goes on PATH.
+const WIN_PACK: [(&str, &str); 2] = [("shotseer.exe", "bin/shotseer.exe"), ("Shotseer.exe", "Shotseer.exe")];
 
 /// Windows (natively or from WSL): Velopack Setup.exe + update feed in target/velopack/Releases.
-/// Install id SiftshotApp: "Siftshot" is the data folder's name on case-insensitive Windows (ADR 0002).
+/// Install id ShotseerApp: "Shotseer" is the data folder's name on case-insensitive Windows (ADR 0002).
 fn package_windows(v: &str) -> Result<()> {
     let cross = !cfg!(windows);
     let rel = if cross { root().join("target").join(WIN).join("release") } else { root().join("target/release") };
     ui()?;
     let tgt: &[&str] = if cross { &["--target", WIN] } else { &[] };
-    run(cargo().args(["build", "-q", "--release", "--bin", "siftshot"]).args(tgt))?;
+    run(cargo().args(["build", "-q", "--release", "--bin", "shotseer"]).args(tgt))?;
     let pack = root().join("target/velopack/pack");
     let _ = std::fs::remove_dir_all(&pack);
     std::fs::create_dir_all(pack.join(WIN_CLI_DIR))?;
-    // Out of target\release before the app is built: there siftshot.exe and Siftshot.exe are one file.
+    // Out of target\release before the app is built: there shotseer.exe and Shotseer.exe are one file.
     let [(cli, cli_to), (app, app_to)] = WIN_PACK;
     std::fs::rename(rel.join(cli), pack.join(cli_to))?;
-    run(cargo().args(["build", "-q", "--release", "-p", "siftshot-app"]).args(tgt))?;
-    std::fs::copy(rel.join(app), pack.join(app_to)).context("Siftshot.exe")?;
+    run(cargo().args(["build", "-q", "--release", "-p", "shotseer-app"]).args(tgt))?;
+    std::fs::copy(rel.join(app), pack.join(app_to)).context("Shotseer.exe")?;
     oss::ship(&pack)?; // LICENSE + THIRD_PARTY_NOTICES.md beside the app
-    refuse_test_bridge(&pack.join("Siftshot.exe"))?;
+    refuse_test_bridge(&pack.join("Shotseer.exe"))?;
     // Only some toolchains emit the loader (others link it in).
     if rel.join("WebView2Loader.dll").is_file() {
         std::fs::copy(rel.join("WebView2Loader.dll"), pack.join("WebView2Loader.dll"))?;
@@ -622,10 +622,10 @@ fn package_windows(v: &str) -> Result<()> {
         c.arg("[win]");
     }
     run(c
-        .args(["pack", "--packId", "SiftshotApp", "--packVersion", v, "--packTitle", "Siftshot", "--packAuthors", "siftshot contributors"])
+        .args(["pack", "--packId", "ShotseerApp", "--packVersion", v, "--packTitle", "Shotseer", "--packAuthors", "shotseer contributors"])
         .arg("--packDir")
         .arg(&pack)
-        .args(["--mainExe", "Siftshot.exe", "--icon", "app/icons/icon.ico", "--splashImage", "app/installer/splash.png"])
+        .args(["--mainExe", "Shotseer.exe", "--icon", "app/icons/icon.ico", "--splashImage", "app/installer/splash.png"])
         .args([
             "--splashProgressColor",
             "#F0B23E",
@@ -640,10 +640,10 @@ fn package_windows(v: &str) -> Result<()> {
     Ok(())
 }
 
-/// macOS: Siftshot.app (+ siftshot-cli inside) → Velopack feed → drag-to-Applications DMG.
+/// macOS: Shotseer.app (+ shotseer-cli inside) → Velopack feed → drag-to-Applications DMG.
 ///
 /// Signing (stream MAC, M1/M27): every executable inside-out with the hardened runtime and a secure
-/// timestamp, the app with `app/Siftshot.entitlements`, the DMG too. With a *Developer ID
+/// timestamp, the app with `app/Shotseer.entitlements`, the DMG too. With a *Developer ID
 /// Application* identity and a notarytool keychain profile it also notarises and staples the app
 /// and the DMG; without them it signs with what there is and says what's missing.
 fn package_mac(v: &str) -> Result<()> {
@@ -655,12 +655,12 @@ fn package_mac(v: &str) -> Result<()> {
     let sign = MacSigning::find();
     sign.report();
     ui()?;
-    run(cargo().args(["build", "-q", "--release", "--bin", "siftshot"]))?;
+    run(cargo().args(["build", "-q", "--release", "--bin", "shotseer"]))?;
     let target = mac_target_dir();
-    // macOS disks ignore case: target/release/siftshot (CLI) and Siftshot (app) are one file, so
+    // macOS disks ignore case: target/release/shotseer (CLI) and Shotseer (app) are one file, so
     // the app build would overwrite the CLI. Set the CLI aside first.
-    let cli = target.join("siftshot-cli");
-    std::fs::copy(target.join("release/siftshot"), &cli)?;
+    let cli = target.join("shotseer-cli");
+    std::fs::copy(target.join("release/shotseer"), &cli)?;
     run(cargo().current_dir(root().join("app")).args([
         "tauri",
         "build",
@@ -669,14 +669,14 @@ fn package_mac(v: &str) -> Result<()> {
         "-c",
         r#"{"build":{"beforeBuildCommand":""},"bundle":{"active":true}}"#,
     ]))?;
-    let app = target.join("release/bundle/macos/Siftshot.app");
-    refuse_test_bridge(&app.join("Contents/MacOS/Siftshot"))?;
-    std::fs::copy(&cli, app.join("Contents/MacOS/siftshot-cli"))?;
+    let app = target.join("release/bundle/macos/Shotseer.app");
+    refuse_test_bridge(&app.join("Contents/MacOS/Shotseer"))?;
+    std::fs::copy(&cli, app.join("Contents/MacOS/shotseer-cli"))?;
     oss::ship(&app.join("Contents/Resources"))?; // LICENSE + THIRD_PARTY_NOTICES.md (sealed with the bundle)
     // Guard: it must really be the CLI (not a second copy of the app).
-    let out = Command::new(app.join("Contents/MacOS/siftshot-cli")).arg("--version").output()?;
-    if !out.status.success() || !String::from_utf8_lossy(&out.stdout).to_lowercase().contains("siftshot") {
-        bail!("Contents/MacOS/siftshot-cli isn't the CLI");
+    let out = Command::new(app.join("Contents/MacOS/shotseer-cli")).arg("--version").output()?;
+    if !out.status.success() || !String::from_utf8_lossy(&out.stdout).to_lowercase().contains("shotseer") {
+        bail!("Contents/MacOS/shotseer-cli isn't the CLI");
     }
     // MLX's GPU kernels: MLX looks beside the executable first. Without this the AI only works on
     // the build Mac (whose build folder path is baked in).
@@ -691,7 +691,7 @@ fn package_mac(v: &str) -> Result<()> {
     std::os::unix::fs::symlink("../Resources/mlx.metallib", &link)?;
     // Local symbols out (0.1.5: app 40 → 31 MB, CLI 26 → 21 MB); exported ones stay for crash reports.
     // Here rather than in the shared release profile, so Windows builds are untouched.
-    for exe in ["Siftshot", "siftshot-cli"] {
+    for exe in ["Shotseer", "shotseer-cli"] {
         run(Command::new("strip").arg("-x").arg(app.join("Contents/MacOS").join(exe)))?;
     }
     sign.app(&app)?;
@@ -703,17 +703,17 @@ fn package_mac(v: &str) -> Result<()> {
     }
     std::fs::create_dir_all(&out)?;
     let mut c = vpk()?;
-    c.args(["pack", "--packId", "SiftshotApp", "--packVersion", v, "--packTitle", "Siftshot", "--packAuthors", "siftshot contributors"])
+    c.args(["pack", "--packId", "ShotseerApp", "--packVersion", v, "--packTitle", "Shotseer", "--packAuthors", "shotseer contributors"])
         .arg("--packDir")
         .arg(&app)
-        .args(["--mainExe", "Siftshot", "--bundleId", "io.github.siftshot", "--noInst"])
+        .args(["--mainExe", "Shotseer", "--bundleId", "io.github.shotseer", "--noInst"])
         // Sign after Velopack adds its updater, so the update packages carry a sealed app too
         // (hardened runtime, the same entitlements; notarised when the profile exists).
         .args(["--signAppIdentity", &sign.identity])
         .arg("--signEntitlements")
         .arg(mac_entitlements())
         .arg("--icon")
-        .arg(app.join("Contents/Resources/Siftshot.icns"))
+        .arg(app.join("Contents/Resources/Shotseer.icns"))
         .arg("--outputDir")
         .arg(&out);
     if let Some(profile) = sign.notary_profile() {
@@ -726,8 +726,8 @@ fn package_mac(v: &str) -> Result<()> {
     // The DMG holds the Velopack-prepared app, re-sealed (Velopack adds its updater after signing).
     let stage = out.join("stage");
     let _ = std::fs::remove_dir_all(&stage);
-    run(Command::new("ditto").args(["-x", "-k"]).arg(out.join("SiftshotApp-osx-Portable.zip")).arg(&stage))?;
-    let staged = stage.join("Siftshot.app");
+    run(Command::new("ditto").args(["-x", "-k"]).arg(out.join("ShotseerApp-osx-Portable.zip")).arg(&stage))?;
+    let staged = stage.join("Shotseer.app");
     run(Command::new("xattr").arg("-cr").arg(&staged))?;
     sign.app(&staged)?;
     sign.notarize(&staged)?;
@@ -751,10 +751,10 @@ fn package_mac(v: &str) -> Result<()> {
 // ---------- macOS signing (stream MAC) ----------
 
 /// The DMG's mounted name: what the Mac needs, where the user sees it.
-const MAC_DMG_VOLUME: &str = "Siftshot (Apple silicon, macOS 14+)";
+const MAC_DMG_VOLUME: &str = "Shotseer (Apple silicon, macOS 14+)";
 
 fn mac_dmg_name(v: &str) -> String {
-    format!("Siftshot-{v}-arm64.dmg")
+    format!("Shotseer-{v}-arm64.dmg")
 }
 
 /// Where cargo builds (`CARGO_TARGET_DIR` when set, as for a shared build folder).
@@ -762,9 +762,9 @@ fn mac_target_dir() -> PathBuf {
     std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| root().join("target"))
 }
 
-/// The app's hardened-runtime entitlements (app/Siftshot.entitlements).
+/// The app's hardened-runtime entitlements (app/Shotseer.entitlements).
 fn mac_entitlements() -> PathBuf {
-    root().join("app/Siftshot.entitlements")
+    root().join("app/Shotseer.entitlements")
 }
 
 /// How this Mac can sign: the identity, what kind it is, and the notary profile if any.
@@ -773,7 +773,7 @@ struct MacSigning {
     identity: String,
     /// "Developer ID Application: …", "Apple Development: …", or "" for ad-hoc.
     name: String,
-    /// `xcrun notarytool store-credentials <profile>` name: `SIFTSHOT_NOTARY_PROFILE` or `~/.siftshot-notary`.
+    /// `xcrun notarytool store-credentials <profile>` name: `SHOTSEER_NOTARY_PROFILE` or `~/.shotseer-notary`.
     profile: Option<String>,
 }
 
@@ -790,9 +790,9 @@ impl MacSigning {
             identity = h.clone();
         }
         let name = if identity == "-" { String::new() } else { name_of(&identity) };
-        let profile = std::env::var("SIFTSHOT_NOTARY_PROFILE")
+        let profile = std::env::var("SHOTSEER_NOTARY_PROFILE")
             .ok()
-            .or_else(|| std::fs::read_to_string(home().join(".siftshot-notary")).ok())
+            .or_else(|| std::fs::read_to_string(home().join(".shotseer-notary")).ok())
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
         MacSigning { identity, name, profile }
@@ -819,15 +819,15 @@ impl MacSigning {
         }
         if self.profile.is_none() {
             eprintln!(
-                "xtask: no notary profile: run `xcrun notarytool store-credentials siftshot-notary --apple-id … --team-id …` \
-                 and put the name in ~/.siftshot-notary (or SIFTSHOT_NOTARY_PROFILE)."
+                "xtask: no notary profile: run `xcrun notarytool store-credentials shotseer-notary --apple-id … --team-id …` \
+                 and put the name in ~/.shotseer-notary (or SHOTSEER_NOTARY_PROFILE)."
             );
         }
     }
 
     /// Sign a bundle inside-out: nested executables first, then the app with its entitlements.
     fn app(&self, app: &Path) -> Result<()> {
-        let main = app.join("Contents/MacOS/Siftshot");
+        let main = app.join("Contents/MacOS/Shotseer");
         for f in mac_nested_code(app)? {
             if f != main {
                 signing(&mut self.codesign(&f, false), &self.identity)?;
@@ -934,7 +934,7 @@ fn target_dir() -> PathBuf {
 
 /// What a release build must never contain: the UI test's bridge into the app (feature `e2e`, see
 /// app/src/e2e_bridge.rs). Its marker string is in every binary built with it.
-const TEST_BRIDGE_MARKER: &[u8] = b"siftshot-e2e-bridge/1";
+const TEST_BRIDGE_MARKER: &[u8] = b"shotseer-e2e-bridge/1";
 
 /// Refuse to ship `exe` if it was built with the test bridge.
 fn refuse_test_bridge(exe: &Path) -> Result<()> {
@@ -992,7 +992,7 @@ fn e2e(card: Option<PathBuf>) -> Result<()> {
         e2e_windows(card)
     } else if cfg!(target_os = "macos") {
         e2e_mac(card)
-    } else if std::env::var_os("SIFTSHOT_E2E_IN_CONTAINER").is_some() {
+    } else if std::env::var_os("SHOTSEER_E2E_IN_CONTAINER").is_some() {
         e2e_linux_inside(card)
     } else {
         bail!("on Linux the UI test runs in its container: `cargo xtask e2e --linux` (needs Docker or OrbStack)")
@@ -1001,7 +1001,7 @@ fn e2e(card: Option<PathBuf>) -> Result<()> {
 
 /// Windows: msedgedriver matching WebView2, tauri-driver, the app, then the test (tauri-driver on :4444).
 fn e2e_windows(card: Option<PathBuf>) -> Result<()> {
-    let w = windows_temp()?.join("siftshot-e2e");
+    let w = windows_temp()?.join("shotseer-e2e");
     let _lock = e2e_lock(&w)?;
     std::fs::create_dir_all(w.join("drivers"))?;
     e2e_card(&w, card)?;
@@ -1012,70 +1012,70 @@ fn e2e_windows(card: Option<PathBuf>) -> Result<()> {
     }
     app()?;
     let rel = if wsl() { target_dir().join(WIN).join("release") } else { target_dir().join("release") };
-    std::fs::copy(rel.join("Siftshot.exe"), w.join("Siftshot.exe"))?;
+    std::fs::copy(rel.join("Shotseer.exe"), w.join("Shotseer.exe"))?;
     // The CLI for this host (the test reads exported files' metadata with it), named so it can never
-    // be confused with Siftshot.exe on a case-insensitive disk.
-    run(cargo().args(["build", "-q", "--release", "--bin", "siftshot"]))?;
-    let exe = if cfg!(windows) { "siftshot.exe" } else { "siftshot" };
-    std::fs::copy(target_dir().join("release").join(exe), w.join(if cfg!(windows) { "siftshot-cli.exe" } else { "siftshot-cli" }))?;
-    run(cargo().args(["test", "-q", "-p", "siftshot-e2e", "--release", "--", "--nocapture"]).env("SIFTSHOT_E2E", "1"))
+    // be confused with Shotseer.exe on a case-insensitive disk.
+    run(cargo().args(["build", "-q", "--release", "--bin", "shotseer"]))?;
+    let exe = if cfg!(windows) { "shotseer.exe" } else { "shotseer" };
+    std::fs::copy(target_dir().join("release").join(exe), w.join(if cfg!(windows) { "shotseer-cli.exe" } else { "shotseer-cli" }))?;
+    run(cargo().args(["test", "-q", "-p", "shotseer-e2e", "--release", "--", "--nocapture"]).env("SHOTSEER_E2E", "1"))
 }
 
 /// macOS: the app built with the test bridge (`--features e2e`), driven with CGEvent input (needs the
-/// Accessibility permission for the terminal app; the test says which). Fixture folder `$TMPDIR/siftshot-e2e`.
+/// Accessibility permission for the terminal app; the test says which). Fixture folder `$TMPDIR/shotseer-e2e`.
 fn e2e_mac(card: Option<PathBuf>) -> Result<()> {
-    let w = std::env::temp_dir().join("siftshot-e2e");
+    let w = std::env::temp_dir().join("shotseer-e2e");
     let _lock = e2e_lock(&w)?;
     e2e_card(&w, card)?;
     ui()?;
-    // The CLI first: target/release/siftshot and the app's target/release/Siftshot are one file on a
+    // The CLI first: target/release/shotseer and the app's target/release/Shotseer are one file on a
     // case-insensitive disk, so each is copied out right after its own build (from cargo's own record
     // of what it built, never the shared name).
-    let cli = built_bin(cargo().args(["build", "--release", "--bin", "siftshot"]), "siftshot")?;
-    replace_exe(&cli, &w.join("siftshot-cli"))?;
+    let cli = built_bin(cargo().args(["build", "--release", "--bin", "shotseer"]), "shotseer")?;
+    replace_exe(&cli, &w.join("shotseer-cli"))?;
     let app = built_bin(
-        cargo().args(["build", "--release", "-p", "siftshot-app", "--features", "e2e"]).env("MACOSX_DEPLOYMENT_TARGET", "14.0"),
-        "Siftshot",
+        cargo().args(["build", "--release", "-p", "shotseer-app", "--features", "e2e"]).env("MACOSX_DEPLOYMENT_TARGET", "14.0"),
+        "Shotseer",
     )?;
-    replace_exe(&app, &w.join("Siftshot"))?;
-    // The app runs as a small bundle of its own (id io.github.siftshot.e2e, never the real app's), opened
+    replace_exe(&app, &w.join("Shotseer"))?;
+    // The app runs as a small bundle of its own (id io.github.shotseer.e2e, never the real app's), opened
     // through LaunchServices: macOS lets only such an app become the active one, and keys go to that.
-    let bundle = w.join("Siftshot-e2e.app");
+    let bundle = w.join("Shotseer-e2e.app");
     let _ = std::fs::remove_dir_all(&bundle);
     std::fs::create_dir_all(bundle.join("Contents/MacOS"))?;
-    replace_exe(&w.join("Siftshot"), &bundle.join("Contents/MacOS/Siftshot"))?;
+    replace_exe(&w.join("Shotseer"), &bundle.join("Contents/MacOS/Shotseer"))?;
     std::fs::write(
         bundle.join("Contents/Info.plist"),
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>Siftshot</string>
-<key>CFBundleIdentifier</key><string>io.github.siftshot.e2e</string>
-<key>CFBundleName</key><string>Siftshot (UI test)</string>
+<key>CFBundleExecutable</key><string>Shotseer</string>
+<key>CFBundleIdentifier</key><string>io.github.shotseer.e2e</string>
+<key>CFBundleName</key><string>Shotseer (UI test)</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 "#,
     )?;
-    // Signed with the same identity as the real app when there is one (~/.siftshot-signing): macOS keys
+    // Signed with the same identity as the real app when there is one (~/.shotseer-signing): macOS keys
     // its privacy grants to the signature, so anything granted once stays granted across test builds.
     let id = mac_identity();
     signing(Command::new("codesign").args(["--force", "--sign", &id]).arg(&bundle), &id)?;
     // Each copy is whole (another build may replace target/release/* mid-copy when the target folder is
     // shared) and is what it should be: the app has the bridge, the CLI (no bridge) isn't a second app.
-    for f in ["Siftshot", "siftshot-cli"] {
+    for f in ["Shotseer", "shotseer-cli"] {
         if !Command::new("codesign").args(["--verify"]).arg(w.join(f)).status().is_ok_and(|s| s.success()) {
             bail!("{} was changed while it was copied (a shared target folder?): run again", w.join(f).display());
         }
     }
-    if refuse_test_bridge(&w.join("Siftshot")).is_ok() || refuse_test_bridge(&w.join("siftshot-cli")).is_err() {
+    if refuse_test_bridge(&w.join("Shotseer")).is_ok() || refuse_test_bridge(&w.join("shotseer-cli")).is_err() {
         bail!("the app and CLI copies got mixed up (shared target folder?): run again");
     }
     run(cargo()
-        .args(["test", "-q", "-p", "siftshot-e2e", "--release", "--", "--nocapture"])
-        .env("SIFTSHOT_E2E", "1")
-        .env("SIFTSHOT_E2E_DIR", &w))
+        .args(["test", "-q", "-p", "shotseer-e2e", "--release", "--", "--nocapture"])
+        .env("SHOTSEER_E2E", "1")
+        .env("SHOTSEER_E2E_DIR", &w))
 }
 
 /// Copy an executable to a new file (never over the old one in place: macOS kills a process whose
@@ -1087,7 +1087,7 @@ fn replace_exe(from: &Path, to: &Path) -> Result<()> {
 }
 
 /// Build with `cmd` and return where cargo put the binary target `name` (copy it out straight away: on a
-/// case-insensitive disk `target/release/siftshot` and `Siftshot` are one file).
+/// case-insensitive disk `target/release/shotseer` and `Shotseer` are one file).
 fn built_bin(cmd: &mut Command, name: &str) -> Result<PathBuf> {
     cmd.arg("--message-format=json-render-diagnostics");
     let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
@@ -1110,16 +1110,16 @@ fn built_bin(cmd: &mut Command, name: &str) -> Result<PathBuf> {
 /// Linux, from macOS (or any Docker host): build the e2e/linux image (Debian, WebKitGTK, Xvfb,
 /// WebKitWebDriver, tauri-driver), then run `cargo xtask e2e` inside it with the repository mounted at
 /// /src, a container-local target folder (a Docker volume: the host's target/ is never touched) and the
-/// fixture folder `$TMPDIR/siftshot-e2e-linux` mounted at /e2e (screenshots land there).
+/// fixture folder `$TMPDIR/shotseer-e2e-linux` mounted at /e2e (screenshots land there).
 /// `env` is set in the container too, over anything passed through (the website's run: `site::shots`).
 fn e2e_linux(card: Option<PathBuf>, env: &[(&str, String)]) -> Result<()> {
     let docker = which("docker").context("needs docker (OrbStack or Docker Desktop)")?;
-    let w = std::env::temp_dir().join("siftshot-e2e-linux");
+    let w = std::env::temp_dir().join("shotseer-e2e-linux");
     let _lock = e2e_lock(&w)?;
     ui()?; // the container has no node: it uses this app/dist
     // Offline (or the registry unreachable), an image built before is good enough.
-    if let Err(e) = run(Command::new(&docker).args(["build", "-q", "-t", "siftshot-e2e-linux"]).arg(root().join("e2e/linux"))) {
-        if !Command::new(&docker).args(["image", "inspect", "siftshot-e2e-linux"]).output().is_ok_and(|o| o.status.success()) {
+    if let Err(e) = run(Command::new(&docker).args(["build", "-q", "-t", "shotseer-e2e-linux"]).arg(root().join("e2e/linux"))) {
+        if !Command::new(&docker).args(["image", "inspect", "shotseer-e2e-linux"]).output().is_ok_and(|o| o.status.success()) {
             return Err(e);
         }
         eprintln!("xtask: couldn't rebuild the e2e image ({e:#}); using the one built before");
@@ -1139,13 +1139,13 @@ fn e2e_linux(card: Option<PathBuf>, env: &[(&str, String)]) -> Result<()> {
         // volume let cargo reuse another worktree's build as "fresh" (same paths, newer mtimes).
         .arg("-v")
         .arg(format!("{}:/target", e2e_target_volume(&root())))
-        .args(["-v", "siftshot-e2e-cargo:/opt/cargo/registry"])
-        .args(["-e", "SIFTSHOT_E2E_DIR=/e2e"]);
+        .args(["-v", "shotseer-e2e-cargo:/opt/cargo/registry"])
+        .args(["-e", "SHOTSEER_E2E_DIR=/e2e"]);
     if real {
-        c.args(["-e", "SIFTSHOT_E2E_REAL_CARD=1"]);
+        c.args(["-e", "SHOTSEER_E2E_REAL_CARD=1"]);
     }
     // Passed through: the sweep switch, the steps to run and repeat (e2e/README.md), GStreamer's log level.
-    for k in ["SIFTSHOT_KEEP_BUILDS", "SIFTSHOT_E2E_STEPS", "SIFTSHOT_E2E_REPEAT", "SIFTSHOT_E2E_SITE", "GST_DEBUG"] {
+    for k in ["SHOTSEER_KEEP_BUILDS", "SHOTSEER_E2E_STEPS", "SHOTSEER_E2E_REPEAT", "SHOTSEER_E2E_SITE", "GST_DEBUG"] {
         if let (Ok(v), false) = (std::env::var(k), env.iter().any(|(e, _)| *e == k)) {
             c.arg("-e").arg(format!("{k}={v}"));
         }
@@ -1153,12 +1153,12 @@ fn e2e_linux(card: Option<PathBuf>, env: &[(&str, String)]) -> Result<()> {
     for (k, v) in env {
         c.arg("-e").arg(format!("{k}={v}"));
     }
-    run(c.args(["siftshot-e2e-linux", "cargo", "xtask", "e2e"]))?;
+    run(c.args(["shotseer-e2e-linux", "cargo", "xtask", "e2e"]))?;
     println!("screenshots: {}", w.join("run/shots").display());
     Ok(())
 }
 
-/// The Docker volume holding this checkout's Linux build: `siftshot-e2e-target-<FNV-1a of its path>`
+/// The Docker volume holding this checkout's Linux build: `shotseer-e2e-target-<FNV-1a of its path>`
 /// (stable across Rust versions, unlike DefaultHasher). Remove a deleted worktree's volume with
 /// `docker volume rm`.
 fn e2e_target_volume(root: &Path) -> String {
@@ -1166,27 +1166,27 @@ fn e2e_target_volume(root: &Path) -> String {
     for b in root.to_string_lossy().as_bytes() {
         h = (h ^ *b as u64).wrapping_mul(0x0000_0100_0000_01b3);
     }
-    format!("siftshot-e2e-target-{h:016x}")
+    format!("shotseer-e2e-target-{h:016x}")
 }
 
 /// Inside the e2e/linux container: fixture card, CLI and app, then the test under Xvfb + a D-Bus session.
 fn e2e_linux_inside(card: Option<PathBuf>) -> Result<()> {
-    let w = std::env::var_os("SIFTSHOT_E2E_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("siftshot-e2e"));
-    if std::env::var_os("SIFTSHOT_E2E_REAL_CARD").is_none() {
+    let w = std::env::var_os("SHOTSEER_E2E_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("shotseer-e2e"));
+    if std::env::var_os("SHOTSEER_E2E_REAL_CARD").is_none() {
         e2e_card(&w, card)?;
     }
     ui()?;
-    let cli = built_bin(cargo().args(["build", "--release", "--bin", "siftshot"]), "siftshot")?;
-    replace_exe(&cli, &w.join("siftshot-cli"))?;
-    let app = built_bin(cargo().args(["build", "--release", "-p", "siftshot-app"]), "Siftshot")?;
-    replace_exe(&app, &w.join("Siftshot"))?;
+    let cli = built_bin(cargo().args(["build", "--release", "--bin", "shotseer"]), "shotseer")?;
+    replace_exe(&cli, &w.join("shotseer-cli"))?;
+    let app = built_bin(cargo().args(["build", "--release", "-p", "shotseer-app"]), "Shotseer")?;
+    replace_exe(&app, &w.join("Shotseer"))?;
     run(Command::new("xvfb-run")
         .current_dir(root())
         .args(["-a", "-s", "-screen 0 1600x1000x24", "dbus-run-session", "--"])
         .arg(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-        .args(["test", "-q", "-p", "siftshot-e2e", "--release", "--", "--nocapture"])
-        .env("SIFTSHOT_E2E", "1")
-        .env("SIFTSHOT_E2E_DIR", &w)
+        .args(["test", "-q", "-p", "shotseer-e2e", "--release", "--", "--nocapture"])
+        .env("SHOTSEER_E2E", "1")
+        .env("SHOTSEER_E2E_DIR", &w)
         // No GL video sink: on Mesa's software GL (Xvfb has no GPU), GStreamer 1.26's decoder now and then
         // fails to map a frame from the GL buffer pool and the clip errors on its first frame (WebKit bug
         // 309438; gone with GStreamer 1.28's DMABuf upload). The app copes (it switches to the preview
@@ -1271,7 +1271,7 @@ fn browser() -> Result<PathBuf> {
 fn art() -> Result<()> {
     let browser = browser()?;
     // A Windows browser can only read Windows paths: work in the Windows temp folder.
-    let tmp = if browser.to_string_lossy().ends_with(".exe") { windows_temp()? } else { std::env::temp_dir() }.join("siftshot-art");
+    let tmp = if browser.to_string_lossy().ends_with(".exe") { windows_temp()? } else { std::env::temp_dir() }.join("shotseer-art");
     std::fs::create_dir_all(&tmp)?;
     let inst = root().join("app/installer");
     for (html, w, h, outs) in [
@@ -1300,14 +1300,14 @@ fn art() -> Result<()> {
     Ok(())
 }
 
-/// The code-signing identity for the Mac app: `SIFTSHOT_MAC_IDENTITY`, or the certificate
-/// fingerprint in `~/.siftshot-signing` on the build Mac (kept out of the repo), else ad-hoc ("-").
+/// The code-signing identity for the Mac app: `SHOTSEER_MAC_IDENTITY`, or the certificate
+/// fingerprint in `~/.shotseer-signing` on the build Mac (kept out of the repo), else ad-hoc ("-").
 /// A real identity keeps the app's signature stable across builds, so macOS remembers the
 /// permissions given to it (ad-hoc builds look like a new app every time).
 fn mac_identity() -> String {
-    std::env::var("SIFTSHOT_MAC_IDENTITY")
+    std::env::var("SHOTSEER_MAC_IDENTITY")
         .ok()
-        .or_else(|| std::fs::read_to_string(home().join(".siftshot-signing")).ok())
+        .or_else(|| std::fs::read_to_string(home().join(".shotseer-signing")).ok())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "-".into())
@@ -1324,7 +1324,7 @@ fn signing(cmd: &mut Command, identity: &str) -> Result<()> {
     let mut line = vec![q(&cmd.get_program().to_string_lossy())];
     line.extend(cmd.get_args().map(|a| q(&a.to_string_lossy())));
     eprintln!("» (in the logged-in session) {}", line.join(" "));
-    let dir = std::env::temp_dir().join(format!("siftshot-sign-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("shotseer-sign-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir)?;
     let (log, done) = (dir.join("log"), dir.join("done"));
@@ -1348,7 +1348,7 @@ fn signing(cmd: &mut Command, identity: &str) -> Result<()> {
             q(&done.to_string_lossy())
         ),
     )?;
-    let label = format!("io.github.siftshot.sign.{}", std::process::id());
+    let label = format!("io.github.shotseer.sign.{}", std::process::id());
     let plist = dir.join("agent.plist");
     std::fs::write(
         &plist,
@@ -1401,13 +1401,13 @@ fn newest_metallib() -> Option<PathBuf> {
 
 /// Run a task on the Mac build host: push the source (and the built frontend), then `cargo xtask <task>` there.
 fn mac(task: &[String]) -> Result<()> {
-    let host = std::env::var("SIFTSHOT_MAC")
+    let host = std::env::var("SHOTSEER_MAC")
         .ok()
         .or_else(|| std::fs::read_to_string(home().join("mac")).ok().map(|s| s.trim().to_string()))
-        .context("set SIFTSHOT_MAC=user@host (or put it in ~/mac)")?;
+        .context("set SHOTSEER_MAC=user@host (or put it in ~/mac)")?;
     // It goes on an ssh command line: a plain user@host only.
     if host.starts_with('-') || !host.chars().all(|c| c.is_ascii_alphanumeric() || "@.-_:".contains(c)) {
-        bail!("SIFTSHOT_MAC must look like user@host, not {host:?}");
+        bail!("SHOTSEER_MAC must look like user@host, not {host:?}");
     }
     ui()?; // the Mac has no node: send it the built frontend
     run(Command::new("rsync")
@@ -1427,9 +1427,9 @@ fn mac(task: &[String]) -> Result<()> {
             "/.claude",
         ])
         .arg("./")
-        .arg(format!("{host}:src/siftshot/")))?;
+        .arg(format!("{host}:src/shotseer/")))?;
     let cmd = format!(
-        "export PATH=$HOME/.local/bin:$HOME/.cargo/bin:$HOME/.dotnet/tools:$PATH; cd ~/src/siftshot && cargo xtask {}",
+        "export PATH=$HOME/.local/bin:$HOME/.cargo/bin:$HOME/.dotnet/tools:$PATH; cd ~/src/shotseer && cargo xtask {}",
         task.iter().map(|a| format!("'{}'", a.replace('\'', "'\\''"))).collect::<Vec<_>>().join(" ")
     );
     run(Command::new("ssh").args(["-o", "BatchMode=yes", &host, &cmd]))
@@ -1457,7 +1457,7 @@ mod mac_signing_tests {
 
     #[test]
     fn dmg_says_apple_silicon() {
-        assert_eq!(mac_dmg_name("0.2.0"), "Siftshot-0.2.0-arm64.dmg");
+        assert_eq!(mac_dmg_name("0.2.0"), "Shotseer-0.2.0-arm64.dmg");
         assert!(MAC_DMG_VOLUME.contains("Apple silicon") && MAC_DMG_VOLUME.contains("macOS 14"));
     }
 
@@ -1469,26 +1469,26 @@ mod mac_signing_tests {
     fn signs_inside_out_with_hardened_runtime() {
         let dir = std::env::temp_dir().join(format!("xtask-sign-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let app = dir.join("Siftshot.app");
+        let app = dir.join("Shotseer.app");
         let bin = app.join("Contents/MacOS");
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::create_dir_all(app.join("Contents/Resources")).unwrap();
         std::fs::write(
             app.join("Contents/Info.plist"),
-            r#"<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Siftshot</string><key>CFBundleIdentifier</key><string>io.github.siftshot.test</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>"#,
+            r#"<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Shotseer</string><key>CFBundleIdentifier</key><string>io.github.shotseer.test</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>"#,
         )
         .unwrap();
         let src = dir.join("main.c");
         std::fs::write(&src, "int main(void){return 0;}").unwrap();
-        for name in ["Siftshot", "siftshot-cli"] {
+        for name in ["Shotseer", "shotseer-cli"] {
             assert!(Command::new("cc").arg(&src).arg("-o").arg(bin.join(name)).status().unwrap().success());
         }
         std::fs::write(app.join("Contents/Resources/mlx.metallib"), b"data").unwrap();
         std::os::unix::fs::symlink("../Resources/mlx.metallib", bin.join("mlx.metallib")).unwrap();
-        assert_eq!(mac_nested_code(&app).unwrap(), vec![bin.join("Siftshot"), bin.join("siftshot-cli")], "symlinks and data skipped");
+        assert_eq!(mac_nested_code(&app).unwrap(), vec![bin.join("Shotseer"), bin.join("shotseer-cli")], "symlinks and data skipped");
         let s = MacSigning { identity: "-".into(), name: String::new(), profile: None };
         s.app(&app).unwrap();
-        for f in [app.clone(), bin.join("siftshot-cli")] {
+        for f in [app.clone(), bin.join("shotseer-cli")] {
             let o = Command::new("codesign").args(["-d", "--verbose=2"]).arg(&f).output().unwrap();
             let text = String::from_utf8_lossy(&o.stderr);
             assert!(text.lines().any(|l| l.contains("flags=") && l.contains("runtime")), "{f:?}: {text}");
@@ -1502,7 +1502,7 @@ mod mac_signing_tests {
 #[cfg(test)]
 mod tests {
     /// J14-01: no two files of the Windows install differ only by case in one folder, the CLI is
-    /// `siftshot.exe` in the folder that goes on PATH, and that folder holds nothing else.
+    /// `shotseer.exe` in the folder that goes on PATH, and that folder holds nothing else.
     #[test]
     fn the_windows_cli_has_its_own_folder_and_name() {
         let mut seen = std::collections::HashSet::new();
@@ -1511,8 +1511,8 @@ mod tests {
         }
         let on_path: Vec<&str> =
             super::WIN_PACK.iter().map(|(_, p)| *p).filter(|p| p.rsplit_once('/').map(|(d, _)| d) == Some(super::WIN_CLI_DIR)).collect();
-        assert_eq!(on_path, ["bin/siftshot.exe"], "only the CLI is in the PATH folder");
-        assert!(super::WIN_PACK.iter().any(|(_, p)| *p == "Siftshot.exe"), "the app stays at the top (Velopack's mainExe)");
+        assert_eq!(on_path, ["bin/shotseer.exe"], "only the CLI is in the PATH folder");
+        assert!(super::WIN_PACK.iter().any(|(_, p)| *p == "Shotseer.exe"), "the app stays at the top (Velopack's mainExe)");
     }
 
     #[test]
@@ -1523,11 +1523,11 @@ mod tests {
 
     #[test]
     fn each_checkout_has_its_own_linux_target_volume() {
-        let a = super::e2e_target_volume(std::path::Path::new("/Users/x/src/siftshot"));
-        let b = super::e2e_target_volume(std::path::Path::new("/Users/x/src/siftshot-wt/A1"));
+        let a = super::e2e_target_volume(std::path::Path::new("/Users/x/src/shotseer"));
+        let b = super::e2e_target_volume(std::path::Path::new("/Users/x/src/shotseer-wt/A1"));
         assert_ne!(a, b);
-        assert_eq!(a, super::e2e_target_volume(std::path::Path::new("/Users/x/src/siftshot")));
-        assert!(a.starts_with("siftshot-e2e-target-") && a.len() == "siftshot-e2e-target-".len() + 16);
+        assert_eq!(a, super::e2e_target_volume(std::path::Path::new("/Users/x/src/shotseer")));
+        assert!(a.starts_with("shotseer-e2e-target-") && a.len() == "shotseer-e2e-target-".len() + 16);
     }
     use super::*;
 
@@ -1542,11 +1542,11 @@ mod tests {
     /// `package` refuses a binary that carries the bridge's marker, and passes one without.
     #[test]
     fn package_refuses_the_test_bridge() {
-        let dir = std::env::temp_dir().join(format!("siftshot-xtask-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("shotseer-xtask-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (with, without) = (dir.join("with"), dir.join("without"));
         std::fs::write(&with, [b"\0\x01junk".as_slice(), TEST_BRIDGE_MARKER, b"more"].concat()).unwrap();
-        std::fs::write(&without, b"siftshot-e2e-bridge/ plain binary").unwrap();
+        std::fs::write(&without, b"shotseer-e2e-bridge/ plain binary").unwrap();
         assert!(refuse_test_bridge(&with).is_err());
         assert!(refuse_test_bridge(&without).is_ok());
         let _ = std::fs::remove_dir_all(&dir);

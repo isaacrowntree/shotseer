@@ -30,7 +30,7 @@ impl Kind {
     }
 }
 
-/// The file formats siftshot tells apart, finer than [`Kind`]: what a caller asks ("a DNG?", "a HEIF?")
+/// The file formats shotseer tells apart, finer than [`Kind`]: what a caller asks ("a DNG?", "a HEIF?")
 /// instead of testing extensions itself. One row each in [`FORMATS`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -141,7 +141,7 @@ impl Format {
     }
 }
 
-/// What these first bytes are, by the first row whose test they pass; None: not a format siftshot
+/// What these first bytes are, by the first row whose test they pass; None: not a format shotseer
 /// knows by content.
 pub fn sniff(head: &[u8]) -> Option<Format> {
     FORMATS.iter().find(|r| (r.magic)(head)).map(|r| r.format)
@@ -402,7 +402,7 @@ pub(crate) fn open_tiff(path: &Path) -> Option<(BufReader<File>, Tiff)> {
     Some((r, t))
 }
 
-/// Read the metadata siftshot cares about, seeking only to the bytes needed. Files that aren't JPEG,
+/// Read the metadata shotseer cares about, seeking only to the bytes needed. Files that aren't JPEG,
 /// TIFF-based or HEIF (Canon CR3, Fujifilm RAF) are read by LightCraft's `craft-metadata`.
 impl Meta {
     /// The light the frame took in, in stops (brighter is higher): log2(shutter × ISO/100 / f²).

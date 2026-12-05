@@ -1,6 +1,6 @@
 # Research notes
 
-Experiments behind siftshot's choices, measured on a real library (about 39k shots, 4k exports).
+Experiments behind shotseer's choices, measured on a real library (about 39k shots, 4k exports).
 
 ## Culling (taste/)
 Exports were matched back to originals by camera file name and shot time (92% of 4,062), giving
@@ -70,7 +70,7 @@ A ConvNeXt-Tiny trained on the photographer's own corrections (level each photo 
 Lightroom angle, re-tilt at random, 7.1k photos, test on 719 from held-out days) reached r = 0.33
 with those corrections and cut the error on ≥1° cases from 2.47° to only 2.35°. Two traps on the
 way: the model first learned to read the rotated pixel/JPEG grid instead of the scene (fixed by
-blurring and downsampling every image after rotating), and siftshot's angle runs opposite to
+blurring and downsampling every image after rotating), and shotseer's angle runs opposite to
 Lightroom's CropAngle (now pinned by a unit test).
 
 Conclusion then: in this library almost every straightened photo is of people (10 of 719 held-out
@@ -101,7 +101,7 @@ MegaDepth-2k, photos whose true correction is within 10° (n = 1,756; leaving th
 | Apple Vision `VNDetectHorizonRequest` | 38% | 3.07° | 18% | 67% | 1.55° | 19% |
 | GeoCalib, every photo | 100% | 0.34° | 84% | 9% | 0.34° | 75% |
 | GeoCalib, roll uncertainty ≤ 1° | 47% | 0.24° | 97% | 1% | 0.51° | 1% |
-| **siftshot `horizon` (new)** | **59%** | **0.24°** | **90%** | **5%** | **0.46°** | **3%** |
+| **shotseer `horizon` (new)** | **59%** | **0.24°** | **90%** | **5%** | **0.46°** | **3%** |
 | new, only when GeoCalib agrees within 1° | 54% | 0.21° | 96% | 2% | 0.46° | 1% |
 | new, else Vision | 72% | 0.32° | 77% | 16% | 0.48° | 20% |
 | new, only when Vision agrees | 25% | 0.23° | 87% | 5% | 1.05° | 0% |
@@ -142,7 +142,7 @@ sloping hillside taken for a horizon. Speed: ~90 ms per photo single-threaded in
 1024 px decode (M3 Pro, under load).
 
 Reproduce (all in `horizon/`, scratch paths for data): `cargo run --release --example horizon_eval --
-list.txt > p_new.tsv` (siftshot), `swiftc -O vhorizon.swift` then `vhorizon list.txt` (Apple Vision; Edit
+list.txt > p_new.tsv` (shotseer), `swiftc -O vhorizon.swift` then `vhorizon list.txt` (Apple Vision; Edit
 angle = minus its angle), `gc_run.py list.txt out.tsv` (GeoCalib, `pip install
 git+https://github.com/cvg/GeoCalib`, MPS), `rotate_set.py`, `synth_horizon.py`, `combos.py` (the
 combinations), `score.py <set> <truth> name=pred.tsv…`, `thumbsheet.py` (contact sheets with the

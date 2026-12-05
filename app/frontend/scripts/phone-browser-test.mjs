@@ -46,7 +46,7 @@ const server = http.createServer((req, res) => {
   if (offline) { req.socket.destroy(); return; }
   if (u.pathname.startsWith("/api/") && req.headers.authorization !== "Bearer t") return json({ error: "pair" }, 401);
   const picks = u.searchParams.get("picks") === "1";
-  if (u.pathname === "/api/me") return json({ device: { id: "dev1", name: "iPhone" }, server: "Siftshot on Test", version: "x", watermarks: 0, can_write: false });
+  if (u.pathname === "/api/me") return json({ device: { id: "dev1", name: "iPhone" }, server: "Shotseer on Test", version: "x", watermarks: 0, can_write: false });
   if (u.pathname === "/api/timeline/days") {
     const days = [];
     for (const s of view(picks)) { const l = days[days.length - 1]; if (l && l[0] === s.day) l[1]++; else days.push([s.day, 1]); }
@@ -108,7 +108,7 @@ try {
   await cdp("Page.navigate", { url: ORIGIN + "/" });
   await until(`!!document.querySelector("#code")`, "the pair screen");
   step("unpaired: the pair screen");
-  await js(`localStorage.setItem("siftshot.token", "t"); location.reload(); true`);
+  await js(`localStorage.setItem("shotseer.token", "t"); location.reload(); true`);
   await until(`document.querySelectorAll(".tile[data-pos]").length > 8`, "timeline tiles");
   assert.ok(reqs.includes("/api/timeline/days?x=1&picks=1"), "picks only by default: " + reqs.filter((r) => r.includes("timeline")));
   assert.equal(await js(`document.querySelector('.filter button[aria-pressed="true"]').textContent`), "Picks");
@@ -134,7 +134,7 @@ try {
   await click(".filter button", "All");
   await until(`[...document.querySelectorAll(".tile[data-pos]")].length > 8 && !!document.querySelector('.filter button[aria-pressed="true"]') && document.querySelector('.filter button[aria-pressed="true"]').textContent === "All"`, "all");
   assert.ok(reqs.includes("/api/timeline/days?x=1"));
-  assert.equal(await js(`localStorage.getItem("siftshot.picks.dev1")`), "all");
+  assert.equal(await js(`localStorage.getItem("shotseer.picks.dev1")`), "all");
   await js(`location.reload(); true`);
   await until(`document.querySelectorAll(".tile[data-pos]").length > 8`, "tiles after reload");
   assert.equal(await js(`document.querySelector('.filter button[aria-pressed="true"]').textContent`), "All");
@@ -142,8 +142,8 @@ try {
   // Service worker in charge, shell cached, no API cached.
   await until(`!!navigator.serviceWorker.controller`, "sw controls");
   const keys = await js(`(async () => { const out = []; for (const n of await caches.keys()) for (const r of await (await caches.open(n)).keys()) out.push(n + " " + new URL(r.url).pathname); return out; })()`);
-  assert.ok(keys.some((k) => k.startsWith("siftshot-shell-") && k.endsWith(" /")), keys.slice(0, 5).join(","));
-  assert.ok(keys.some((k) => k.startsWith("siftshot-thumbs-v2 /m/t/")), "thumbnails kept");
+  assert.ok(keys.some((k) => k.startsWith("shotseer-shell-") && k.endsWith(" /")), keys.slice(0, 5).join(","));
+  assert.ok(keys.some((k) => k.startsWith("shotseer-thumbs-v2 /m/t/")), "thumbnails kept");
   assert.ok(!keys.some((k) => k.includes("/api/") || /\/m\/[svc]\//.test(k)));
   step(`service worker controls the page; ${keys.length} kept: shell + thumbnails, never the API`);
   // Select across the timeline.
@@ -188,9 +188,9 @@ try {
   step("computer unreachable: the app still opens from the phone and says so");
   // Revoked: a 401 drops the kept thumbnails and shows pairing.
   offline = false;
-  await js(`localStorage.setItem("siftshot.token", "revoked"); location.reload(); true`);
+  await js(`localStorage.setItem("shotseer.token", "revoked"); location.reload(); true`);
   await until(`!!document.querySelector("#code")`, "pair screen after revoke");
-  await until(`(async () => !(await caches.keys()).some(k => k.startsWith("siftshot-thumbs")))()`, "thumbs dropped");
+  await until(`(async () => !(await caches.keys()).some(k => k.startsWith("shotseer-thumbs")))()`, "thumbs dropped");
   step("revoked: pairing screen, kept thumbnails dropped");
   const real = problems.filter((p) => !/Failed to fetch|ERR_|net::/.test(p));
   assert.deepEqual(real, [], "no errors, CSP violations or exceptions");

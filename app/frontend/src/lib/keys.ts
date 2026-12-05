@@ -16,7 +16,7 @@ export const SCOPES: { id: Scope; title: string; note?: string }[] = [
   { id: "develop", title: "Edit (develop)" },
   { id: "video", title: "Video player", note: "While the player has focus. 0 – 5 rate the clip and Shift+0 – 5 rate it and go on, as for photos; ← → still go to the previous or next shot." },
   { id: "import", title: "Import" },
-  { id: "tethered", title: "Tethered shooting", note: "While siftshot is receiving from a camera." },
+  { id: "tethered", title: "Tethered shooting", note: "While shotseer is receiving from a camera." },
 ];
 
 /**

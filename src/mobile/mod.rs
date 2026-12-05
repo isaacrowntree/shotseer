@@ -2,9 +2,9 @@
 //! installed to the home screen, to browse and to share pictures and clips through the phone's own
 //! share sheet (Instagram Stories, Feed and Reels, WhatsApp, AirDrop, Save to Photos).
 //!
-//! - **Off until switched on** (Settings › Phone, the tray, `siftshot mobile on`).
-//! - **A public name, a private address.** The computer is `<install-id>.siftshot.<zone>`, the
-//!   zone fixed per build ([`ZONE`], `k3j9x2qa.siftshot.zackdesign.biz`). Its DNS record points at
+//! - **Off until switched on** (Settings › Phone, the tray, `shotseer mobile on`).
+//! - **A public name, a private address.** The computer is `<install-id>.shotseer.<zone>`, the
+//!   zone fixed per build ([`ZONE`], `k3j9x2qa.shotseer.zackdesign.biz`). Its DNS record points at
 //!   this computer's LAN address, kept so through the DNS broker ([`broker`], a Cloudflare Worker
 //!   that alone holds the zone's token, `services/dns-broker`); the certificate is Let's Encrypt's
 //!   for exactly that name, proven by DNS-01 with the challenge record placed by the same broker
@@ -18,7 +18,7 @@
 //! - **Served** by [`server`] (rustls, only on LAN addresses, only to LAN peers) with [`api`].
 //! - **Three ways in** ([`Reach`], ADR 0025 addendum): on this network ([`Reach::Lan`]: the
 //!   above), anywhere through the install's own Cloudflare Tunnel ([`Reach::Tunnel`], [`tunnel`]:
-//!   `siftshot-<install-id>.<zone>`, Cloudflare's certificate at its edge, `cloudflared` carrying
+//!   `shotseer-<install-id>.<zone>`, Cloudflare's certificate at its edge, `cloudflared` carrying
 //!   requests to a loopback listener; works with WARP on and on Wi-Fi that keeps clients apart),
 //!   or both ([`Reach::Auto`], the default: phones are given the tunnel's address, this network's
 //!   while the tunnel isn't up). The same API, pairing and tokens behind every one.
@@ -47,21 +47,21 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-/// The zone every library's name is under (fixed per build: `SIFTSHOT_PHONE_ZONE` at build time;
+/// The zone every library's name is under (fixed per build: `SHOTSEER_PHONE_ZONE` at build time;
 /// `nexxara.media` is the likely alternative for a released product).
-pub const ZONE: &str = match option_env!("SIFTSHOT_PHONE_ZONE") {
+pub const ZONE: &str = match option_env!("SHOTSEER_PHONE_ZONE") {
     Some(z) => z,
     None => "zackdesign.biz",
 };
-/// The DNS broker for [`ZONE`] (`services/dns-broker`; `SIFTSHOT_PHONE_BROKER` at build time).
-pub const BROKER: &str = match option_env!("SIFTSHOT_PHONE_BROKER") {
+/// The DNS broker for [`ZONE`] (`services/dns-broker`; `SHOTSEER_PHONE_BROKER` at build time).
+pub const BROKER: &str = match option_env!("SHOTSEER_PHONE_BROKER") {
     Some(b) => b,
-    None => "https://siftshot-dns.zackdesign.biz",
+    None => "https://shotseer-dns.zackdesign.biz",
 };
 /// The port phones connect to (in the address and the QR code).
 pub const DEFAULT_PORT: u16 = 47822;
-/// The Bonjour service type (`_siftshot._tcp` is sync's: its browser would take this for a library).
-pub const SERVICE: &str = "_siftshot-phone._tcp.local.";
+/// The Bonjour service type (`_shotseer._tcp` is sync's: its browser would take this for a library).
+pub const SERVICE: &str = "_shotseer-phone._tcp.local.";
 /// How often the runner looks again (addresses, certificate, settings), at most.
 const TICK: Duration = Duration::from_secs(30);
 /// The DNS record is written again this often even when nothing changed (it may have been edited).
@@ -81,7 +81,7 @@ const ISSUE_BACKOFF: Duration = Duration::from_secs(30 * 60);
 /// Install id letters (lowercase base32 without l, o: a DNS label people can read).
 const ID_LETTERS: &[u8] = b"abcdefghijkmnpqrstuvwxyz23456789";
 
-/// How phones reach the library (Settings › Phone, `siftshot mobile on --mode`).
+/// How phones reach the library (Settings › Phone, `shotseer mobile on --mode`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Reach {
@@ -128,7 +128,7 @@ impl Reach {
 pub struct MobileSettings {
     /// Serve the library to paired phones. Off by default.
     pub on: bool,
-    /// This library's id in its name `<install_id>.siftshot.<zone>`: made once, kept with the
+    /// This library's id in its name `<install_id>.shotseer.<zone>`: made once, kept with the
     /// settings. The DNS broker binds it to this computer's install key the first time.
     pub install_id: String,
     /// The port (in every address).
@@ -179,9 +179,9 @@ fn valid_label(l: &str) -> bool {
         && !l.ends_with('-')
 }
 
-/// This library's name: `<install-id>.siftshot.<ZONE>`.
+/// This library's name: `<install-id>.shotseer.<ZONE>`.
 pub fn host_name(install_id: &str) -> String {
-    format!("{install_id}.siftshot.{ZONE}")
+    format!("{install_id}.shotseer.{ZONE}")
 }
 
 /// What phones open (`https://<host>:<port>`, no port when it's 443).
@@ -292,7 +292,7 @@ impl Default for Runtime {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, specta::Type, schemars::JsonSchema)]
 #[serde(rename = "MobileTunnel")]
 pub struct TunnelRuntime {
-    /// `https://siftshot-<install-id>.<zone>`.
+    /// `https://shotseer-<install-id>.<zone>`.
     pub url: String,
     /// Connected to Cloudflare: a phone anywhere can open `url`.
     pub up: bool,
@@ -316,7 +316,7 @@ pub struct PairingShown {
     pub qr_svg: String,
 }
 
-/// Settings › Phone and `siftshot mobile status`.
+/// Settings › Phone and `shotseer mobile status`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type, schemars::JsonSchema)]
 #[serde(rename = "MobileStatus")]
 pub struct Status {
@@ -328,9 +328,9 @@ pub struct Status {
     /// What phones are given (the QR code): the tunnel's address in tunnel mode, and in Automatic
     /// unless only this network's is serving.
     pub url: Option<String>,
-    /// This network's address `https://<install-id>.siftshot.<zone>:<port>`.
+    /// This network's address `https://<install-id>.shotseer.<zone>:<port>`.
     pub lan_url: Option<String>,
-    /// The tunnel's address `https://siftshot-<install-id>.<zone>`.
+    /// The tunnel's address `https://shotseer-<install-id>.<zone>`.
     pub tunnel_url: Option<String>,
     pub port: u16,
     /// The certificate on disk.
@@ -438,7 +438,7 @@ fn advertise(name: &str, install_id: &str, url: &str, port: u16) -> Option<Adver
         return None;
     }
     let daemon = mdns_sd::ServiceDaemon::new().ok()?;
-    let host = format!("siftshot-{install_id}.local.");
+    let host = format!("shotseer-{install_id}.local.");
     let info = mdns_sd::ServiceInfo::new(SERVICE, name, &host, "", port, &[("url", url), ("version", "1")][..]).ok()?.enable_addr_auto();
     let fullname = info.get_fullname().to_string();
     daemon.register(info).ok()?;
@@ -611,7 +611,7 @@ impl Runner {
         name: String,
         on_change: impl Fn(&Runtime) + Send + Sync + 'static,
     ) -> Runner {
-        // A connector left running by a Siftshot that crashed.
+        // A connector left running by a Shotseer that crashed.
         tunnel::reap(&tunnel::pidfile(&config));
         let inner = Arc::new(Inner {
             config,
@@ -685,7 +685,7 @@ impl Runner {
         }
     }
 
-    /// Siftshot is quitting: stop cloudflared now (the listeners end with the process).
+    /// Shotseer is quitting: stop cloudflared now (the listeners end with the process).
     pub fn stop_for_exit(&self) {
         self.inner.quitting.store(true, std::sync::atomic::Ordering::SeqCst);
         self.inner.stop_connector();
@@ -751,7 +751,7 @@ impl Inner {
                 live.tunnel_asked = None;
                 self.wake_soon();
             }
-            Beat::Failed(m) => tracing::warn!("siftshot: phone library: heartbeat: {m}"),
+            Beat::Failed(m) => tracing::warn!("shotseer: phone library: heartbeat: {m}"),
             Beat::NotDue | Beat::Sent => {}
         }
         combine(lan, tunnel)
@@ -875,7 +875,7 @@ impl Inner {
                     let st = stop.clone();
                     let _ = std::thread::Builder::new().name("phone-library-listen".into()).spawn(move || {
                         if let Err(e) = server::serve(l, tls, api, st) {
-                            tracing::warn!("siftshot: phone library: {e:#}");
+                            tracing::warn!("shotseer: phone library: {e:#}");
                         }
                     });
                     live.listeners.insert(*ip, stop);
@@ -942,7 +942,7 @@ impl Inner {
                     let api = Arc::new(api);
                     let _ = std::thread::Builder::new().name("phone-library-tunnel".into()).spawn(move || {
                         if let Err(e) = server::serve_plain(l, api, st) {
-                            tracing::warn!("siftshot: phone library (tunnel): {e:#}");
+                            tracing::warn!("shotseer: phone library (tunnel): {e:#}");
                         }
                     });
                     live.tunnel_listener = Some(stop);
@@ -993,7 +993,7 @@ impl Inner {
                 };
             }
         };
-        // 3. cloudflared: Siftshot's own copy (downloaded now, in the background) or one on PATH.
+        // 3. cloudflared: Shotseer's own copy (downloaded now, in the background) or one on PATH.
         if let Some(h) = live.fetching.take_if(|h| h.is_finished()) {
             match h.join() {
                 Ok(Ok(_)) => live.fetch_failed = None,

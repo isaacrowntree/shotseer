@@ -154,7 +154,7 @@ fn accept_loop(
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(20)),
             Err(e) => {
-                tracing::warn!("siftshot: phone library: accept: {e}");
+                tracing::warn!("shotseer: phone library: accept: {e}");
                 std::thread::sleep(Duration::from_millis(50));
             }
         }

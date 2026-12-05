@@ -46,7 +46,7 @@ macro_rules! contract {
     };
 }
 
-// Shapes of the publish commands (their library types live in `siftshot::publish`).
+// Shapes of the publish commands (their library types live in `shotseer::publish`).
 /// `publish nexxara status`: the server and the account signed in (null: not signed in).
 #[derive(Serialize, JsonSchema)]
 pub struct PublishStatus {
@@ -67,7 +67,7 @@ pub struct PublishDestinations {
     /// `{ "id", "group", "subgroup", "name", "date", "protected" }` each.
     pub destinations: Vec<serde_json::Value>,
     /// `{ "id" (null: no company, an event of your own), "name" }` each.
-    pub companies: Vec<siftshot::publish::Company>,
+    pub companies: Vec<shotseer::publish::Company>,
 }
 /// `publish nexxara jobs`: uploads that didn't finish.
 #[derive(Serialize, JsonSchema)]
@@ -117,7 +117,7 @@ contract! {
     "clocks list" => cull::ClocksOut, Document, Writes::No;
     "clocks match" => cull::ClockMatchOut, Document, Writes::DryRun;
     "clocks reset" => cull::ClockResetOut, Document, Writes::DryRun;
-    "profile show" => siftshot::ml::profile::ProfileInfo, Document, Writes::No;
+    "profile show" => shotseer::ml::profile::ProfileInfo, Document, Writes::No;
     "profile reset" => cull::ProfileChangeOut, Document, Writes::DryRun;
     "profile export" => cull::ProfileChangeOut, Document, Writes::DryRun;
     "profile import" => cull::ProfileChangeOut, Document, Writes::DryRun;
@@ -131,8 +131,8 @@ contract! {
     "collections show" => find::ShowOut, Document, Writes::No;
     "collections remove" => find::CollectionChangeOut, Document, Writes::DryRun;
     "duplicates" => find::DuplicatesOut, Document, Writes::No;
-    "stats" => siftshot::stats::Stats, Document, Writes::No;
-    "catalog" => find::CatalogOut, Document, Writes::Exempt("refreshes the catalog kept off the drive and re-attaches photos moved outside Siftshot, as the app does by itself; `reattach --dry-run` previews that part");
+    "stats" => shotseer::stats::Stats, Document, Writes::No;
+    "catalog" => find::CatalogOut, Document, Writes::Exempt("refreshes the catalog kept off the drive and re-attaches photos moved outside Shotseer, as the app does by itself; `reattach --dry-run` previews that part");
     "reattach" => find::ReattachOut, Document, Writes::DryRun;
     "keywords" => find::KeywordsOut, Document, Writes::DryRun;
     "mark" => find::MarkOut, Document, Writes::DryRun;
@@ -144,7 +144,7 @@ contract! {
     "phone status" => tether::PhoneStatusOut, Document, Writes::No;
     "phone pair" => tether::PhonePairOut, Document, Writes::DryRun;
     "phone forget" => tether::PhoneForgetOut, Document, Writes::DryRun;
-    "mobile status" => siftshot::mobile::Status, Document, Writes::No;
+    "mobile status" => shotseer::mobile::Status, Document, Writes::No;
     "mobile on" => mobile::SwitchOut, Document, Writes::DryRun;
     "mobile off" => mobile::SwitchOut, Document, Writes::DryRun;
     "mobile pair" => mobile::PairOut, Document, Writes::DryRun;
@@ -172,7 +172,7 @@ contract! {
     "lens remove-profile" => lens::RemoveProfileOut, Document, Writes::DryRun;
     "tools list" => tools::ToolsOut, Document, Writes::No;
     "tools describe" => tools::DescribeOut, Document, Writes::No;
-    "tools install" => tools::InstallEvent, Lines, Writes::Exempt("installs into Siftshot's own components folder only");
+    "tools install" => tools::InstallEvent, Lines, Writes::Exempt("installs into Shotseer's own components folder only");
     "tools run" => ToolEvent, Lines, Writes::Exempt("only writes new files next to its inputs (never changes them); --preview makes a small one in a temporary folder");
     "tools check" => tools::CheckOut, Document, Writes::No;
     "publish nexxara signin" => PublishSigninEvent, Lines, Writes::Exempt("the sign-in, kept in the keychain, is the change asked for");
@@ -214,10 +214,10 @@ contract! {
     "apply-suggestion" => aiedit::ApplyOut, Document, Writes::DryRun;
     "dismiss-suggestion" => aiedit::ApplyOut, Document, Writes::DryRun;
     "subjects" => aiedit::SubjectsOut, Document, Writes::DryRun;
-    "open-in" => handoff::OpenOut, Document, Writes::Exempt("starts the editor with the photos; Siftshot changes nothing (the editor may, once you work there)");
+    "open-in" => handoff::OpenOut, Document, Writes::Exempt("starts the editor with the photos; Shotseer changes nothing (the editor may, once you work there)");
 }
 
-/// Every visible leaf command: (path without "siftshot", its clap definition).
+/// Every visible leaf command: (path without "shotseer", its clap definition).
 fn leaves(cmd: &clap::Command, path: &str, out: &mut Vec<(String, clap::Command)>) {
     let subs: Vec<&clap::Command> = cmd.get_subcommands().filter(|s| !s.is_hide_set() && s.get_name() != "help").collect();
     if subs.is_empty() && !path.is_empty() {
@@ -229,12 +229,12 @@ fn leaves(cmd: &clap::Command, path: &str, out: &mut Vec<(String, clap::Command)
     }
 }
 
-const INTRO: &str = r#"# The siftshot CLI's JSON contract
+const INTRO: &str = r#"# The shotseer CLI's JSON contract
 
-<!-- Generated from src/cli/contract.rs and src/cli/out.rs by `cargo test --bin siftshot cli_docs` (`cargo xtask gen`). Don't edit. -->
+<!-- Generated from src/cli/contract.rs and src/cli/out.rs by `cargo test --bin shotseer cli_docs` (`cargo xtask gen`). Don't edit. -->
 
-A good CLI instead of an MCP server (ADR 0019): every action is a `siftshot` command, and every command speaks this
-contract, so scripts and agents can drive Siftshot without scraping text. The full JSON Schema of every command's
+A good CLI instead of an MCP server (ADR 0019): every action is a `shotseer` command, and every command speaks this
+contract, so scripts and agents can drive Shotseer without scraping text. The full JSON Schema of every command's
 output is in [json-schema.json](json-schema.json); the tables below list each one's top-level fields.
 
 - **`--json` on every command.** stdout is then exactly one JSON object, `{"schema": 1, "command": "…", …}`, or for
@@ -250,7 +250,7 @@ output is in [json-schema.json](json-schema.json); the tables below list each on
 - **`--dry-run` on every command that changes files, records or settings** (`-n`): the same JSON with
   `"dry_run": true`, nothing changed. Commands that change something without one say why below.
 - **Settings are never changed as a side effect.** `import --photos/--videos` apply to that run only (`--save`
-  keeps them); `SIFTSHOT_CONFIG=<file>` gives a script its own settings file.
+  keeps them); `SHOTSEER_CONFIG=<file>` gives a script its own settings file.
 - **Progress** is redrawn only on a terminal, on stderr; logs and pipes get none.
 - **Secrets are never printed**: `config` hides passwords and keys, `tether` shows the camera's FTP password
   only on a terminal (or with `--show-password`) and never in JSON (nor a phone pairing code: `phone pair` and `mobile pair` are the
@@ -322,7 +322,7 @@ fn md(entries: &[Entry]) -> String {
             Writes::Exempt(why) => format!("yes, no dry run: {why}"),
         };
         let k = if e.kind == Kind::Document { "one object" } else { "JSON lines" };
-        let _ = writeln!(s, "| [`siftshot {}`](#{}) | {k} | {w} |", e.command, e.command.replace(' ', "-"));
+        let _ = writeln!(s, "| [`shotseer {}`](#{}) | {k} | {w} |", e.command, e.command.replace(' ', "-"));
     }
     for e in entries {
         let _ = writeln!(s, "\n### {}\n", e.command.replace(' ', "-"));
@@ -330,7 +330,7 @@ fn md(entries: &[Entry]) -> String {
         let about = serde_json::to_value(&schema).ok().and_then(|v| v["description"].as_str().map(str::to_string)).unwrap_or_default();
         let _ = writeln!(
             s,
-            "`siftshot {} --json`: {}. {about}\n\nBesides `schema` and `{}`:\n\n{}",
+            "`shotseer {} --json`: {}. {about}\n\nBesides `schema` and `{}`:\n\n{}",
             e.command,
             if e.kind == Kind::Document { "one object" } else { "one object per line" },
             if e.kind == Kind::Document { "command" } else { "event" },
@@ -347,24 +347,24 @@ fn cli_docs_json() {
     leaves(&crate::command(), "", &mut found);
     let listed: Vec<&str> = entries.iter().map(|e| e.command).collect();
     for (path, cmd) in &found {
-        assert!(listed.contains(&path.as_str()), "`siftshot {path}` has no entry in cli::contract (its JSON shape, kind, dry run)");
+        assert!(listed.contains(&path.as_str()), "`shotseer {path}` has no entry in cli::contract (its JSON shape, kind, dry run)");
         let has = |id: &str| cmd.get_arguments().any(|a| a.get_id() == id);
-        assert!(has("json"), "`siftshot {path}` has no --json");
+        assert!(has("json"), "`shotseer {path}` has no --json");
         let e = entries.iter().find(|e| e.command == path).unwrap();
         match e.writes {
-            Writes::DryRun => assert!(has("dry_run"), "`siftshot {path}` writes but has no --dry-run"),
-            Writes::No => assert!(!has("dry_run") && !has("yes"), "`siftshot {path}` is listed as read-only but takes --dry-run/--yes"),
-            Writes::Exempt(_) => assert!(!has("dry_run"), "`siftshot {path}` has --dry-run: list it as Writes::DryRun"),
+            Writes::DryRun => assert!(has("dry_run"), "`shotseer {path}` writes but has no --dry-run"),
+            Writes::No => assert!(!has("dry_run") && !has("yes"), "`shotseer {path}` is listed as read-only but takes --dry-run/--yes"),
+            Writes::Exempt(_) => assert!(!has("dry_run"), "`shotseer {path}` has --dry-run: list it as Writes::DryRun"),
         }
         if has("yes") {
-            assert!(e.writes != Writes::No, "`siftshot {path}` asks (--yes) so it writes");
+            assert!(e.writes != Writes::No, "`shotseer {path}` asks (--yes) so it writes");
         }
     }
     for e in &entries {
-        assert!(found.iter().any(|(p, _)| p == e.command), "cli::contract lists `siftshot {}`, which doesn't exist", e.command);
+        assert!(found.iter().any(|(p, _)| p == e.command), "cli::contract lists `shotseer {}`, which doesn't exist", e.command);
         // Every shape is an object (so `schema` and `command`/`event` can sit beside its fields).
         let v = serde_json::to_value((e.schema)()).unwrap();
-        assert_eq!(v["type"], "object", "`siftshot {}`'s output isn't an object", e.command);
+        assert_eq!(v["type"], "object", "`shotseer {}`'s output isn't an object", e.command);
     }
     std::fs::write("docs/cli/json.md", md(&entries)).unwrap();
     let all: serde_json::Map<String, serde_json::Value> =

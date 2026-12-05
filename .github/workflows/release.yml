@@ -5,7 +5,7 @@
 #
 # Signing is optional and skipped cleanly when its secrets are absent:
 #   macOS  MAC_CERTIFICATE_P12 (base64 .p12) + MAC_CERTIFICATE_PASSWORD: imported into a throwaway keychain and
-#          used by `cargo xtask package` through SIFTSHOT_MAC_IDENTITY; without them the app is signed ad hoc.
+#          used by `cargo xtask package` through SHOTSEER_MAC_IDENTITY; without them the app is signed ad hoc.
 #   Windows: not signed yet (no certificate). Notarisation: not yet (CLAUDE.md › Packaging).
 name: release
 
@@ -84,11 +84,11 @@ jobs:
           security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
           id=$(security find-identity -v -p codesigning "$kc" | awk 'NR==1 {print $2}')
           if [ -z "$id" ]; then echo "::error::no signing identity in MAC_CERTIFICATE_P12"; exit 1; fi
-          echo "SIFTSHOT_MAC_IDENTITY=$id" >> "$GITHUB_ENV"
+          echo "SHOTSEER_MAC_IDENTITY=$id" >> "$GITHUB_ENV"
       - run: cargo xtask package ${{ steps.version.outputs.version }}
         env:
           MACOSX_DEPLOYMENT_TARGET: "14.0"
-          SIFTSHOT_KEEP_BUILDS: "1" # a fresh runner: nothing stale to sweep
+          SHOTSEER_KEEP_BUILDS: "1" # a fresh runner: nothing stale to sweep
       - uses: actions/upload-artifact@v4
         with:
           name: packages-${{ runner.os }}
@@ -116,7 +116,7 @@ jobs:
         with:
           path: .
           format: spdx-json
-          output-file: dist/siftshot-${{ github.ref_name }}.spdx.json
+          output-file: dist/shotseer-${{ github.ref_name }}.spdx.json
           upload-artifact: false
           upload-release-assets: false
       # Attestations need a public repository (or GitHub Enterprise Cloud); skipped while private.
@@ -128,4 +128,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           notes=$(awk -v v="${GITHUB_REF_NAME#v}" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on' CHANGELOG.md)
-          gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --title "Siftshot ${GITHUB_REF_NAME#v}" --notes "${notes:-See CHANGELOG.md.}"
+          gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --title "Shotseer ${GITHUB_REF_NAME#v}" --notes "${notes:-See CHANGELOG.md.}"

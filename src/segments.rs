@@ -12,7 +12,7 @@
 //! A segment is found by its number, the way a day is found by its date: `02` renamed to
 //! `02 Portraits` still receives segment 2's shots. The folder name is `NN[ name][ - place]`, the
 //! same "Event - Place" shape as video day folders. Renaming a segment (or any library folder)
-//! goes through [`rename_folder`], which carries siftshot's own state (flags, edits, AI index,
+//! goes through [`rename_folder`], which carries shotseer's own state (flags, edits, AI index,
 //! import ledger, hash cache, export record) and a Lightroom Classic catalog along with the files.
 
 use anyhow::{Context, Result, bail};
@@ -157,7 +157,7 @@ pub fn rename_day(library: &Path, day: &Path, name: Option<&str>, catalog: Optio
     }
     // Only the case changed: rename through a temporary name (case-insensitive drives see one folder).
     if to.to_string_lossy().to_lowercase() == day.to_string_lossy().to_lowercase() {
-        let tmp = day.with_file_name(format!("{folder}.siftshot-rename"));
+        let tmp = day.with_file_name(format!("{folder}.shotseer-rename"));
         rename_folder(library, day, &tmp, catalog)?;
         rename_folder(library, &tmp, &to, catalog)?;
         return Ok(to);
@@ -198,7 +198,7 @@ pub fn rename_folder(library: &Path, from: &Path, to: &Path, catalog: Option<&Pa
     std::fs::rename(from, to).with_context(|| format!("renaming {} to {}", from.display(), to.display()))?;
     let moves: Vec<(PathBuf, PathBuf)> = files.iter().map(|f| (f.clone(), to.join(crate::util::rel(f, from)))).collect();
 
-    // siftshot's own state, keyed by path inside the library, through the one registry
+    // shotseer's own state, keyed by path inside the library, through the one registry
     // (`photo_state`). The folder has already moved, so each store is carried as far as it goes;
     // a failure is reported, not left half-done silently.
     let errors = crate::photo_state::rekey(library, &crate::photo_state::Moves::folder(from_rel, to_rel));
@@ -208,7 +208,7 @@ pub fn rename_folder(library: &Path, from: &Path, to: &Path, catalog: Option<&Pa
             .with_context(|| format!("relinking Lightroom (backup: {})", backup.display()))?;
     }
     if !errors.is_empty() {
-        bail!("renamed, but some of siftshot's records didn't follow: {}", errors.join("; "));
+        bail!("renamed, but some of shotseer's records didn't follow: {}", errors.join("; "));
     }
     Ok(())
 }

@@ -1,4 +1,4 @@
-//! Lightroom Classic interop: siftshot's flags, edits and (optionally) AI tags written into the
+//! Lightroom Classic interop: shotseer's flags, edits and (optionally) AI tags written into the
 //! XMP sidecars Lightroom reads (ADR 0005, research in `docs/research/lightroom-xmp.md`).
 //!
 //! * Flag → `xmpDM:pick` (1 pick, -1 reject), which Lightroom Classic reads and writes since 13.2, and
@@ -7,20 +7,20 @@
 //! * Stars → `xmp:Rating` (0–5), colour label → `xmp:Label` (Lightroom's names: "Red" … "Purple").
 //! * Edit → `crs:` develop settings (Exposure2012, Contrast2012, Highlights2012, Shadows2012,
 //!   Vibrance, Saturation, Temperature/Tint, the crop and its angle in Lightroom's own geometry).
-//! * AI tags (opt-in) → `lr:hierarchicalSubject` under `siftshot|…` plus `dc:subject`.
+//! * AI tags (opt-in) → `lr:hierarchicalSubject` under `shotseer|…` plus `dc:subject`.
 //! * Keywords → `lr:hierarchicalSubject` (`Places|Sydney`) plus the leaf in `dc:subject` (`Sydney`), as
 //!   Lightroom Classic writes them; IPTC → `dc:title`, `dc:description` (caption), `dc:creator`,
 //!   `dc:rights` (copyright), `photoshop:Headline`, `Iptc4xmpCore:Location`, `photoshop:City`,
 //!   `photoshop:State`, `photoshop:Country`.
 //!
 //! Merge, never clobber: everything else in a sidecar survives byte for byte ([`doc`]), and a
-//! property siftshot owns is only replaced when it is still neutral or still exactly what siftshot
-//! last wrote (remembered in the sidecar under the `siftshot:` namespace). Anything Lightroom
-//! changed since wins, unless the user has just made a newer change in siftshot ([`Force`]).
+//! property shotseer owns is only replaced when it is still neutral or still exactly what shotseer
+//! last wrote (remembered in the sidecar under the `shotseer:` namespace). Anything Lightroom
+//! changed since wins, unless the user has just made a newer change in shotseer ([`Force`]).
 //!
 //! Lightroom reads sidecars only for raw files (`DSC00611.xmp`, never `DSC00611.ARW.xmp`) and for
 //! DNGs when the sidecar is newer than the DNG; JPEG/HEIC/TIFF metadata it reads only from inside
-//! the file, which siftshot never modifies, so those are skipped.
+//! the file, which shotseer never modifies, so those are skipped.
 
 pub mod doc;
 pub mod regions;
@@ -40,14 +40,14 @@ pub const NS_LR: &str = "http://ns.adobe.com/lightroom/1.0/";
 pub const NS_PS: &str = "http://ns.adobe.com/photoshop/1.0/";
 pub const NS_IPTC: &str = "http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/";
 /// LightCraft's namespace (`lc:flag`, `lc:settings`, `lc:location`): found by this URI, whatever prefix a
-/// sidecar binds it to. Siftshot owns only `lc:flag`; `lc:settings` stays byte for byte.
+/// sidecar binds it to. Shotseer owns only `lc:flag`; `lc:settings` stays byte for byte.
 pub const NS_LC: &str = "http://ns.lightcraft.app/lc/1.0/";
 pub const NS_EXIF: &str = "http://ns.adobe.com/exif/1.0/";
-/// Siftshot's own bookkeeping: what it last wrote, so it can tell its values from Lightroom's.
-pub const NS_SIFT: &str = "http://siftshot.github.io/ns/1.0/";
+/// Shotseer's own bookkeeping: what it last wrote, so it can tell its values from Lightroom's.
+pub const NS_SIFT: &str = "http://shotseer.github.io/ns/1.0/";
 
-/// The keyword parent AI tags live under in Lightroom (`siftshot|beach`).
-pub const KEYWORD_ROOT: &str = "siftshot";
+/// The keyword parent AI tags live under in Lightroom (`shotseer|beach`).
+pub const KEYWORD_ROOT: &str = "shotseer";
 /// Lightroom Classic's current process version (written only when a sidecar has none).
 const PROCESS_VERSION: &str = "15.4";
 
@@ -60,19 +60,19 @@ fn prefix_for(uri: &str) -> &'static str {
         NS_LR => "lr",
         NS_PS => "photoshop",
         NS_IPTC => "Iptc4xmpCore",
-        NS_SIFT => "siftshot",
+        NS_SIFT => "shotseer",
         NS_LC => "lc",
         regions::NS_MWG_RS => "mwg-rs",
         _ => "ns",
     }
 }
 
-// ---------- what siftshot wants in a sidecar ----------
+// ---------- what shotseer wants in a sidecar ----------
 
 /// AI tags for a photo.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub enum Tags {
-    /// Not wanted: any siftshot keywords siftshot wrote earlier are taken out again.
+    /// Not wanted: any shotseer keywords shotseer wrote earlier are taken out again.
     #[default]
     Off,
     /// Wanted but not known (no AI model, photo not indexed yet): leave whatever is there.
@@ -92,17 +92,17 @@ pub struct Want {
     pub tags: Tags,
     /// Names of the people in it (People, opt-in), as keywords under `People|`.
     pub people: Tags,
-    /// The user's keywords, hierarchical (`Places|Sydney`); None: siftshot has none for this photo.
+    /// The user's keywords, hierarchical (`Places|Sydney`); None: shotseer has none for this photo.
     pub keywords: Option<Vec<String>>,
     /// Stream G (P-X1): named faces as MWG regions (only while names are shared).
     pub faces: regions::Faces,
     pub iptc: crate::library::Iptc,
-    /// The photo as siftshot shows it: width / height, and its EXIF orientation. Needed only for
+    /// The photo as shotseer shows it: width / height, and its EXIF orientation. Needed only for
     /// a straightened or cropped edit (Lightroom's crop is in the sensor's orientation).
     pub frame: Option<(f64, u16)>,
 }
 
-/// The user has just changed this in siftshot: it is newer than whatever Lightroom wrote.
+/// The user has just changed this in shotseer: it is newer than whatever Lightroom wrote.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Force {
     pub flag: bool,
@@ -113,14 +113,14 @@ pub struct Force {
     pub iptc: bool,
 }
 
-/// The result of merging what siftshot wants into a sidecar.
+/// The result of merging what shotseer wants into a sidecar.
 #[derive(Debug, Clone, Default)]
 pub struct Merged {
     /// The new sidecar, or `None` when nothing changes (or nothing needs writing at all).
     pub xml: Option<String>,
     /// What changed, for people ("flag pick", "develop", "keywords").
     pub changes: Vec<String>,
-    /// What siftshot left alone because Lightroom's value is newer, or couldn't carry over.
+    /// What shotseer left alone because Lightroom's value is newer, or couldn't carry over.
     pub kept: Vec<String>,
 }
 
@@ -343,7 +343,7 @@ fn set_form(d: &mut Doc, uri: &str, local: &str, form: Form, value: &str) -> Res
             return Ok(true);
         }
     }
-    // Missing (or in a form siftshot doesn't edit in place): write it afresh.
+    // Missing (or in a form shotseer doesn't edit in place): write it afresh.
     remove(d, uri, local);
     let (p, pfx) = home_for(d, uri)?;
     let rdf = d.descriptions().into_iter().find(|(q, _)| *q == p).and_then(|(_, sc)| sc.prefix_for(RDF).map(String::from));
@@ -359,7 +359,7 @@ fn set_form(d: &mut Doc, uri: &str, local: &str, form: Form, value: &str) -> Res
     Ok(true)
 }
 
-// ---------- Lightroom's numbers from siftshot's ----------
+// ---------- Lightroom's numbers from shotseer's ----------
 
 /// Lightroom's crop: corners in the unrotated photo, in the sensor's orientation (0…1), plus the
 /// straighten angle. `(L, T)` and `(R, B)` are where the crop's own top-left and bottom-right
@@ -400,7 +400,7 @@ pub fn lr_crop(e: &Edit, aspect: f64, orientation: u16) -> Option<LrCrop> {
     let swap = (5..=8).contains(&orientation);
     let mirror = matches!(orientation, 2 | 4 | 5 | 7);
     let (sw, sh) = if swap { (1.0, aspect) } else { (aspect, 1.0) };
-    // siftshot: source = R(-angle) · frame / k (clockwise-positive angle); Lightroom: R(CropAngle).
+    // shotseer: source = R(-angle) · frame / k (clockwise-positive angle); Lightroom: R(CropAngle).
     let angle = if mirror { e.angle as f64 } else { -(e.angle as f64) };
     let k = crate::develop::fill_scale(sw as f32, sh as f32, e.angle) as f64;
     let (sin, cos) = angle.to_radians().sin_cos();
@@ -414,10 +414,10 @@ pub fn lr_crop(e: &Edit, aspect: f64, orientation: u16) -> Option<LrCrop> {
     Some(LrCrop { top: c(top), left: c(left), bottom: c(bottom), right: c(right), angle })
 }
 
-/// Lightroom's absolute white balance for a raw, from its as-shot values and siftshot's relative
-/// temp/tint. siftshot multiplies red by 1+0.004·temp and blue by 1−0.004·temp; on the Planckian
+/// Lightroom's absolute white balance for a raw, from its as-shot values and shotseer's relative
+/// temp/tint. shotseer multiplies red by 1+0.004·temp and blue by 1−0.004·temp; on the Planckian
 /// locus ln(R/B) moves about 0.00736 per mired (Wien, 610 vs 465 nm), so the shift is converted in
-/// mireds. Tint is taken 1:1 (siftshot ±100 within Lightroom's ±150).
+/// mireds. Tint is taken 1:1 (shotseer ±100 within Lightroom's ±150).
 pub fn lr_white_balance(as_shot_k: f64, as_shot_tint: f64, temp: f32, tint: f32) -> (f64, f64) {
     let t = temp as f64 * 0.004;
     let shift = ((1.0 + t) / (1.0 - t)).ln() / 0.00736;
@@ -440,7 +440,7 @@ fn from_sensor(s: f64, t: f64, orientation: u16) -> (f64, f64) {
     }
 }
 
-/// [`lr_crop`] backwards: Lightroom's crop corners and angle → siftshot's straighten angle and crop (of
+/// [`lr_crop`] backwards: Lightroom's crop corners and angle → shotseer's straighten angle and crop (of
 /// the straightened, auto-filled frame, as the display shows it). `None` crop: the whole frame.
 pub fn edit_crop(c: &LrCrop, aspect: f64, orientation: u16) -> (f32, Option<[f32; 4]>) {
     let swap = (5..=8).contains(&orientation);
@@ -462,7 +462,7 @@ pub fn edit_crop(c: &LrCrop, aspect: f64, orientation: u16) -> (f32, Option<[f32
 }
 
 /// [`lr_white_balance`] backwards: Lightroom's absolute temperature/tint and the raw's as-shot values →
-/// siftshot's relative temp/tint.
+/// shotseer's relative temp/tint.
 pub fn edit_white_balance(as_shot_k: f64, as_shot_tint: f64, k: f64, tint: f64) -> (f32, f32) {
     let shift = 1e6 / as_shot_k.clamp(2000.0, 50000.0) - 1e6 / k.clamp(2000.0, 50000.0);
     let q = (shift * 0.00736).exp();
@@ -470,8 +470,8 @@ pub fn edit_white_balance(as_shot_k: f64, as_shot_tint: f64, k: f64, tint: f64) 
     ((t / 0.004) as f32, (tint - as_shot_tint) as f32)
 }
 
-/// Lightroom's develop settings read back (ADR 0019): the basics siftshot has (tone, white balance,
-/// crop) as an [`Edit`], for a photo siftshot hasn't edited. Shown as the develop panel's starting point,
+/// Lightroom's develop settings read back (ADR 0019): the basics shotseer has (tone, white balance,
+/// crop) as an [`Edit`], for a photo shotseer hasn't edited. Shown as the develop panel's starting point,
 /// never saved until the user changes something.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
 pub struct LightroomEdit {
@@ -480,8 +480,8 @@ pub struct LightroomEdit {
     pub not_carried: Vec<String>,
 }
 
-/// Read Lightroom's `crs:` basics from a sidecar. `frame` is the photo as siftshot shows it (width /
-/// height, EXIF orientation), needed only for a crop and heal spots. `None`: nothing siftshot can
+/// Read Lightroom's `crs:` basics from a sidecar. `frame` is the photo as shotseer shows it (width /
+/// height, EXIF orientation), needed only for a crop and heal spots. `None`: nothing shotseer can
 /// show (no settings, all neutral, or a packet whose settings are already in the pixels,
 /// `crs:AlreadyApplied`). Heal spots come back unmatched in colour (see [`lightroom_edit_for`]).
 pub fn lightroom_edit(xml: &str, frame: Option<(f64, u16)>) -> Option<LightroomEdit> {
@@ -519,7 +519,7 @@ fn lightroom_edit_parts(xml: &str, frame: Option<(f64, u16)>) -> Option<(Lightro
     if wb.as_deref().is_some_and(|v| !v.eq_ignore_ascii_case("As Shot"))
         && let (Some(k), Some(t)) = (crs("Temperature").and_then(|v| num(&v)), crs("Tint").and_then(|v| num(&v)))
     {
-        // The raw's as-shot white: Siftshot's own note of it, else the one newer Lightroom writes.
+        // The raw's as-shot white: Shotseer's own note of it, else the one newer Lightroom writes.
         let as_shot = get(&d, NS_SIFT, "AsShot")
             .and_then(|s| s.split_once(';').and_then(|(k, t)| Some((num(k)?, num(t)?))))
             .or_else(|| Some((crs("AsShotTemperature").and_then(|v| num(&v))?, crs("AsShotTint").and_then(|v| num(&v)).unwrap_or(0.0))));
@@ -628,9 +628,9 @@ fn items<'a>(p: &'a Elem, scope: &doc::Scope) -> Vec<(&'a Elem, doc::Scope)> {
         .collect()
 }
 
-/// Lightroom's spot removal as siftshot's hand spots (J5-11; docs/research/dust/lightroom-retouch-areas.md):
+/// Lightroom's spot removal as shotseer's hand spots (J5-11; docs/research/dust/lightroom-retouch-areas.md):
 /// heal and clone circles (`crs:RetouchAreas`, else the older `crs:RetouchInfo`) are in the same
-/// sensor coordinates as siftshot's spots, their size is the disc's radius over the long edge (where
+/// sensor coordinates as shotseer's spots, their size is the disc's radius over the long edge (where
 /// a hand spot's feather ends too) and their source is absolute (`SourceX`, `OffsetY`). Brush strokes
 /// (`Mask/Paint`) and the Remove tool (`heal_patchmatch`, whose fill isn't in the XMP) aren't carried,
 /// and are said. `frame`: the photo as shown (aspect, orientation), for the source offset. Returns the
@@ -715,7 +715,7 @@ fn lightroom_spots(d: &Doc, frame: Option<(f64, u16)>, not_carried: &mut Vec<Str
     for (n, what) in [
         (brushes, "Lightroom's brushed spot removal"),
         (removes, "Lightroom's Remove tool (its fill isn't in the sidecar)"),
-        (other, "spot removal siftshot can't read"),
+        (other, "spot removal shotseer can't read"),
     ] {
         if n > 0 {
             not_carried.push(format!("{what} ({n})"));
@@ -760,13 +760,13 @@ fn fmt_frac(v: f64) -> String {
     if s == "-0" { "0".into() } else { s.to_string() }
 }
 
-/// The develop settings siftshot owns, in the order it writes them.
+/// The develop settings shotseer owns, in the order it writes them.
 const TONE: &[&str] = &["Exposure2012", "Contrast2012", "Highlights2012", "Shadows2012", "Vibrance", "Saturation"];
 const WB: &[&str] = &["WhiteBalance", "Temperature", "Tint"];
 const CROP: &[&str] = &["HasCrop", "CropTop", "CropLeft", "CropBottom", "CropRight", "CropAngle"];
 /// Process 2's tools Lightroom has a field for (stream AIEDIT), written only when set (or once set):
 /// Blacks, and HSL purple/magenta saturation and luminance, orange luminance for skin. Highlight
-/// roll-off and the subject mask have no clean Lightroom equivalent: `siftshot:Edit` carries them.
+/// roll-off and the subject mask have no clean Lightroom equivalent: `shotseer:Edit` carries them.
 /// Not part of the "Lightroom's settings untouched" check: Lightroom's defaults set Blacks per camera.
 const GRADE: &[&str] = &[
     "Blacks2012",
@@ -781,7 +781,7 @@ const GRADE: &[&str] = &[
 /// subject mask (Lightroom would apply them to the whole frame), and only when set (or once set).
 const PRESENCE: &[&str] = &["Clarity2012", "Texture"];
 
-/// Is Lightroom's value for a property siftshot owns still the default?
+/// Is Lightroom's value for a property shotseer owns still the default?
 fn neutral(key: &str, v: Option<&str>) -> bool {
     let Some(v) = v else { return true };
     match key {
@@ -819,12 +819,12 @@ fn marker_str(v: &[(String, String)]) -> String {
 /// A new, empty sidecar like the ones Lightroom writes.
 fn skeleton(ext: &str) -> String {
     format!(
-        "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\" x:xmptk=\"siftshot\">\n <rdf:RDF xmlns:rdf=\"{RDF}\">\n  <rdf:Description rdf:about=\"\"\n    xmlns:photoshop=\"{NS_PS}\"\n   photoshop:SidecarForExtension=\"{}\"/>\n </rdf:RDF>\n</x:xmpmeta>\n",
+        "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\" x:xmptk=\"shotseer\">\n <rdf:RDF xmlns:rdf=\"{RDF}\">\n  <rdf:Description rdf:about=\"\"\n    xmlns:photoshop=\"{NS_PS}\"\n   photoshop:SidecarForExtension=\"{}\"/>\n </rdf:RDF>\n</x:xmpmeta>\n",
         doc::escape(ext, true)
     )
 }
 
-/// Merge what siftshot wants into `existing` (a sidecar's text, or `None` for no sidecar yet).
+/// Merge what shotseer wants into `existing` (a sidecar's text, or `None` for no sidecar yet).
 /// `ext` is the photo's extension ("ARW"); `now` the time for `xmp:MetadataDate`.
 pub fn merge(existing: Option<&str>, ext: &str, want: &Want, force: Force, now: &str) -> Result<Merged> {
     let mut d = Doc::parse(existing.unwrap_or(&skeleton(ext)))?;
@@ -857,8 +857,8 @@ pub fn merge(existing: Option<&str>, ext: &str, want: &Want, force: Force, now: 
         lens_correction(&mut d, want, force, &mut m)?;
     }
 
-    // The whole edit in siftshot's own words, so it travels with the photo (ADR 0020).
-    siftshot_edit(&mut d, &want.edit, &mut m)?;
+    // The whole edit in shotseer's own words, so it travels with the photo (ADR 0020).
+    shotseer_edit(&mut d, &want.edit, &mut m)?;
 
     // AI tags → keywords.
     keywords(&mut d, &want.tags, &AI_KEYWORDS, &mut m)?;
@@ -879,12 +879,12 @@ pub fn merge(existing: Option<&str>, ext: &str, want: &Want, force: Force, now: 
     Ok(m)
 }
 
-/// A one-value property siftshot owns (flag, rating, label).
+/// A one-value property shotseer owns (flag, rating, label).
 struct Simple {
     form: Form,
     uri: &'static str,
     local: &'static str,
-    /// siftshot's record of the value it last wrote (`siftshot:<marker>`).
+    /// shotseer's record of the value it last wrote (`shotseer:<marker>`).
     marker: &'static str,
     /// For people: "flag", "rating", "label".
     what: &'static str,
@@ -895,8 +895,8 @@ struct Simple {
 }
 
 /// Set a [`Simple`] property to `wanted`: only while Lightroom's value is still neutral or exactly
-/// what siftshot last wrote, unless the user has just changed it in siftshot (`force`). Clearing
-/// touches only a value siftshot wrote.
+/// what shotseer last wrote, unless the user has just changed it in shotseer (`force`). Clearing
+/// touches only a value shotseer wrote.
 fn simple(d: &mut Doc, p: &Simple, wanted: Option<&str>, force: bool, m: &mut Merged) -> Result<()> {
     let cur = get_form(d, p.uri, p.local, p.form);
     let ours = get(d, NS_SIFT, p.marker);
@@ -938,7 +938,7 @@ const PICK: Simple =
 const LC_FLAG: Simple =
     Simple { form: Form::Plain, uri: NS_LC, local: "flag", marker: "LcFlag", what: "flag", cleared: Some("none"), name: lc_flag_name };
 
-/// Is a [`Simple`] property still siftshot's to change: neutral, or exactly what siftshot last wrote?
+/// Is a [`Simple`] property still shotseer's to change: neutral, or exactly what shotseer last wrote?
 fn owned(d: &Doc, p: &Simple) -> bool {
     let cur = get_form(d, p.uri, p.local, p.form).map(|v| v.trim().to_string());
     let ours = get(d, NS_SIFT, p.marker).map(|v| v.trim().to_string());
@@ -947,17 +947,17 @@ fn owned(d: &Doc, p: &Simple) -> bool {
 }
 
 /// The flag, written twice: `xmpDM:pick` for Lightroom and `lc:flag` for LightCraft (ADR 0019). They are
-/// one mark, so ownership is decided for the pair: siftshot writes both while both are neutral or still
-/// what it last wrote, or when the user has just flagged in siftshot (`force`). If either editor changed
-/// its half since, that change is newer than siftshot's unforced value: both halves are left as they are
-/// (siftshot never pushes an older flag into one half), and the editor's flag is reported as kept.
+/// one mark, so ownership is decided for the pair: shotseer writes both while both are neutral or still
+/// what it last wrote, or when the user has just flagged in shotseer (`force`). If either editor changed
+/// its half since, that change is newer than shotseer's unforced value: both halves are left as they are
+/// (shotseer never pushes an older flag into one half), and the editor's flag is reported as kept.
 fn flag_pair(d: &mut Doc, flag: Option<&str>, force: bool, m: &mut Merged) -> Result<()> {
     let (pick, lc) = match flag {
         Some("pick") => (Some("1"), Some("pick")),
         Some("reject") => (Some("-1"), Some("reject")),
         _ => (None, None),
     };
-    // `xmp:Rating="-1"` (LightCraft's and older Lightroom's / Bridge's reject) is always an editor's: Siftshot
+    // `xmp:Rating="-1"` (LightCraft's and older Lightroom's / Bridge's reject) is always an editor's: Shotseer
     // never writes it. Unforced, it holds the pair like an editor's change to either half.
     let rated_reject = rating_rejects(d);
     let pair_owned = owned(d, &PICK) && owned(d, &LC_FLAG);
@@ -980,7 +980,7 @@ fn flag_pair(d: &mut Doc, flag: Option<&str>, force: bool, m: &mut Merged) -> Re
     simple(d, &PICK, pick, true, &mut each)?;
     simple(d, &LC_FLAG, lc, true, &mut each)?;
     // The reject now lives in the flag (or the user has just changed it): the rating's -1 would read
-    // back as a reject over it, so it becomes "no stars" (the stars Siftshot has are written next).
+    // back as a reject over it, so it becomes "no stars" (the stars Shotseer has are written next).
     if rated_reject && set(d, NS_XMP, "Rating", "0")? && each.changes.is_empty() {
         each.changes.push("flag: the rating's reject moved to the flag".into());
     }
@@ -1016,17 +1016,17 @@ fn pick_value(v: &str) -> Option<Option<&'static str>> {
 }
 
 /// The sidecar's flag, from `xmpDM:pick` and `lc:flag` (ADR 0019 addendum). Newest wins, as for every
-/// mark: a half that still holds what siftshot last wrote (`siftshot:Pick` / `siftshot:LcFlag`) is older
+/// mark: a half that still holds what shotseer last wrote (`shotseer:Pick` / `shotseer:LcFlag`) is older
 /// than one an editor changed since, so
 /// 1. exactly one half changed by an editor → that half (a cleared flag included);
-/// 2. both changed (or no siftshot marker at all) → the same value if they agree; a flag over "no flag"
+/// 2. both changed (or no shotseer marker at all) → the same value if they agree; a flag over "no flag"
 ///    (LightCraft writes `lc:flag="none"` on every save, which mustn't erase a Lightroom pick); if they
 ///    are a pick and a reject, nothing tells which is newer and Lightroom's `xmpDM:pick` wins;
-/// 3. neither changed → what siftshot wrote, unless `theirs_only` (Lightroom/LightCraft marks only).
+/// 3. neither changed → what shotseer wrote, unless `theirs_only` (Lightroom/LightCraft marks only).
 ///
 /// `xmp:Rating="-1"` (LightCraft's, Bridge's and older Lightroom's reject; stream D2 addendum) is a third half
 /// only an editor writes: below an editor's stated pick or reject in either half, over a stated "no flag",
-/// over what siftshot wrote.
+/// over what shotseer wrote.
 pub(crate) fn sidecar_flag(d: &Doc, theirs_only: bool) -> Option<String> {
     let half = |p: &Simple, parse: fn(&str) -> Option<Option<&'static str>>| {
         let raw = get(d, p.uri, p.local)?;
@@ -1037,7 +1037,7 @@ pub(crate) fn sidecar_flag(d: &Doc, theirs_only: bool) -> Option<String> {
     let (pick, lc) = (half(&PICK, pick_value), half(&LC_FLAG, lc_flag_value));
     let theirs = |h: Option<(Option<&'static str>, bool)>| h.filter(|(_, ours)| !ours).map(|(v, _)| v);
     // `xmp:Rating="-1"` is a reject only an editor writes: a third half, below the two flag halves an
-    // editor changed (a stated pick there wins, and a flag over "no flag" applies), above what Siftshot wrote.
+    // editor changed (a stated pick there wins, and a flag over "no flag" applies), above what Shotseer wrote.
     let rejected = rating_rejects(d).then_some("reject");
     let v = match (theirs(pick), theirs(lc)) {
         (Some(p), None) => p.or(rejected),
@@ -1112,10 +1112,10 @@ fn develop(d: &mut Doc, want: &Want, force: Force, m: &mut Merged) -> Result<()>
         }
     }
     if e.rolloff != 0.0 || e.mask.is_some() {
-        m.kept.push("highlight roll-off and the subject mask: in siftshot:Edit only (Lightroom doesn't see them)".into());
+        m.kept.push("highlight roll-off and the subject mask: in shotseer:Edit only (Lightroom doesn't see them)".into());
     }
     // Process 3's Pop and Sheen are Lightroom's Clarity and Texture when they act on the whole frame;
-    // through the subject mask Lightroom would apply them everywhere, so then only siftshot:Edit has them.
+    // through the subject mask Lightroom would apply them everywhere, so then only shotseer:Edit has them.
     let whole = e.mask.is_none();
     for (k, v) in PRESENCE.iter().zip([e.pop, e.sheen]) {
         let v = if whole { v } else { 0.0 };
@@ -1124,10 +1124,10 @@ fn develop(d: &mut Doc, want: &Want, force: Force, m: &mut Merged) -> Result<()>
         }
     }
     if !whole && e.uses_presence() {
-        m.kept.push("Pop and Sheen through the subject mask: in siftshot:Edit only (Lightroom doesn't see them)".into());
+        m.kept.push("Pop and Sheen through the subject mask: in shotseer:Edit only (Lightroom doesn't see them)".into());
     }
     // The vignette is Lightroom's Post-Crop Vignetting (Highlight Priority): Midpoint and Feather are
-    // 0…100 there with 50 the default, Siftshot's −100…100 around it.
+    // 0…100 there with 50 the default, Shotseer's −100…100 around it.
     if e.vignette != 0.0 || had("PostCropVignetteAmount") {
         put("PostCropVignetteAmount", fmt_int(e.vignette as f64));
         if e.vignette != 0.0 {
@@ -1140,15 +1140,15 @@ fn develop(d: &mut Doc, want: &Want, force: Force, m: &mut Merged) -> Result<()>
     }
     // Process 4's Mist (a Black Pro-Mist filter) has no Lightroom equivalent.
     if e.mist != 0.0 {
-        m.kept.push("Mist: in siftshot:Edit only (Lightroom has no equivalent)".into());
+        m.kept.push("Mist: in shotseer:Edit only (Lightroom has no equivalent)".into());
     }
     // Nor process 5's Halation.
     if e.halation != 0.0 {
-        m.kept.push("Halation: in siftshot:Edit only (Lightroom has no equivalent)".into());
+        m.kept.push("Halation: in shotseer:Edit only (Lightroom has no equivalent)".into());
     }
     // The HDR amount: Lightroom's HDR editing works on its own develop, not on a gain over SDR.
     if e.hdr != 0.0 {
-        m.kept.push("HDR amount: in siftshot:Edit only".into());
+        m.kept.push("HDR amount: in shotseer:Edit only".into());
     }
 
     // White balance: Lightroom's is absolute (Kelvin) for raws, so it needs the as-shot values.
@@ -1225,27 +1225,27 @@ fn develop(d: &mut Doc, want: &Want, force: Force, m: &mut Merged) -> Result<()>
     Ok(())
 }
 
-/// The edit as siftshot keeps it (`siftshot:Edit`, JSON: every field, losslessly), beside the
-/// `crs:` mapping Lightroom reads. siftshot's own namespace, so it never touches a Lightroom field
+/// The edit as shotseer keeps it (`shotseer:Edit`, JSON: every field, losslessly), beside the
+/// `crs:` mapping Lightroom reads. shotseer's own namespace, so it never touches a Lightroom field
 /// and is written even when Lightroom's develop settings won: a photo copied elsewhere (or into
-/// another library) brings its siftshot edit back ([`carried`]).
-fn siftshot_edit(d: &mut Doc, edit: &Edit, m: &mut Merged) -> Result<()> {
+/// another library) brings its shotseer edit back ([`carried`]).
+fn shotseer_edit(d: &mut Doc, edit: &Edit, m: &mut Merged) -> Result<()> {
     let e = edit.sanitize();
     if e.is_identity() {
         if remove(d, NS_SIFT, "Edit") {
-            m.changes.push("siftshot edit cleared".into());
+            m.changes.push("shotseer edit cleared".into());
         }
         return Ok(());
     }
     if set(d, NS_SIFT, "Edit", &serde_json::to_string(&e)?)? {
-        m.changes.push("siftshot edit".into());
+        m.changes.push("shotseer edit".into());
     }
     Ok(())
 }
 
 /// Lens correction → Lightroom's own lens profile and CA removal (`crs:LensProfileEnable`,
 /// `crs:LensProfileSetup="LensDefaults"` so Lightroom picks its profile for the lens, never a
-/// profile name siftshot can't know; `crs:AutoLateralCA`). Written with an edit: on in Auto, off
+/// profile name shotseer can't know; `crs:AutoLateralCA`). Written with an edit: on in Auto, off
 /// when the user turned it off; nothing for an unedited photo (Lightroom's defaults apply).
 fn lens_correction(d: &mut Doc, want: &Want, force: Force, m: &mut Merged) -> Result<()> {
     let e = want.edit.sanitize();
@@ -1282,10 +1282,10 @@ pub struct LrSpot {
     pub feather: f64,
 }
 
-/// Lightroom's heal spots for siftshot's dust spots (docs/research/dust/lightroom-retouch-areas.md).
+/// Lightroom's heal spots for shotseer's dust spots (docs/research/dust/lightroom-retouch-areas.md).
 /// Both are in sensor coordinates (unoriented, uncropped), so the centre carries over as is. The
 /// radius is where the speck takes less than 0.5 % of the light (1.2–3.5 half-depth radii), so
-/// Lightroom's disc covers all of it (a hand spot's own disc as it is); feather 0.5. The source is siftshot's heal source, or else
+/// Lightroom's disc covers all of it (a hand spot's own disc as it is); feather 0.5. The source is shotseer's heal source, or else
 /// 2.5 radii beside the spot towards the frame's centre (Lightroom takes texture from it and
 /// matches the colour to the spot's own surround). `aspect` is the sensor's width / height.
 pub fn lr_spots(spots: &[crate::dust::Spot], aspect: f64) -> Vec<LrSpot> {
@@ -1338,9 +1338,9 @@ fn short_hash(s: &str) -> String {
     blake3::hash(s.as_bytes()).to_hex()[..16].to_string()
 }
 
-/// Dust spots → `crs:RetouchAreas`. siftshot owns the property only while there is none or it is
-/// still exactly what siftshot wrote (`siftshot:Retouch`, a hash of it): spot removal done in
-/// Lightroom is never replaced, not even by a newer change in siftshot. Returns whether it changed.
+/// Dust spots → `crs:RetouchAreas`. shotseer owns the property only while there is none or it is
+/// still exactly what shotseer wrote (`shotseer:Retouch`, a hash of it): spot removal done in
+/// Lightroom is never replaced, not even by a newer change in shotseer. Returns whether it changed.
 fn retouch(d: &mut Doc, want: &Want, force: Force, m: &mut Merged) -> Result<bool> {
     let e = want.edit.sanitize();
     let marker = get(d, NS_SIFT, "Retouch");
@@ -1348,7 +1348,7 @@ fn retouch(d: &mut Doc, want: &Want, force: Force, m: &mut Merged) -> Result<boo
         Some(Loc::Child(p, i)) => Some((p.clone(), i, child(d, &p, i).to_xml())),
         Some(Loc::Attr(..)) => {
             if !e.spots.is_empty() {
-                m.kept.push("dust spots not carried: the sidecar's spot removal isn't in a form siftshot can edit".into());
+                m.kept.push("dust spots not carried: the sidecar's spot removal isn't in a form shotseer can edit".into());
             }
             return Ok(false);
         }
@@ -1399,8 +1399,8 @@ fn retouch(d: &mut Doc, want: &Want, force: Force, m: &mut Merged) -> Result<boo
     Ok(true)
 }
 
-/// A family of keywords siftshot manages: their parent in `lr:hierarchicalSubject`, and the
-/// private markers recording what siftshot wrote (so edits made in Lightroom are respected).
+/// A family of keywords shotseer manages: their parent in `lr:hierarchicalSubject`, and the
+/// private markers recording what shotseer wrote (so edits made in Lightroom are respected).
 struct Keywords {
     root: &'static str,
     marker: &'static str,
@@ -1461,7 +1461,7 @@ fn keywords(d: &mut Doc, tags: &Tags, k: &Keywords, m: &mut Merged) -> Result<()
 }
 
 /// A keyword as Lightroom's hierarchy: segments trimmed, empty ones dropped, `|` between them.
-/// `;` (siftshot's marker separator) can't be part of a name.
+/// `;` (shotseer's marker separator) can't be part of a name.
 pub fn clean_keyword(k: &str) -> Option<String> {
     let segs: Vec<String> = k.split('|').map(|s| s.replace(';', " ").trim().to_string()).filter(|s| !s.is_empty()).collect();
     (!segs.is_empty()).then(|| segs.join("|"))
@@ -1472,10 +1472,10 @@ fn leaf(k: &str) -> &str {
 }
 
 /// The user's keywords → `lr:hierarchicalSubject` (the whole path) and `dc:subject` (its leaf).
-/// siftshot remembers what it wrote (`siftshot:Keywords`, `siftshot:KeywordSubjects`): it adds
-/// keywords new in siftshot, takes out those removed in siftshot, and leaves every keyword it
+/// shotseer remembers what it wrote (`shotseer:Keywords`, `shotseer:KeywordSubjects`): it adds
+/// keywords new in shotseer, takes out those removed in shotseer, and leaves every keyword it
 /// didn't write alone. One Lightroom removed stays removed unless the user has just edited
-/// keywords in siftshot (`force`).
+/// keywords in shotseer (`force`).
 fn user_keywords(d: &mut Doc, want: Option<&[String]>, force: bool, m: &mut Merged) -> Result<()> {
     let split = |s: Option<String>| -> BTreeSet<String> {
         s.map(|s| s.split(';').filter(|t| !t.is_empty()).map(String::from).collect()).unwrap_or_default()
@@ -1486,7 +1486,7 @@ fn user_keywords(d: &mut Doc, want: Option<&[String]>, force: bool, m: &mut Merg
         if wrote.is_empty() {
             return Ok(());
         }
-        // siftshot has no keywords for the photo any more: as if they were all removed.
+        // shotseer has no keywords for the photo any more: as if they were all removed.
         return user_keywords(d, Some(&[]), force, m);
     };
     let want: BTreeSet<String> = want.iter().filter_map(|k| clean_keyword(k)).collect();
@@ -1499,7 +1499,7 @@ fn user_keywords(d: &mut Doc, want: Option<&[String]>, force: bool, m: &mut Merg
     }
     if !add.is_empty() || !gone.is_empty() {
         edit_bag(d, NS_LR, "hierarchicalSubject", &|h| gone.contains(h), &add)?;
-        // Flat keywords: a removed keyword's leaf goes only if siftshot added it and no remaining path still ends in it.
+        // Flat keywords: a removed keyword's leaf goes only if shotseer added it and no remaining path still ends in it.
         let left: BTreeSet<String> = bag(d, NS_LR, "hierarchicalSubject").iter().map(|h| leaf(h).to_string()).collect();
         let drop: BTreeSet<String> =
             gone.iter().map(|k| leaf(k).to_string()).filter(|l| wrote_subjects.contains(l) && !left.contains(l)).collect();
@@ -1528,8 +1528,8 @@ fn user_keywords(d: &mut Doc, want: Option<&[String]>, force: bool, m: &mut Merg
         }
         m.changes.push(format!("keywords ({})", parts.join(", ")));
     }
-    // What siftshot now stands behind: wanted keywords in the sidecar that siftshot put there
-    // (a keyword Lightroom had first stays Lightroom's: siftshot never removes it).
+    // What shotseer now stands behind: wanted keywords in the sidecar that shotseer put there
+    // (a keyword Lightroom had first stays Lightroom's: shotseer never removes it).
     let now: BTreeSet<String> =
         bag(d, NS_LR, "hierarchicalSubject").into_iter().filter(|h| want.contains(h) && (wrote.contains(h) || add.contains(h))).collect();
     if now.is_empty() {
@@ -1540,10 +1540,10 @@ fn user_keywords(d: &mut Doc, want: Option<&[String]>, force: bool, m: &mut Merg
     Ok(())
 }
 
-/// IPTC fields, each owned like a flag (Lightroom's own value wins unless still siftshot's).
+/// IPTC fields, each owned like a flag (Lightroom's own value wins unless still shotseer's).
 fn iptc(d: &mut Doc, i: &crate::library::Iptc, force: bool, m: &mut Merged) -> Result<()> {
     let name = |v: Option<&str>| v.map(|s| format!("{s:?}")).unwrap_or_else(|| "empty".into());
-    /// (form, namespace, property, siftshot's marker, what people call it, the value)
+    /// (form, namespace, property, shotseer's marker, what people call it, the value)
     type Field<'a> = (Form, &'static str, &'static str, &'static str, &'static str, &'a Option<String>);
     let fields: [Field; 10] = [
         (Form::Alt, NS_DC, "title", "Title", "title", &i.title),
@@ -1598,7 +1598,7 @@ pub fn target_in(photo: &Path, names: &[String]) -> Target {
         Some(Kind::Jpeg | Kind::Rendered) => {
             return Target::Skip(match raw_sibling {
                 Some(r) => format!("Lightroom files this shot under {r}"),
-                None => "Lightroom reads JPEG/HEIC/TIFF metadata only from inside the file, which siftshot never modifies".into(),
+                None => "Lightroom reads JPEG/HEIC/TIFF metadata only from inside the file, which shotseer never modifies".into(),
             });
         }
         // stream E (J11-01): a clip's stars, flag and label go beside it as `<clip>.xmp` too, which
@@ -1668,7 +1668,7 @@ pub fn apply(p: &Plan) -> Result<()> {
     let Some(xml) = &p.merged.xml else { return Ok(()) };
     let now = std::fs::read(&p.sidecar).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
     if now != p.old {
-        anyhow::bail!("{} changed while siftshot was updating it; run again", p.sidecar.display());
+        anyhow::bail!("{} changed while shotseer was updating it; run again", p.sidecar.display());
     }
     write_atomic(&p.sidecar, xml.as_bytes())
 }
@@ -1676,7 +1676,7 @@ pub fn apply(p: &Plan) -> Result<()> {
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let tmp = dir.join(format!(".{name}.siftshot-{}.tmp", std::process::id()));
+    let tmp = dir.join(format!(".{name}.shotseer-{}.tmp", std::process::id()));
     let r = (|| -> Result<()> {
         let mut f = std::fs::File::create(&tmp).with_context(|| format!("creating {}", tmp.display()))?;
         f.write_all(bytes)?;
@@ -1695,7 +1695,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     r
 }
 
-// ---------- siftshot's side: flags, edits and tags of a library ----------
+// ---------- shotseer's side: flags, edits and tags of a library ----------
 
 /// What a library knows about its photos, loaded once for many sidecars.
 pub struct Library {
@@ -1733,7 +1733,7 @@ impl Library {
     }
 
     /// Also write the names of the people in each photo (`People|Name`), or take out the ones
-    /// siftshot wrote when `on` is false.
+    /// shotseer wrote when `on` is false.
     pub fn with_people(mut self, on: bool) -> Library {
         self.people =
             if on && crate::people::Store::path(&self.root).exists() { crate::people::Store::open(&self.root).ok() } else { None };
@@ -1803,14 +1803,14 @@ impl Library {
     }
 }
 
-/// The photo as siftshot shows it (width / height) and its EXIF orientation.
+/// The photo as shotseer shows it (width / height) and its EXIF orientation.
 pub fn frame_of(photo: &Path) -> Option<(f64, u16)> {
     let img = crate::preview::decode(photo, 1600)?;
     let o = crate::media::read_meta(photo).map(|m| m.orientation).unwrap_or(1);
     Some((img.width() as f64 / img.height().max(1) as f64, o))
 }
 
-/// Write-through after the user changed a photo's flag, rating, label or edit in siftshot (CLI, app or sync):
+/// Write-through after the user changed a photo's flag, rating, label or edit in shotseer (CLI, app or sync):
 /// update its sidecar if the setting is on. A failure never undoes the change itself (it is
 /// already saved in the library); it is reported on stderr.
 pub fn after_change(photo: &Path, force: Force) {
@@ -1842,7 +1842,7 @@ pub fn on_failed(f: impl Fn(&Path, &str) + Send + Sync + 'static) {
 //
 // A sidecar *created* for a photo already in the catalog is the risky case: Lightroom's Read
 // Metadata from Files would then replace work that lives only in the catalog. Until the user
-// chooses (Settings `xmp.in_catalog`), such writes are held: the marks stay in Siftshot, the photo
+// chooses (Settings `xmp.in_catalog`), such writes are held: the marks stay in Shotseer, the photo
 // is remembered, and the app is told once so it can ask. An existing sidecar (Lightroom wrote it)
 // is merged as always.
 
@@ -1931,7 +1931,7 @@ impl Extras {
 
 fn write_through(photo: &Path, force: Force, extras: Extras) -> Result<()> {
     let Target::Sidecar(sidecar, ext) = target(photo) else { return Ok(()) };
-    let root = crate::library::root_of(photo).context("not in a siftshot library")?;
+    let root = crate::library::root_of(photo).context("not in a shotseer library")?;
     let want = Library::load(&root, extras.ai_tags).with_people(extras.people).want(photo);
     let p = plan(photo, &sidecar, &ext, &want, force)?;
     apply(&p)
@@ -1955,7 +1955,7 @@ pub fn refresh(dir: &Path, extras: Extras) -> Result<Refresh> {
     let root = if dir.join(crate::library::STATE_DIR).is_dir() {
         dir.to_path_buf()
     } else {
-        crate::library::root_of(&dir.join("x")).with_context(|| format!("{} is not in a siftshot library", dir.display()))?
+        crate::library::root_of(&dir.join("x")).with_context(|| format!("{} is not in a shotseer library", dir.display()))?
     };
     let lib = Library::load(&root, extras.ai_tags).with_people(extras.people);
     let touched = lib.touched();
@@ -2007,11 +2007,11 @@ pub struct SidecarSummary {
     pub update: usize,
     /// New sidecars for photos the Lightroom catalog already has (J6-02: save Lightroom's metadata first).
     pub create_in_catalog: usize,
-    /// Values Lightroom set in a sidecar that Siftshot leaves as Lightroom's.
+    /// Values Lightroom set in a sidecar that Shotseer leaves as Lightroom's.
     pub kept_lightroom: usize,
-    /// Photos Lightroom can't take a sidecar for (JPEG, HEIC): their marks stay in Siftshot.
+    /// Photos Lightroom can't take a sidecar for (JPEG, HEIC): their marks stay in Shotseer.
     pub skipped: usize,
-    /// Photos whose pick, stars or label Lightroom set and Siftshot has none of: brought in first.
+    /// Photos whose pick, stars or label Lightroom set and Shotseer has none of: brought in first.
     pub from_lightroom: usize,
     pub errors: Vec<(String, String)>,
 }
@@ -2036,7 +2036,7 @@ pub fn preview_dir(dir: &Path) -> Result<SidecarSummary> {
     Ok(out)
 }
 
-/// Bring Lightroom's marks in (for photos Siftshot has none for), then write a folder's sidecars
+/// Bring Lightroom's marks in (for photos Shotseer has none for), then write a folder's sidecars
 /// (the user asked, after the preview). Returns (sidecars written, photos given Lightroom's marks,
 /// every failure with its reason).
 pub fn write_dir(dir: &Path) -> Result<(usize, usize, Failures)> {
@@ -2059,16 +2059,16 @@ pub fn write_dir(dir: &Path) -> Result<(usize, usize, Failures)> {
 // ---------- what a sidecar brings when its photo arrives (ADR 0020) ----------
 
 /// A photo's marks and edit as its sidecar holds them, whoever wrote them: read when the photo
-/// arrives in a library without siftshot state of its own (import, Tidy, re-attach, sync).
+/// arrives in a library without shotseer state of its own (import, Tidy, re-attach, sync).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Carried {
     pub flag: Option<String>,
     pub rating: Option<u8>,
     pub label: Option<String>,
-    /// The user's keywords (not the AI's `siftshot|…` nor People's `People|…`).
+    /// The user's keywords (not the AI's `shotseer|…` nor People's `People|…`).
     pub keywords: Vec<String>,
     pub iptc: crate::library::Iptc,
-    /// siftshot's own edit (`siftshot:Edit`); Lightroom's `crs:` settings stay Lightroom's.
+    /// shotseer's own edit (`shotseer:Edit`); Lightroom's `crs:` settings stay Lightroom's.
     pub edit: Option<Edit>,
 }
 
@@ -2140,7 +2140,7 @@ pub fn parse_gps_coord(v: &str) -> Option<f64> {
 
 // ---------- Lightroom's marks read back (J6-01) ----------
 
-/// Marks Lightroom (or LightCraft, for the flag) set in a sidecar (not values Siftshot wrote there).
+/// Marks Lightroom (or LightCraft, for the flag) set in a sidecar (not values Shotseer wrote there).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LightroomMarks {
     /// "pick" / "reject"
@@ -2150,7 +2150,7 @@ pub struct LightroomMarks {
 }
 
 /// Lightroom's own pick, stars and label in a sidecar: a value counts only if it isn't neutral and
-/// isn't exactly what Siftshot last wrote (`siftshot:` markers).
+/// isn't exactly what Shotseer last wrote (`shotseer:` markers).
 pub fn lightroom_marks(xml: &str) -> LightroomMarks {
     let Ok(d) = Doc::parse(xml) else { return LightroomMarks::default() };
     let theirs = |uri: &str, local: &str, marker: &str| -> Option<String> {
@@ -2166,13 +2166,13 @@ pub fn lightroom_marks(xml: &str) -> LightroomMarks {
     }
 }
 
-/// Photos under `dir` whose sidecar holds a Lightroom mark Siftshot doesn't have (only the marks
-/// Siftshot lacks: a mark made in Siftshot is never replaced). Reads only.
+/// Photos under `dir` whose sidecar holds a Lightroom mark Shotseer doesn't have (only the marks
+/// Shotseer lacks: a mark made in Shotseer is never replaced). Reads only.
 pub fn read_back_plan(dir: &Path) -> Result<Vec<(PathBuf, LightroomMarks)>> {
     let root = if dir.join(crate::library::STATE_DIR).is_dir() {
         dir.to_path_buf()
     } else {
-        crate::library::root_of(&dir.join("x")).with_context(|| format!("{} is not in a siftshot library", dir.display()))?
+        crate::library::root_of(&dir.join("x")).with_context(|| format!("{} is not in a shotseer library", dir.display()))?
     };
     let (flags, ratings, labels) =
         (crate::library::load_flags(&root), crate::library::load_ratings(&root), crate::library::load_labels(&root));
@@ -2204,7 +2204,7 @@ pub fn read_back_plan(dir: &Path) -> Result<Vec<(PathBuf, LightroomMarks)>> {
     Ok(out)
 }
 
-/// Bring Lightroom's marks into Siftshot for the photos under `dir` that have none of their own.
+/// Bring Lightroom's marks into Shotseer for the photos under `dir` that have none of their own.
 /// Returns how many photos got a mark.
 pub fn read_back(dir: &Path) -> Result<usize> {
     let plan = read_back_plan(dir)?;

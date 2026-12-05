@@ -13,12 +13,12 @@ fn main() {
         .unwrap()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| matches!(siftshot::media::classify(p), Some(siftshot::media::Kind::Raw | siftshot::media::Kind::Jpeg)))
+        .filter(|p| matches!(shotseer::media::classify(p), Some(shotseer::media::Kind::Raw | shotseer::media::Kind::Jpeg)))
         .collect();
     files.sort();
     files.truncate(n);
     let t = Instant::now();
-    let Some(engine) = siftshot::faces::Engine::load() else {
+    let Some(engine) = shotseer::faces::Engine::load() else {
         eprintln!("no face engine");
         return;
     };
@@ -26,7 +26,7 @@ fn main() {
     // Warm the file cache, so the timings below are decode + faces, not the disk.
     files.par_iter().for_each(|p| drop(std::fs::read(p)));
     let t = Instant::now();
-    let imgs: Vec<_> = files.iter().filter_map(|p| siftshot::preview::decode_at_least(p, 1024).map(|i| (p, i))).collect();
+    let imgs: Vec<_> = files.iter().filter_map(|p| shotseer::preview::decode_at_least(p, 1024).map(|i| (p, i))).collect();
     let dec = t.elapsed().as_secs_f32() / imgs.len() as f32;
     let t = Instant::now();
     let mut faces = 0;
@@ -38,10 +38,10 @@ fn main() {
     imgs.par_iter().for_each(|(p, img)| drop(engine.analyse(p, img)));
     let all = t.elapsed().as_secs_f32() / imgs.len() as f32;
     let t = Instant::now();
-    files.par_iter().for_each(|p| drop(siftshot::cull::measure_with(p, None)));
+    files.par_iter().for_each(|p| drop(shotseer::cull::measure_with(p, None)));
     let classic = t.elapsed().as_secs_f32() / files.len() as f32;
     let t = Instant::now();
-    files.par_iter().for_each(|p| drop(siftshot::cull::measure_with(p, Some(&engine))));
+    files.par_iter().for_each(|p| drop(shotseer::cull::measure_with(p, Some(&engine))));
     let with = t.elapsed().as_secs_f32() / files.len() as f32;
     println!(
         "{} photos ({}×{}), {faces} faces: decode {:.0} ms; faces {:.0} ms on one core, {:.1} ms/photo on all cores; \

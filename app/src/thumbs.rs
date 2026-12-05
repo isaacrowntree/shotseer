@@ -8,12 +8,12 @@
 //! (`s`/`m`: stream LIB's offline catalog, for a file whose drive is unplugged; `e`: drawn with the photo's
 //! edit, `Shot.edit_stamp`, in the `edit` lane after every plain tile unless `p` says otherwise)
 //!
-//! The queue and the caches are `siftshot::thumbs` (stream H): the loupe's frame first, then its
+//! The queue and the caches are `shotseer::thumbs` (stream H): the loupe's frame first, then its
 //! prefetch, then grid tiles newest first; a lane that overflows, or a day that is left
 //! ([`thumbs_leave`]), answers its oldest requests 503 "cancelled" (`Cache-Control: no-store`, so the
 //! tile asks again when it is back on screen).
 use percent_encoding::percent_decode_str;
-use siftshot::thumbs::{Class, LANE_CAPS, Queue, Thumbs};
+use shotseer::thumbs::{Class, LANE_CAPS, Queue, Thumbs};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
@@ -42,21 +42,21 @@ pub struct Pool {
 
 static POOL_QUEUE: OnceLock<Arc<Queue<Job>>> = OnceLock::new();
 
-/// The caches (one per process), at `<cache dir>/siftshot/thumbs` with the cap from Settings.
+/// The caches (one per process), at `<cache dir>/shotseer/thumbs` with the cap from Settings.
 pub fn cache() -> &'static Thumbs {
     static T: OnceLock<Thumbs> = OnceLock::new();
     T.get_or_init(|| {
-        let root = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("siftshot").join("thumbs");
-        Thumbs::open(&root, cap_bytes(&siftshot::Settings::load()), siftshot::thumbs::DEFAULT_MEM_MB << 20)
+        let root = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("shotseer").join("thumbs");
+        Thumbs::open(&root, cap_bytes(&shotseer::Settings::load()), shotseer::thumbs::DEFAULT_MEM_MB << 20)
     })
 }
 
-fn cap_bytes(s: &siftshot::Settings) -> u64 {
+fn cap_bytes(s: &shotseer::Settings) -> u64 {
     s.thumb_cache_mb.max(100) << 20
 }
 
 /// Settings were saved: apply the cache cap.
-pub fn apply_settings(s: &siftshot::Settings) {
+pub fn apply_settings(s: &shotseer::Settings) {
     cache().set_cap(cap_bytes(s));
 }
 
@@ -155,7 +155,7 @@ fn handle(req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     // ADR 0023: `d=1` asks for the Edit view's source, a raw developed from its sensor data.
     let developed = param(req, "d") == Some("1");
     // A merged set's sliders (`rawdev::merge::Params`), for the Edit view's source.
-    let merge = param(req, "mg").and_then(siftshot::rawdev::merge::Params::parse);
+    let merge = param(req, "mg").and_then(shotseer::rawdev::merge::Params::parse);
     // ADR 0029: `d=1&g=1` its HDR gain plane (grey PNG, same rung); 404 when the photo has none.
     if developed && param(req, "g") == Some("1") {
         return built(match cache().get_developed_gain(&path, width(req), merge) {
@@ -183,10 +183,10 @@ fn handle(req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
             .header("Vary", "Origin")
             .body(Arc::unwrap_or_clone(bytes)),
         // stream MAC: a photo this computer can't decode (HEIF on Windows) gets a tile that says so.
-        None if siftshot::preview::undecodable(&path).is_some() => Response::builder()
+        None if shotseer::preview::undecodable(&path).is_some() => Response::builder()
             .header("Content-Type", "image/svg+xml")
             .header("Access-Control-Allow-Origin", &cors)
-            .body(placeholder_svg(siftshot::preview::undecodable(&path).unwrap_or_default()).into_bytes()),
+            .body(placeholder_svg(shotseer::preview::undecodable(&path).unwrap_or_default()).into_bytes()),
         None => Response::builder().status(404).header("Access-Control-Allow-Origin", &cors).body(vec![]),
     })
 }
@@ -230,7 +230,7 @@ pub fn warm_library(root: PathBuf) {
             .min_depth(1)
             .max_depth(3)
             .into_iter()
-            .filter_entry(|e| !e.file_name().to_string_lossy().starts_with('.') && !siftshot::library::skip_dir(e))
+            .filter_entry(|e| !e.file_name().to_string_lossy().starts_with('.') && !shotseer::library::skip_dir(e))
             .flatten()
             .filter(|e| e.file_type().is_dir())
             .map(|e| e.into_path())
@@ -240,7 +240,7 @@ pub fn warm_library(root: PathBuf) {
         let files: Vec<PathBuf> = days
             .iter()
             .flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()))
-            .filter(|p| matches!(siftshot::media::classify(p), Some(siftshot::media::Kind::Raw | siftshot::media::Kind::Jpeg)))
+            .filter(|p| matches!(shotseer::media::classify(p), Some(shotseer::media::Kind::Raw | shotseer::media::Kind::Jpeg)))
             .collect();
         let next = std::sync::atomic::AtomicUsize::new(0);
         std::thread::scope(|s| {
@@ -285,7 +285,7 @@ mod placeholder_tests {
     /// stream MAC: a HEIF tile on a computer without a decoder says why, never a blank.
     #[test]
     fn undecodable_photo_gets_a_tile_with_the_reason() {
-        let svg = super::placeholder_svg("Siftshot can't show HEIF photos <here> & now, a longer sentence that wraps.");
+        let svg = super::placeholder_svg("Shotseer can't show HEIF photos <here> & now, a longer sentence that wraps.");
         assert!(svg.starts_with("<svg") && svg.contains("&lt;here&gt; &amp; now"));
         assert!(svg.matches("<text").count() >= 2, "wrapped onto lines");
     }

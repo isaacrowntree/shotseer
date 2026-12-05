@@ -1,10 +1,10 @@
-# siftshot-dns-broker
+# shotseer-dns-broker
 
 The Cloudflare Worker that places the phone library's DNS records (ADR 0025). It alone holds a
-token for the zone. Each Siftshot install signs its requests with its own key (ECDSA P-256, kept
+token for the zone. Each Shotseer install signs its requests with its own key (ECDSA P-256, kept
 in that computer's keychain) and can only:
 
-- point its own name `<install-id>.siftshot.zackdesign.biz` at **private** addresses (RFC 1918,
+- point its own name `<install-id>.shotseer.zackdesign.biz` at **private** addresses (RFC 1918,
   100.64/10, link-local, IPv6 ULA and link-local); public addresses are refused;
 - add and clear that name's `_acme-challenge` TXT record, for Let's Encrypt's DNS-01 check.
 
@@ -18,10 +18,10 @@ The broker never sees them.
 | `PUT /v1/txt` | `{value}` | adds a challenge value |
 | `DELETE /v1/txt` | `{}` | removes every challenge value |
 | `POST /v1/heartbeat` | `{}` | "still in use": renews the install's entry (30 days from now), answers `{host, released_after_days}` |
-| `DELETE /v1/install` | `{}` | forgets the install (Siftshot's "Forget this computer"): removes its tunnel (connections first), tunnel CNAME, A/AAAA, `_acme-challenge` TXT and KV entry, so the id is free; answers `{id, removed: {tunnels, cnames, records}, forgotten: true}`. Idempotent: asked again with the same key, 200 with nothing removed (the key is kept as `forgot:<id>` for 30 days, and refused once another install registers the id) |
-| `POST /v1/tunnel` | `{port}` | tunnel mode (ADR 0025 addendum): finds or makes the install's Cloudflare Tunnel `siftshot-<id>` (remotely managed), sets its only ingress to `http://127.0.0.1:<port>`, points the proxied CNAME `siftshot-<id>.zackdesign.biz` → `<tunnel-id>.cfargotunnel.com`, and returns `{host, tunnel, token}` (the connector's token). Only for installs in `TUNNEL_INSTALLS`; 503 without `CF_TUNNEL_TOKEN`/`ACCOUNT_ID` |
+| `DELETE /v1/install` | `{}` | forgets the install (Shotseer's "Forget this computer"): removes its tunnel (connections first), tunnel CNAME, A/AAAA, `_acme-challenge` TXT and KV entry, so the id is free; answers `{id, removed: {tunnels, cnames, records}, forgotten: true}`. Idempotent: asked again with the same key, 200 with nothing removed (the key is kept as `forgot:<id>` for 30 days, and refused once another install registers the id) |
+| `POST /v1/tunnel` | `{port}` | tunnel mode (ADR 0025 addendum): finds or makes the install's Cloudflare Tunnel `shotseer-<id>` (remotely managed), sets its only ingress to `http://127.0.0.1:<port>`, points the proxied CNAME `shotseer-<id>.zackdesign.biz` → `<tunnel-id>.cfargotunnel.com`, and returns `{host, tunnel, token}` (the connector's token). Only for installs in `TUNNEL_INSTALLS`; 503 without `CF_TUNNEL_TOKEN`/`ACCOUNT_ID` |
 
-Every request carries `X-Siftshot-Id`, `X-Siftshot-Time`, `X-Siftshot-Nonce` and `X-Siftshot-Sig`.
+Every request carries `X-Shotseer-Id`, `X-Shotseer-Time`, `X-Shotseer-Nonce` and `X-Shotseer-Sig`.
 The signature covers `METHOD\nPATH\nid\ntime\nnonce\nsha256(body)`. The broker refuses a time more
 than five minutes off, a nonce it has seen, and anything over the rate limits (60 a minute per
 address, 20 per install). `proof` is the seam for asking for a Nexxara sign-in at registration later; it is ignored
@@ -29,7 +29,7 @@ today.
 
 **Released after 30 days without a heartbeat; a heartbeat is sent daily while the phone library is on.** Every signed
 `register`, `address`, `tunnel` or `heartbeat` request renews the install's KV entry to expire `STALE_DAYS` (30) days
-later; registration age never counts. Siftshot sends `POST /v1/heartbeat` at least every 12 hours while its phone
+later; registration age never counts. Shotseer sends `POST /v1/heartbeat` at least every 12 hours while its phone
 library is on, so an install in use is never released. When an entry expires (library off, computer gone or wiped
 for 30 days), the daily cron (`scheduled`) removes that install's records, tunnel (connections first) and tunnel
 CNAME, with the same `removeInstall` that `DELETE /v1/install` uses. Switching the library off removes nothing, so
@@ -41,9 +41,9 @@ under zackdesign.biz with a Cloudflare certificate. So the secret `TUNNEL_INSTAL
 that may have one; `*` opens it to every registered install. It's a secret, not a `[vars]` entry, because a tunnel's
 public name is made from its install id: the repo never names a live one.
 
-**Why `siftshot-<id>.zackdesign.biz` and not `<id>.siftshot.zackdesign.biz`.** The tunnel's name is proxied, so the
+**Why `shotseer-<id>.zackdesign.biz` and not `<id>.shotseer.zackdesign.biz`.** The tunnel's name is proxied, so the
 phone's TLS ends at Cloudflare's edge, and the free Universal SSL certificate covers only `zackdesign.biz` and
-`*.zackdesign.biz`. The LAN names keep `<id>.siftshot.…`; their certificates are the installs' own.
+`*.zackdesign.biz`. The LAN names keep `<id>.shotseer.…`; their certificates are the installs' own.
 
 ## Test
 
@@ -53,7 +53,7 @@ npm test          # vitest: in-memory KV, rate limiters and a fake Cloudflare AP
 npm run check     # TypeScript
 ```
 
-The tests include a signature made by Siftshot's Rust client (`cargo test --lib
+The tests include a signature made by Shotseer's Rust client (`cargo test --lib
 mobile::broker::vector -- --ignored --nocapture`), so the two sides agree on the signed text.
 
 ## Tokens
@@ -80,11 +80,11 @@ env -u CLOUDFLARE_API_TOKEN direnv exec . npx wrangler kv namespace create INSTA
 # 3. The token: a Cloudflare API token with Zone · DNS · Edit on zackdesign.biz only.
 env -u CLOUDFLARE_API_TOKEN direnv exec . npx wrangler secret put CF_API_TOKEN
 # 4. Tunnel mode: ACCOUNT_ID is in wrangler.toml's [vars]; the installs given a tunnel are a secret (the install id:
-#    `siftshot mobile status --json`, the first label of lan_url; several comma-separated):
+#    `shotseer mobile status --json`, the first label of lan_url; several comma-separated):
 printf '<install id>' | env -u CLOUDFLARE_API_TOKEN direnv exec . npx wrangler secret put TUNNEL_INSTALLS
 #    Then the second token (see Tokens):
 env -u CLOUDFLARE_API_TOKEN direnv exec . npx wrangler secret put CF_TUNNEL_TOKEN
-# 5. Deploy (custom domain siftshot-dns.zackdesign.biz, the daily cleanup cron).
+# 5. Deploy (custom domain shotseer-dns.zackdesign.biz, the daily cleanup cron).
 env -u CLOUDFLARE_API_TOKEN direnv exec . npx wrangler deploy
 ```
 
@@ -96,20 +96,20 @@ within a day while its library is on, so entries in use move to 30 days by thems
 expires on its old date. Check it after deploying:
 
 ```sh
-curl -s -X POST https://siftshot-dns.zackdesign.biz/v1/tunnel      # {"error":"unsigned request"} (401): the route is live
-curl -s -X POST https://siftshot-dns.zackdesign.biz/v1/heartbeat   # the same 401 (before this deploy: 404 "not found")
-curl -s -X DELETE https://siftshot-dns.zackdesign.biz/v1/install   # the same 401
+curl -s -X POST https://shotseer-dns.zackdesign.biz/v1/tunnel      # {"error":"unsigned request"} (401): the route is live
+curl -s -X POST https://shotseer-dns.zackdesign.biz/v1/heartbeat   # the same 401 (before this deploy: 404 "not found")
+curl -s -X DELETE https://shotseer-dns.zackdesign.biz/v1/install   # the same 401
 ```
 
-Then switch the Mac to Automatic (`siftshot mobile on --mode auto`); `siftshot mobile status` shows the tunnel.
-In the dashboard: Zero Trust › Networks › Tunnels lists `siftshot-<id>` (Healthy once cloudflared runs), and
-zackdesign.biz › DNS lists the proxied CNAME `siftshot-<id>`.
+Then switch the Mac to Automatic (`shotseer mobile on --mode auto`); `shotseer mobile status` shows the tunnel.
+In the dashboard: Zero Trust › Networks › Tunnels lists `shotseer-<id>` (Healthy once cloudflared runs), and
+zackdesign.biz › DNS lists the proxied CNAME `shotseer-<id>`.
 
 To give an install's tunnel back by hand: remove its id from the `TUNNEL_INSTALLS` secret (`wrangler secret put` again; it takes effect at once) (the install deletes its
 stored token and stops cloudflared at its next ask), then delete the tunnel and the CNAME in the dashboard.
 
-Siftshot's builds call `https://siftshot-dns.zackdesign.biz` (`mobile::BROKER`; another build sets
-`SIFTSHOT_PHONE_BROKER` and `SIFTSHOT_PHONE_ZONE` at build time, e.g. for `nexxara.media`).
+Shotseer's builds call `https://shotseer-dns.zackdesign.biz` (`mobile::BROKER`; another build sets
+`SHOTSEER_PHONE_BROKER` and `SHOTSEER_PHONE_ZONE` at build time, e.g. for `nexxara.media`).
 
 `npm install` may say that `workerd`'s install script was skipped. The tests and `wrangler deploy`
 don't need it; `wrangler dev` does (`npm install-scripts approve workerd`).

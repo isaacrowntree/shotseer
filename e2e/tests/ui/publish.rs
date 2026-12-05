@@ -1,9 +1,9 @@
 //! Publish to Nexxara (stream PUBLISH, ADR 0021 §3): sign in with a device code approved on the
 //! (fake) site, the galleries the user may upload to, publishing the selection with progress,
 //! Cancel then Resume with nothing added twice, publishing again finds everything already there,
-//! and Open in Nexxara. Nexxara is Siftshot's own fake (`publish::fake`) on loopback: no network,
+//! and Open in Nexxara. Nexxara is Shotseer's own fake (`publish::fake`) on loopback: no network,
 //! no Local Network prompt, no browser (the address that would open is written to
-//! `publish-opened`), no keychain (`SIFTSHOT_TEST_KEYCHAIN`). Stream LIVEPUB: publishing live while
+//! `publish-opened`), no keychain (`SHOTSEER_TEST_KEYCHAIN`). Stream LIVEPUB: publishing live while
 //! a (fake) camera tethers over loopback FTP.
 
 use super::*;
@@ -22,7 +22,7 @@ fn opened(c: &Ctx) -> String {
 }
 
 /// From the library's last day, everything selected, Publish… opens the sheet; Sign in shows a
-/// code and "opens" Nexxara's page; approving it there signs Siftshot in.
+/// code and "opens" Nexxara's page; approving it there signs Shotseer in.
 async fn publish_sign_in(c: &mut Ctx) {
     let s = &c.s;
     for _ in 0..3 {
@@ -181,7 +181,7 @@ async fn publish_live_while_tethering(c: &mut Ctx) {
     let dir = s.run().join("e2e-live");
     let (a, b) = (format!("LV{n0}A"), format!("LV{n0}B"));
     let shot = |name: &str, seed: u64, time: &str| {
-        siftshot::testkit::photo_in(&dir, name, &siftshot::testkit::picture(seed, 800, 600), &siftshot::testkit::Exif::at(time));
+        shotseer::testkit::photo_in(&dir, name, &shotseer::testkit::picture(seed, 800, 600), &shotseer::testkit::Exif::at(time));
         std::fs::read(dir.join(format!("{name}.JPG"))).unwrap()
     };
     let (ja, jb) = (shot(&a, 300 + n0 as u64, &at(10)), shot(&b, 400 + n0 as u64, &at(40)));

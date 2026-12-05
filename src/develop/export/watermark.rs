@@ -238,16 +238,16 @@ fn shadow(img: &mut RgbImage, mark: &RgbaImage, (x0, y0): (u32, u32), opacity: f
     over(img, &s, (x0 as i64 - pad as i64 + off, y0 as i64 - pad as i64 + off), opacity * 0.7);
 }
 
-/// One of your watermarks (Settings › Watermarks, `siftshot watermark`): set once, laid by Export
+/// One of your watermarks (Settings › Watermarks, `shotseer watermark`): set once, laid by Export
 /// and Publish while it's on. Several can go on one photo (a studio logo bottom left, an event's
-/// bottom right). A picture is Siftshot's own copy (`<data>/siftshot/watermarks/<blake3>.png|svg`,
+/// bottom right). A picture is Shotseer's own copy (`<data>/shotseer/watermarks/<blake3>.png|svg`,
 /// [`store_picture`]), so it survives the original being deleted from Downloads.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type, schemars::JsonSchema)]
 #[serde(default)]
 pub struct SavedWatermark {
     /// What it's called ("logo", "Festival"): the picture's file name or the text, unless named.
     pub name: String,
-    /// Siftshot's copy of the picture (empty for a text watermark).
+    /// Shotseer's copy of the picture (empty for a text watermark).
     pub image: String,
     /// A text watermark's text (set: text, not the picture).
     pub text: Option<String>,
@@ -335,16 +335,16 @@ pub fn find(list: &[SavedWatermark], which: &str) -> Option<usize> {
     list.iter().position(|w| w.name.eq_ignore_ascii_case(which.trim()))
 }
 
-/// Where Siftshot keeps its copies of watermark pictures: `SIFTSHOT_WATERMARKS`, else beside the
-/// settings under a test instance, else `<data>/siftshot/watermarks`.
+/// Where Shotseer keeps its copies of watermark pictures: `SHOTSEER_WATERMARKS`, else beside the
+/// settings under a test instance, else `<data>/shotseer/watermarks`.
 pub fn watermarks_dir() -> std::path::PathBuf {
-    if let Some(d) = std::env::var_os("SIFTSHOT_WATERMARKS") {
+    if let Some(d) = std::env::var_os("SHOTSEER_WATERMARKS") {
         return d.into();
     }
-    if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() {
+    if std::env::var_os("SHOTSEER_TEST_INSTANCE").is_some() {
         return crate::config::Settings::path().with_file_name("watermarks");
     }
-    dirs::data_local_dir().unwrap_or_else(|| std::path::PathBuf::from(".")).join("siftshot").join("watermarks")
+    dirs::data_local_dir().unwrap_or_else(|| std::path::PathBuf::from(".")).join("shotseer").join("watermarks")
 }
 
 /// Copy a PNG, JPEG or SVG into `dir` named by the BLAKE3 of its bytes and return the copy's path.
@@ -367,7 +367,7 @@ pub fn planned_copy(src: &std::path::Path, dir: &std::path::Path) -> Result<std:
     picture_copy(src, dir).map(|(p, _)| p)
 }
 
-/// The copy's path, and its bytes (None: `src` is already Siftshot's copy).
+/// The copy's path, and its bytes (None: `src` is already Shotseer's copy).
 fn picture_copy(src: &std::path::Path, dir: &std::path::Path) -> Result<(std::path::PathBuf, Option<Vec<u8>>)> {
     if src.parent().is_some_and(|p| p == dir) && src.is_file() {
         return Ok((src.to_path_buf(), None));

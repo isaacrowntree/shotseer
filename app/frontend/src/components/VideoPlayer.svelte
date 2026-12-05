@@ -381,7 +381,7 @@
       </div>
       <span class="time num">{clock(dragging && hover !== null ? hover * duration : time)} / {clock(duration)}</span>
       <span class="spacer"></span>
-      {#if preview}<span class="badge" title="This camera's footage (e.g. 10-bit 4:2:2 HEVC) isn't playable directly, so Siftshot plays a 720p preview made on the fly. The file itself is untouched.">Preview</span>{/if}
+      {#if preview}<span class="badge" title="This camera's footage (e.g. 10-bit 4:2:2 HEVC) isn't playable directly, so Shotseer plays a 720p preview made on the fly. The file itself is untouched.">Preview</span>{/if}
       <div class="speed">
         <button type="button" class="ctl text" aria-haspopup="menu" aria-expanded={speedOpen} title={`Speed (${kbd("video-slower")} / ${kbd("video-faster")})`} onclick={() => { speedOpen = !speedOpen; poke(); }}>{rate === 1 ? "1×" : `${rate}×`}</button>
         {#if speedOpen}

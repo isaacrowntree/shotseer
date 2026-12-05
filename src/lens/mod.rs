@@ -44,13 +44,13 @@ pub enum Source {
     File,
     /// The lensfun database.
     Lensfun,
-    /// A lens profile the owner added (`siftshot lens add-profile`).
+    /// A lens profile the owner added (`shotseer lens add-profile`).
     Profile,
     None,
 }
 
-/// What siftshot knows about a photo's lens and what it does about it: the info panel's lens line,
-/// `siftshot info`.
+/// What shotseer knows about a photo's lens and what it does about it: the info panel's lens line,
+/// `shotseer info`.
 #[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename = "LensReport")]
 pub struct Report {
@@ -74,21 +74,21 @@ pub struct Report {
     pub note: String,
 }
 
-/// The picture siftshot edits for this file, and what was already done to it.
+/// The picture shotseer edits for this file, and what was already done to it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Picture {
     /// Rendered by the camera (a JPEG/HEIF, or a raw's embedded preview).
     Camera,
     /// A DNG's preview rendered by its converter, which applies the DNG's opcodes.
     DngPreview,
-    /// Raw data developed by siftshot (a DNG's by `dng.rs`, any other raw's by `rawdev`): nothing
+    /// Raw data developed by shotseer (a DNG's by `dng.rs`, any other raw's by `rawdev`): nothing
     /// corrected yet.
     RawDevelop,
     /// An export or edited file: corrections belong to whoever made it.
     Edited,
 }
 
-/// `long`: the long edge of the picture siftshot decoded (what `preview::decode` chose between a
+/// `long`: the long edge of the picture shotseer decoded (what `preview::decode` chose between a
 /// DNG's preview and its raw data depends on it).
 fn picture(path: &Path, f: &exif::FileLens, long: u32) -> Picture {
     use crate::media::Kind;
@@ -219,7 +219,7 @@ fn decide(path: &Path, f: &exif::FileLens, user: &[lcp::Profile], db: Option<&le
     if matches!(pic, Picture::Camera | Picture::RawDevelop)
         && let Some(s) = &f.sony
     {
-        // Sony's parameters describe the raw: all of them for siftshot's raw develop; the picture
+        // Sony's parameters describe the raw: all of them for shotseer's raw develop; the picture
         // the camera rendered has them applied where Lens Comp. was on, so only the parts it had off.
         have = Parts {
             distortion: need.distortion,
@@ -316,7 +316,7 @@ fn decide(path: &Path, f: &exif::FileLens, user: &[lcp::Profile], db: Option<&le
     (rep, radial)
 }
 
-/// What siftshot knows and does about this photo's lens.
+/// What shotseer knows and does about this photo's lens.
 pub fn report(path: &Path) -> Option<Report> {
     let mut f = exif::read_with_corrections(path)?;
     f.developed = crate::rawdev::develops(path);
@@ -326,7 +326,7 @@ pub fn report(path: &Path) -> Option<Report> {
 }
 
 /// The correction for this photo (in Auto), laid out on its upright frame of `aspect` (w / h),
-/// decoded at `long` px on its long edge; `developed`: the picture is siftshot's raw develop
+/// decoded at `long` px on its long edge; `developed`: the picture is shotseer's raw develop
 /// (`rawdev`), not the camera's.
 pub fn correction(path: &Path, aspect: f64, long: u32, developed: bool) -> Option<Correction> {
     let mut f = exif::read_with_corrections(path)?;
@@ -336,7 +336,7 @@ pub fn correction(path: &Path, aspect: f64, long: u32, developed: bool) -> Optio
     Some(Correction::new(&radial?, aspect, f.orientation))
 }
 
-/// The correction siftshot's raw develop of `path` gets (as [`correction`] with `developed`), laid
+/// The correction shotseer's raw develop of `path` gets (as [`correction`] with `developed`), laid
 /// out on the frame as stored (`aspect` = its width / height): `rawdev` fits its camera match on the
 /// raw with this vignetting taken out, as the camera's picture had it.
 pub fn raw_correction(path: &Path, aspect: f64) -> Option<Correction> {
@@ -347,7 +347,7 @@ pub fn raw_correction(path: &Path, aspect: f64) -> Option<Correction> {
     Some(Correction::new(&radial?, aspect, 1))
 }
 
-/// The develop step: `img` (the upright picture siftshot edits) with the lens corrected, unless
+/// The develop step: `img` (the upright picture shotseer edits) with the lens corrected, unless
 /// the edit turns it off or there is nothing to correct (`developed`: as [`correction`]). Called
 /// before straighten and crop.
 pub fn apply<P: Px>(path: &Path, lens: LensMode, img: Buf<P>, developed: bool, layer: Layer) -> Buf<P> {
@@ -452,7 +452,7 @@ pub struct LensUse {
 }
 
 /// Every lens the photos under `root` name, most used first ("Unknown lens" for the rest).
-/// Reads a few kilobytes per photo, in parallel; skips siftshot's own folder and Photos libraries.
+/// Reads a few kilobytes per photo, in parallel; skips shotseer's own folder and Photos libraries.
 pub fn library_lenses(root: &Path) -> Vec<LensUse> {
     let files: Vec<std::path::PathBuf> = walkdir::WalkDir::new(root)
         .into_iter()

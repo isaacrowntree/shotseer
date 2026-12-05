@@ -5,10 +5,10 @@
 //! the residual numbers (8-bit levels) beside them.
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 use image::{Rgb, RgbImage};
-use siftshot::dust::remove::{HEAL_FROM, apply, find_heal};
-use siftshot::dust::report::{row, viz};
-use siftshot::dust::synth::{Truth, residual, scene};
-use siftshot::dust::{Shot, Spot, analyse, fix};
+use shotseer::dust::remove::{HEAL_FROM, apply, find_heal};
+use shotseer::dust::report::{row, viz};
+use shotseer::dust::synth::{Truth, residual, scene};
+use shotseer::dust::{Shot, Spot, analyse, fix};
 
 const W: u32 = 900;
 const H: u32 = 600;

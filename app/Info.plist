@@ -2,32 +2,32 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <!-- Merged into Siftshot.app's Info.plist by Tauri. -->
+  <!-- Merged into Shotseer.app's Info.plist by Tauri. -->
   <key>NSLocalNetworkUsageDescription</key>
-  <string>Siftshot finds your main photo library on your home network and sends your travel shots to it.</string>
+  <string>Shotseer finds your main photo library on your home network and sends your travel shots to it.</string>
   <key>NSBonjourServices</key>
   <array>
-    <string>_siftshot._tcp</string>
+    <string>_shotseer._tcp</string>
   </array>
-  <!-- Privacy prompts, in Siftshot's words (macOS shows these under the question). -->
+  <!-- Privacy prompts, in Shotseer's words (macOS shows these under the question). -->
   <key>NSRemovableVolumesUsageDescription</key>
-  <string>Siftshot looks at camera cards you insert and copies their photos and clips into your library.</string>
+  <string>Shotseer looks at camera cards you insert and copies their photos and clips into your library.</string>
   <key>NSNetworkVolumesUsageDescription</key>
-  <string>Siftshot reads and writes your photo library when it's on a network drive.</string>
+  <string>Shotseer reads and writes your photo library when it's on a network drive.</string>
   <key>NSDocumentsFolderUsageDescription</key>
-  <string>Siftshot opens photos and keeps your library in Documents when you choose a folder there.</string>
+  <string>Shotseer opens photos and keeps your library in Documents when you choose a folder there.</string>
   <key>NSDesktopFolderUsageDescription</key>
-  <string>Siftshot opens photos and keeps your library on the Desktop when you choose a folder there.</string>
+  <string>Shotseer opens photos and keeps your library on the Desktop when you choose a folder there.</string>
   <key>NSDownloadsFolderUsageDescription</key>
-  <string>Siftshot opens photos in Downloads when you choose them there.</string>
-  <!-- Finder: right-click a photo, clip or folder › Quick Actions (or Services) › Open in Siftshot,
-       as Explorer's "Open in Siftshot" / "Open folder in Siftshot" (platform/macos.rs MacHooks). -->
+  <string>Shotseer opens photos in Downloads when you choose them there.</string>
+  <!-- Finder: right-click a photo, clip or folder › Quick Actions (or Services) › Open in Shotseer,
+       as Explorer's "Open in Shotseer" / "Open folder in Shotseer" (platform/macos.rs MacHooks). -->
   <key>NSServices</key>
   <array>
     <dict>
-      <key>NSMenuItem</key><dict><key>default</key><string>Open in Siftshot</string></dict>
-      <key>NSMessage</key><string>openInSiftshot</string>
-      <key>NSPortName</key><string>Siftshot</string>
+      <key>NSMenuItem</key><dict><key>default</key><string>Open in Shotseer</string></dict>
+      <key>NSMessage</key><string>openInShotseer</string>
+      <key>NSPortName</key><string>Shotseer</string>
       <key>NSRequiredContext</key><dict/>
       <key>NSSendFileTypes</key>
       <array>
@@ -36,9 +36,9 @@
       </array>
     </dict>
     <dict>
-      <key>NSMenuItem</key><dict><key>default</key><string>Open Folder in Siftshot</string></dict>
-      <key>NSMessage</key><string>openInSiftshot</string>
-      <key>NSPortName</key><string>Siftshot</string>
+      <key>NSMenuItem</key><dict><key>default</key><string>Open Folder in Shotseer</string></dict>
+      <key>NSMessage</key><string>openInShotseer</string>
+      <key>NSPortName</key><string>Shotseer</string>
       <key>NSRequiredContext</key><dict/>
       <key>NSSendFileTypes</key>
       <array><string>public.folder</string></array>
@@ -49,7 +49,7 @@
   <array><string>arm64</string></array>
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.photography</string>
-  <!-- Finder's Open With: Siftshot opens photos, clips and folders (as an alternative, never the default).
+  <!-- Finder's Open With: Shotseer opens photos, clips and folders (as an alternative, never the default).
        This is the only place document types are declared: Tauri merges this file last, so a
        bundle.fileAssociations list in tauri.macos.conf.json would be overwritten by it.
        Extensions as well as UTIs, for formats macOS has no UTI for on a given version (CR3, HIF). -->

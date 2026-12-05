@@ -1,4 +1,4 @@
-// Stream G2: drag photos and clips out of Siftshot to Finder, File Explorer, the desktop or another
+// Stream G2: drag photos and clips out of Shotseer to Finder, File Explorer, the desktop or another
 // app. The page's own drag is cancelled and a native one starts instead (app/src/share.rs `drag_out`,
 // the `drag` crate): the shots' files as they are (RAW + JPEG twin, the XMP sidecar that carries
 // the edit, a clip's camera XML), or with Alt/⌥ held the pictures as they look (rendered like Copy
