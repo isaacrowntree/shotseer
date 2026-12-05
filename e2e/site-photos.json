@@ -1,0 +1,172 @@
+{
+  "about": "The photographs in the website's screenshots (`cargo xtask site-shots`): one morning at the Bristol Balloon Fiesta from Wikimedia Commons, downloaded at run time (checked against each file's SHA-1, never committed) into the UI test's fixture card as its 16 RAW+JPEG pairs, in this order, at their own time of day on the fixture's date. The first is the pair the import step unticks. Credited on site/licenses.html (xtask/src/oss.rs).",
+  "place": {
+    "name": "Ashton Court, Bristol",
+    "gps": [
+      51.4446,
+      -2.6386
+    ]
+  },
+  "photos": [
+    {
+      "file": "Bristol Balloon Fiesta 2009 MMB 02.jpg",
+      "sha1": "067c097c47399af610aa331641dd7f284b591138",
+      "author": "mattbuck",
+      "author_url": "https://commons.wikimedia.org/wiki/User:Mattbuck",
+      "licence": "CC BY-SA 3.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "page": "https://commons.wikimedia.org/wiki/File:Bristol_Balloon_Fiesta_2009_MMB_02.jpg",
+      "taken": "2009:08:08 06:41:29"
+    },
+    {
+      "file": "Bristol Balloon Fiesta 2009 MMB 04 G-OFXP.jpg",
+      "sha1": "6d089fd68b198b08e49bc3117cb409c1387a26b1",
+      "author": "mattbuck",
+      "author_url": "https://commons.wikimedia.org/wiki/User:Mattbuck",
+      "licence": "CC BY-SA 3.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "page": "https://commons.wikimedia.org/wiki/File:Bristol_Balloon_Fiesta_2009_MMB_04_G-OFXP.jpg",
+      "taken": "2009:08:08 06:42:17"
+    },
+    {
+      "file": "Bristol Balloon Fiesta 2009 MMB 05.jpg",
+      "sha1": "fd486f547bc7134c3c0ef0b29f3f1f86452ea1dc",
+      "author": "mattbuck",
+      "author_url": "https://commons.wikimedia.org/wiki/User:Mattbuck",
+      "licence": "CC BY-SA 3.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "page": "https://commons.wikimedia.org/wiki/File:Bristol_Balloon_Fiesta_2009_MMB_05.jpg",
+      "taken": "2009:08:08 06:45:49"
+    },
+    {
+      "file": "Bristol Balloon Fiesta 2009 MMB 07.jpg",
+      "sha1": "e6c410c83466069b31709ded5a0d8e6dc2b10c53",
+      "author": "mattbuck",
+      "author_url": "https://commons.wikimedia.org/wiki/User:Mattbuck",
+      "licence": "CC BY-SA 3.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "page": "https://commons.wikimedia.org/wiki/File:Bristol_Balloon_Fiesta_2009_MMB_07.jpg",
+      "taken": "2009:08:08 06:48:32"
+    },
+    {
+      "file": "Bristol Balloon Fiesta 2009 MMB 09 G-LBUK.jpg",
+      "sha1": "7611959145ad990c0cf841cb6dba06569830ef5f",
+      "author": "mattbuck",
+      "author_url": "https://commons.wikimedia.org/wiki/User:Mattbuck",
+      "licence": "CC BY-SA 3.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "page": "https://commons.wikimedia.org/wiki/File:Bristol_Balloon_Fiesta_2009_MMB_09_G-LBUK.jpg",
+      "taken": "2009:08:08 06:50:42"
+    },
+    {
+      "file": "Bristol Balloon Fiesta 2009 MMB 12 G-BEWX.jpg",
+      "sha1": "5505effa0a11591b416d53c32dd12ee8c1b5beeb",
+      "author": "mattbuck",
+      "author_url": "https://commons.wikimedia.org/wiki/User:Mattbuck",
+      "licence": "CC BY-SA 3.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "page": "https://commons.wikimedia.org/wiki/File:Bristol_Balloon_Fiesta_2009_MMB_12_G-BEWX.jpg",
+      "taken": "2009:08:08 06:55:13"
+    },
+    {
+      "file": "Bristol Balloon Fiesta 2009 MMB 14 G-CEKS G-CFXL G-CDOG.jpg",
+      "sha1": "565f3dd45bc33d308b3ba7d7492bdb10f3f20c3f",
+      "author": "mattbuck",
+      "author_url": "https://commons.wikimedia.org/wiki/User:Mattbuck",
+      "licence": "CC BY-SA 3.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "page": "https://commons.wikimedia.org/wiki/File:Bristol_Balloon_Fiesta_2009_MMB_14_G-CEKS_G-CFXL_G-CDOG.jpg",
+      "taken": "2009:08:08 06:59:07"
+    },
+    {
+      "file": "Bristol Balloon Fiesta 2009 MMB 16 G-NMOS.jpg",
+      "sha1": "dd7ad5b48dfce6f4e977c8788ce37dcd770fe423",
+      "author": "mattbuck",
+      "author_url": "https://commons.wikimedia.org/wiki/User:Mattbuck",
+      "licence": "CC BY-SA 3.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "page": "https://commons.wikimedia.org/wiki/File:Bristol_Balloon_Fiesta_2009_MMB_16_G-NMOS.jpg",
+      "taken": "2009:08:08 07:04:29"
+    },
+    {
+      "file": "Bristol Balloon Fiesta 2009 MMB 19 G-CELM.jpg",
+      "sha1": "c3e128d678a1dd768bb12ac30dfb2cda980c506f",
+      "author": "mattbuck",
+      "author_url": "https://commons.wikimedia.org/wiki/User:Mattbuck",
+      "licence": "CC BY-SA 3.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "page": "https://commons.wikimedia.org/wiki/File:Bristol_Balloon_Fiesta_2009_MMB_19_G-CELM.jpg",
+      "taken": "2009:08:08 07:07:55"
+    },
+    {
+      "file": "Bristol Balloon Fiesta 2009 MMB 21 G-MSTR G-OBRA.jpg",
+      "sha1": "0bfbd6c2513e032e2a3f14e57cd7144e7c7d4e52",
+      "author": "mattbuck",
+      "author_url": "https://commons.wikimedia.org/wiki/User:Mattbuck",
+      "licence": "CC BY-SA 3.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "page": "https://commons.wikimedia.org/wiki/File:Bristol_Balloon_Fiesta_2009_MMB_21_G-MSTR_G-OBRA.jpg",
+      "taken": "2009:08:08 07:08:12"
+    },
+    {
+      "file": "Bristol Balloon Fiesta 2009 MMB 22 G-MSTR G-OBRA.jpg",
+      "sha1": "464d1a25faee7f9542b483c6925b72df1b5eb4d5",
+      "author": "mattbuck",
+      "author_url": "https://commons.wikimedia.org/wiki/User:Mattbuck",
+      "licence": "CC BY-SA 3.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "page": "https://commons.wikimedia.org/wiki/File:Bristol_Balloon_Fiesta_2009_MMB_22_G-MSTR_G-OBRA.jpg",
+      "taken": "2009:08:08 07:08:38"
+    },
+    {
+      "file": "Bristol Balloon Fiesta 2009 MMB 26.jpg",
+      "sha1": "1697ea4f7a90b37e032abca8d2ed57bcfff60e9a",
+      "author": "mattbuck",
+      "author_url": "https://commons.wikimedia.org/wiki/User:Mattbuck",
+      "licence": "CC BY-SA 3.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "page": "https://commons.wikimedia.org/wiki/File:Bristol_Balloon_Fiesta_2009_MMB_26.jpg",
+      "taken": "2009:08:08 07:13:25"
+    },
+    {
+      "file": "Bristol Balloon Fiesta 2009 MMB 28 G-CDOG.jpg",
+      "sha1": "bc35c9dea51723ab26cf26ba13c78cdce27b99d8",
+      "author": "mattbuck",
+      "author_url": "https://commons.wikimedia.org/wiki/User:Mattbuck",
+      "licence": "CC BY-SA 3.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "page": "https://commons.wikimedia.org/wiki/File:Bristol_Balloon_Fiesta_2009_MMB_28_G-CDOG.jpg",
+      "taken": "2009:08:08 07:23:33"
+    },
+    {
+      "file": "Bristol Balloon Fiesta 2009 MMB 30 G-UPOI G-CDDM G-GOGB.jpg",
+      "sha1": "41b543a78d1bfb7b90896c3bd8bd7d408f66be5b",
+      "author": "mattbuck",
+      "author_url": "https://commons.wikimedia.org/wiki/User:Mattbuck",
+      "licence": "CC BY-SA 3.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "page": "https://commons.wikimedia.org/wiki/File:Bristol_Balloon_Fiesta_2009_MMB_30_G-UPOI_G-CDDM_G-GOGB.jpg",
+      "taken": "2009:08:08 07:28:56"
+    },
+    {
+      "file": "Bristol Balloon Fiesta 2009 MMB 33 G-UPOI.jpg",
+      "sha1": "b2b837d38fc2702a39eb515295492166f986d83c",
+      "author": "mattbuck",
+      "author_url": "https://commons.wikimedia.org/wiki/User:Mattbuck",
+      "licence": "CC BY-SA 3.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "page": "https://commons.wikimedia.org/wiki/File:Bristol_Balloon_Fiesta_2009_MMB_33_G-UPOI.jpg",
+      "taken": "2009:08:08 07:30:58"
+    },
+    {
+      "file": "Bristol Balloon Fiesta 2009 MMB 37.jpg",
+      "sha1": "add07750c6a19155afd687852739952a8d5fce66",
+      "author": "mattbuck",
+      "author_url": "https://commons.wikimedia.org/wiki/User:Mattbuck",
+      "licence": "CC BY-SA 3.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "page": "https://commons.wikimedia.org/wiki/File:Bristol_Balloon_Fiesta_2009_MMB_37.jpg",
+      "taken": "2009:08:08 07:32:50"
+    }
+  ]
+}

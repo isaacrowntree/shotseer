@@ -191,7 +191,7 @@ fn render() -> Result<Option<(String, String)>> {
     }
     let mut pkgs = crates()?;
     pkgs.extend(npm(&fe)?);
-    Ok(Some((markdown(&pkgs)?, page(&pkgs))))
+    Ok(Some((markdown(&pkgs)?, page(&pkgs)?)))
 }
 
 // ---------- inventory ----------
@@ -415,7 +415,7 @@ fn markdown(pkgs: &[Pkg]) -> Result<String> {
     Ok(md)
 }
 
-fn page(pkgs: &[Pkg]) -> String {
+fn page(pkgs: &[Pkg]) -> Result<String> {
     let esc = |t: &str| t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
     let mut h = String::from(
         r##"<!doctype html>
@@ -457,7 +457,26 @@ fn page(pkgs: &[Pkg]) -> String {
         "    <p class=\"lede\">Siftshot is licensed under MIT or Apache-2.0 and built on the work of the projects below. The full licence texts are in \
 <a href=\"{REPO}/blob/main/{NOTICES}\"><code>{NOTICES}</code></a>, which also ships with the app.</p>\n  </section>\n"
     );
-    h += "  <section>\n  <article class=\"cmd\">\n    <h2>Components</h2>\n    <p>Downloaded when you ask for them (Settings › Updates &amp; components), or built in from outside the package managers.</p>\n    <dl>\n";
+    h += "  <section>\n";
+    // The website's screenshots show real photographs (`cargo xtask site-shots`): credited from the same list.
+    let list: Value = serde_json::from_slice(&std::fs::read(root().join(super::site::LIST))?)
+        .with_context(|| format!("reading {}", super::site::LIST))?;
+    h += "  <article class=\"cmd\" id=\"photographs\">\n    <h2>Photographs on this website</h2>\n";
+    h += "    <p>The screenshots on the home page show these photographs from Wikimedia Commons, used under their licences; the screenshots that show them are shared under the same licence. They aren't part of Siftshot.</p>\n    <dl>\n";
+    for p in list["photos"].as_array().context("no photos in the list")? {
+        let f = |k: &str| esc(p[k].as_str().unwrap_or_default());
+        h += &format!(
+            "      <dt><a href=\"{}\">{}</a></dt>\n      <dd>by <a href=\"{}\">{}</a> · <a href=\"{}\"><b>{}</b></a></dd>\n",
+            f("page"),
+            f("file"),
+            f("author_url"),
+            f("author"),
+            f("licence_url"),
+            f("licence")
+        );
+    }
+    h += "    </dl>\n  </article>\n";
+    h += "  <article class=\"cmd\">\n    <h2>Components</h2>\n    <p>Downloaded when you ask for them (Settings › Updates &amp; components), or built in from outside the package managers.</p>\n    <dl>\n";
     for (name, from, lic, note) in COMPONENTS {
         h += &format!("      <dt>{}</dt>\n      <dd>{} · <b>{}</b>. {}</dd>\n", esc(name), esc(from), esc(lic), esc(note));
     }
@@ -488,5 +507,5 @@ fn page(pkgs: &[Pkg]) -> String {
 </body>
 </html>
 "##;
-    h
+    Ok(h)
 }

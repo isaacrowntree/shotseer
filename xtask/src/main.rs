@@ -7,6 +7,8 @@
 //! package [ver]    installers + update feed: Velopack on Windows (also from WSL), Velopack + DMG on macOS
 //! e2e [card]       the UI test, real input: Windows (from WSL) or macOS app; --linux: in a container
 //! art              render the installer splash and DMG background (headless Edge/Chrome)
+//! site-shots       the website's screenshots (site/img/*.webp, og.png): the Linux UI test on real photographs
+//!                  from Wikimedia Commons (e2e/site-photos.json); --no-run: only convert the last run's shots
 //! gen              regenerate every generated file: bindings, CLI docs, shortcuts page, notices (run after a merge)
 //! shortcuts        write site/shortcuts.html from the app's shortcut table (app/frontend/src/lib/keys.ts)
 //! notices          write THIRD_PARTY_NOTICES.md and site/licenses.html (licences of everything shipped)
@@ -27,6 +29,7 @@ use std::process::Command;
 
 mod macinstall; // stream MACBUILD: `cargo xtask mac-install` (./build-mac.sh)
 mod oss; // licences: cargo-deny, THIRD_PARTY_NOTICES.md (stream OSS)
+mod site; // the website's screenshots on real photographs (`cargo xtask site-shots`)
 
 const WIN: &str = "x86_64-pc-windows-gnu";
 
@@ -40,9 +43,10 @@ fn main() {
         Some("package") => package(args.get(1).cloned()),
         Some("e2e") => {
             let card = args.iter().skip(1).find(|a| !a.starts_with("--")).map(PathBuf::from);
-            if args.iter().any(|a| a == "--linux") { e2e_linux(card) } else { e2e(card) }
+            if args.iter().any(|a| a == "--linux") { e2e_linux(card, &[]) } else { e2e(card) }
         }
         Some("art") => art(),
+        Some("site-shots") => site::shots(args.iter().any(|a| a == "--no-run")),
         Some("gen" | "bindings" | "cli-docs") => generate(),
         Some("shortcuts") => shortcuts(false),
         Some("notices") => oss::notices(args.iter().any(|a| a == "--check")),
@@ -1107,7 +1111,8 @@ fn built_bin(cmd: &mut Command, name: &str) -> Result<PathBuf> {
 /// WebKitWebDriver, tauri-driver), then run `cargo xtask e2e` inside it with the repository mounted at
 /// /src, a container-local target folder (a Docker volume: the host's target/ is never touched) and the
 /// fixture folder `$TMPDIR/siftshot-e2e-linux` mounted at /e2e (screenshots land there).
-fn e2e_linux(card: Option<PathBuf>) -> Result<()> {
+/// `env` is set in the container too, over anything passed through (the website's run: `site::shots`).
+fn e2e_linux(card: Option<PathBuf>, env: &[(&str, String)]) -> Result<()> {
     let docker = which("docker").context("needs docker (OrbStack or Docker Desktop)")?;
     let w = std::env::temp_dir().join("siftshot-e2e-linux");
     let _lock = e2e_lock(&w)?;
@@ -1141,9 +1146,12 @@ fn e2e_linux(card: Option<PathBuf>) -> Result<()> {
     }
     // Passed through: the sweep switch, the steps to run and repeat (e2e/README.md), GStreamer's log level.
     for k in ["SIFTSHOT_KEEP_BUILDS", "SIFTSHOT_E2E_STEPS", "SIFTSHOT_E2E_REPEAT", "SIFTSHOT_E2E_SITE", "GST_DEBUG"] {
-        if let Ok(v) = std::env::var(k) {
+        if let (Ok(v), false) = (std::env::var(k), env.iter().any(|(e, _)| *e == k)) {
             c.arg("-e").arg(format!("{k}={v}"));
         }
+    }
+    for (k, v) in env {
+        c.arg("-e").arg(format!("{k}={v}"));
     }
     run(c.args(["siftshot-e2e-linux", "cargo", "xtask", "e2e"]))?;
     println!("screenshots: {}", w.join("run/shots").display());
@@ -1244,9 +1252,9 @@ fn edge_driver(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Render app/installer/*.html with a headless Chromium (Edge on Windows/WSL, Chrome or Edge on macOS).
-fn art() -> Result<()> {
-    let browser = [
+/// A headless Chromium for rendering pages: Edge on Windows/WSL, Chrome or Edge on macOS, else Chromium.
+fn browser() -> Result<PathBuf> {
+    [
         "/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
         r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -1256,7 +1264,12 @@ fn art() -> Result<()> {
     .map(PathBuf::from)
     .find(|p| p.is_file())
     .or_else(|| which("chromium").or_else(|| which("google-chrome")))
-    .context("no Edge/Chrome/Chromium for rendering")?;
+    .context("no Edge/Chrome/Chromium for rendering")
+}
+
+/// Render app/installer/*.html with a headless Chromium (Edge on Windows/WSL, Chrome or Edge on macOS).
+fn art() -> Result<()> {
+    let browser = browser()?;
     // A Windows browser can only read Windows paths: work in the Windows temp folder.
     let tmp = if browser.to_string_lossy().ends_with(".exe") { windows_temp()? } else { std::env::temp_dir() }.join("siftshot-art");
     std::fs::create_dir_all(&tmp)?;

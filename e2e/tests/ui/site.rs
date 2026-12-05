@@ -1,7 +1,8 @@
-//! The website's screenshots (site/img, CLAUDE.md › Website): clean views of the synthetic fixture in the
-//! dark theme, transient bars and toasts hidden. Opt-in: only with `SIFTSHOT_E2E_SITE=1`, as
-//! `site-*.png` in the run's shots folder. They leave marks behind, so a site run names its steps:
-//!   SIFTSHOT_E2E_SITE=1 SIFTSHOT_E2E_STEPS=first_run,site_import,import_preview,import_run,site_day,site_compare,site_edit,site_export,site_search \
+//! The website's screenshots (site/img, CLAUDE.md › Website): clean views of the fixture in the dark theme,
+//! transient bars and toasts hidden. Opt-in: only with `SIFTSHOT_E2E_SITE=1`, as `site-*.png` in the run's
+//! shots folder. They leave marks behind, so a site run names its steps. `cargo xtask site-shots` runs them on
+//! a fixture card of real photographs (e2e/site-photos.json) and converts the shots; by hand, on the synthetic one:
+//!   SIFTSHOT_E2E_SITE=1 SIFTSHOT_E2E_STEPS=first_run,site_import,import_preview,import_run,site_day,site_compare,site_edit,site_export,site_search,site_tether \
 //!     cargo xtask e2e --linux
 
 use super::*;
@@ -24,6 +25,7 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, site_edit);
     step!(c, site_export);
     step!(c, site_search);
+    step!(c, site_tether); // last: it adds today's day, which the steps above would open instead
 }
 
 /// Dark theme, nothing transient on screen, a moment to settle, then the shot.
@@ -108,4 +110,50 @@ async fn site_search(c: &mut Ctx) {
     super::find::search_for(s, "fiesta").await;
     s.wait_js("document.querySelector('#search-count')?.textContent", 20, Value::is_string).await;
     clean_shot(s, "site-search").await;
+}
+
+/// Tethered: the camera's FTP transfer connected and eight frames arrived, a few seconds apart, in
+/// today's day, with the tether bar over it.
+async fn site_tether(c: &mut Ctx) {
+    let s = &c.s;
+    super::tether::switch_tethering(s).await;
+    let waiting = super::tether::tether_state(s, "waiting").await;
+    let port: u16 = waiting.rsplit(':').next().unwrap().trim().parse().unwrap_or_else(|_| panic!("the bar shows the port: {waiting}"));
+    let mut cam = super::tether::Camera::connect(port);
+    cam.cmd("USER camera");
+    assert!(cam.cmd(&format!("PASS {TETHER_PASSWORD}")).starts_with("230"));
+    assert!(cam.cmd("TYPE I").starts_with("200"));
+    let start = chrono::Local::now() - chrono::Duration::minutes(4);
+    let frames: Vec<&PathBuf> = c.arws.iter().rev().take(8).rev().collect();
+    for (k, arw) in frames.iter().enumerate() {
+        let time = (start + chrono::Duration::seconds(k as i64 * 25)).format("%Y:%m:%d %H:%M:%S").to_string();
+        cam.stor(&format!("DSC{:05}.ARW", 9900 + k), &with_shot_time(&std::fs::read(arw).unwrap(), &time));
+    }
+    s.wait_js("document.querySelector('#tether-last')?.textContent.startsWith('Last shot')", 60, TRUE).await;
+    let photos = s.run().join("Photos");
+    // Filed into the library (uploads wait in .siftshot/tether first).
+    let filed = || {
+        walk_files(&photos)
+            .iter()
+            .filter(|p| !p.components().any(|c| c.as_os_str() == ".siftshot"))
+            .filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("DSC099")))
+            .count()
+    };
+    wait_for(90, || filed() >= frames.len()).await;
+    // Today's day, wherever the list puts it: the one that isn't the card's.
+    let card_day = c.day.clone();
+    let today = |d: &Value| !d["path"].as_str().unwrap_or_default().contains(&card_day);
+    let start = Instant::now();
+    while !photo_days(s).await.iter().any(today) {
+        assert!(start.elapsed() < Duration::from_secs(30), "today's day isn't listed");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    open_photo_day(s, |d| d.iter().find(|d| today(d))).await;
+    s.wait_js("document.querySelectorAll('#main .tile').length", 30, |v| v.as_u64() == Some(frames.len() as u64)).await;
+    s.wait_js(ANALYSED, 90, TRUE).await;
+    s.wait_js("document.querySelector('#tether-status')?.dataset.state", 20, |v| v == &json!("connected")).await;
+    s.wait_js("[...document.querySelectorAll('#main .tile img')].every(i => i.complete && i.naturalWidth > 0)", 30, TRUE).await;
+    clean_shot(s, "site-tether").await;
+    assert!(cam.cmd("QUIT").starts_with("221"));
+    super::tether::switch_tethering(s).await;
 }

@@ -364,6 +364,16 @@ impl Card {
         self
     }
 
+    /// Like [`Card::photo_at`] with a given picture (a real photograph) and [`Exif`]: RAW (with `img` as its
+    /// embedded preview and `raw_mb` of sensor-ish data seeded by `seed`) + its JPEG twin.
+    pub fn photo_of(&self, name: &str, img: &RgbImage, exif: &Exif, seed: u64, raw_mb: usize) -> &Self {
+        let jpg = jpeg_with(&crate::preview::encode_jpeg(img, 90).expect("encode"), exif);
+        let sensor: Vec<u8> = (0..raw_mb << 20).map(|i| (i as u64 ^ seed).wrapping_mul(2654435761) as u8).collect();
+        fs::write(self.dcim().join(format!("{name}.ARW")), tiff_with(exif, Some(&jpg), &sensor)).unwrap();
+        fs::write(self.dcim().join(format!("{name}.JPG")), &jpg).unwrap();
+        self
+    }
+
     /// A Sony clip: CLIP/<name>.MP4 + <name>M01.XML (+ THMBNL/<name>T01.JPG). `created` is ISO-8601 with offset.
     pub fn clip(&self, name: &str, created: &str, seed: &str) -> &Self {
         self.clip_with(name, created, format!("mp4-{seed}").repeat(100).into_bytes(), jpeg_bytes("2026:10:30 10:00:00", b"thumb"))
