@@ -13,6 +13,85 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, toasts_wait_and_name_their_key);
     step!(c, shortcuts_sheet_takes_and_returns_focus);
     step!(c, text_size_200);
+    step!(c, settings_categories);
+}
+
+/// Settings' categories, in their sidebar's order (lib/settingsTabs.ts).
+const SETTINGS_TABS: [&str; 14] = [
+    "general",
+    "library",
+    "lightroom",
+    "develop",
+    "watermarks",
+    "culling",
+    "people",
+    "tether",
+    "phone",
+    "sync",
+    "map",
+    "storage",
+    "updates",
+    "advanced",
+];
+
+/// Settings as a preferences window: the arrow keys walk its categories (one shown at a time, the tab's
+/// panel and nothing else), each without a WCAG 2.2 A/AA violation in either theme (a screenshot of each);
+/// the search box keeps only the categories that have the word and Esc empties it before it closes the
+/// sheet; the category last shown opens again.
+async fn settings_categories(c: &mut Ctx) {
+    let s = &c.s;
+    settings_at(s, "general").await;
+    s.wait_js("document.activeElement?.id", 5, |v| v == &json!("settings-tab-general")).await;
+    let mut bad = vec![];
+    for (i, tab) in SETTINGS_TABS.iter().enumerate() {
+        if i > 0 {
+            s.press("ArrowDown").await;
+        }
+        s.wait_js("document.activeElement?.id", 5, |v| v == &json!(format!("settings-tab-{tab}"))).await;
+        let shown = s.js("return [...document.querySelectorAll('#settings [role=tabpanel]')].filter(p => !p.hidden).map(p => p.id)").await;
+        assert_eq!(shown, json!([format!("settings-panel-{tab}")]), "one category at a time");
+        assert_eq!(
+            s.js(&format!("return document.querySelector('#settings-tab-{tab}').getAttribute('aria-selected')")).await,
+            json!("true")
+        );
+        bad.extend(axe_both_themes(s, &format!("settings › {tab}")).await);
+        for theme in ["dark", "light"] {
+            s.js(&format!("document.documentElement.dataset.theme = '{theme}'; return 1")).await;
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            s.shot(&format!("settings-{tab}-{theme}")).await;
+        }
+        s.js("delete document.documentElement.dataset.theme; return 1").await;
+        if *tab == "tether" {
+            // The camera's steps as they show once ticked (never saved: the sheet is closed with Esc).
+            s.click("#set-tether").await;
+            s.wait_js("!!document.querySelector('#set-tether-password')", 5, TRUE).await;
+            bad.extend(axe_both_themes(s, "settings › tether on").await);
+            s.shot("settings-tether-on").await;
+            s.click("#settings-tab-tether").await;
+        }
+    }
+    s.press("ArrowDown").await; // wraps round
+    s.wait_js("document.activeElement?.id", 5, |v| v == &json!("settings-tab-general")).await;
+    assert!(bad.is_empty(), "accessibility violations:\n{}", bad.join("\n"));
+
+    // Search: only Map has OpenStreetMap; Esc empties the box first, then closes the sheet.
+    s.click("#settings-search").await;
+    for ch in "openstreetmap".chars() {
+        s.press(&ch.to_string()).await;
+    }
+    s.wait_js("[...document.querySelectorAll('#settings [role=tab]')].map(t => t.id).join()", 5, |v| v == &json!("settings-tab-map")).await;
+    assert_eq!(s.js("return document.querySelector('#settings-panel-map').hidden").await, json!(false), "the one found is shown");
+    s.shot("settings-search").await;
+    s.press("Escape").await;
+    s.wait_js("document.querySelectorAll('#settings [role=tab]').length", 5, |v| v == &json!(SETTINGS_TABS.len())).await;
+    assert_eq!(s.js("return !!document.querySelector('#settings')?.open").await, json!(true), "Esc emptied the search, the sheet stays");
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#settings')", 5, TRUE).await;
+    // The category last shown (Map) opens again.
+    s.press("Mod+,").await;
+    s.wait_js("document.querySelector('#settings-panel-map')?.hidden", 5, |v| v == &json!(false)).await;
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#settings')", 5, TRUE).await;
 }
 
 /// axe-core (WCAG 2.2 A/AA: contrast, names, roles, nesting, 24 px targets…) over the whole window, in the
@@ -184,8 +263,8 @@ async fn text_size_200(c: &mut Ctx) {
     set_text_size(s, 200).await;
     s.wait_js("getComputedStyle(document.documentElement).fontSize", 5, |v| v == &json!("32px")).await;
     // A sheet has one scroller, its body (not the dialog around it as well).
-    s.press("Mod+,").await;
-    s.wait_js("document.querySelector('#settings')?.open", 10, TRUE).await;
+    settings_at(s, "library").await;
+    s.shot("a11y-settings-200").await;
     let scrolls = s.js("const d = document.querySelector('#settings'); return [d.scrollHeight - d.clientHeight, document.querySelector('#settings .body').scrollHeight > document.querySelector('#settings .body').clientHeight]").await;
     assert!(scrolls[0].as_f64().unwrap() <= 1.0 && scrolls[1] == json!(true), "Settings at 200% scrolls in its body only: {scrolls}");
     s.press("Escape").await;

@@ -550,8 +550,7 @@ async fn text_watermark_in_its_corner(c: &mut Ctx) {
 /// without them.
 async fn saved_watermarks_from_settings(c: &mut Ctx) {
     let s = &c.s;
-    s.press("Mod+,").await;
-    s.wait_js("!!document.querySelector('#settings[open] #set-mark-add-text')", 5, TRUE).await;
+    settings_at(s, "watermarks").await;
     for (i, text, corner) in [(0, "aaa1", "bottom_left"), (1, "zzz2", "bottom_right")] {
         s.click("#set-mark-add-text").await;
         let field = format!("#set-mark-{i}-text");
@@ -615,7 +614,7 @@ async fn saved_watermarks_from_settings(c: &mut Ctx) {
     s.wait_js("!document.querySelector('.develop')", 5, TRUE).await;
 
     // Removed again (in Settings, as a user would).
-    s.press("Mod+,").await;
+    settings_at(s, "watermarks").await;
     s.wait_js("!!document.querySelector('#settings[open] #set-mark-1-remove')", 5, TRUE).await;
     s.click("#set-mark-1-remove").await;
     s.click("#set-mark-0-remove").await;
@@ -925,8 +924,7 @@ async fn hand_spots_gpu_matches_rust(c: &mut Ctx) {
 async fn exports_folder_from_settings(c: &mut Ctx) {
     let s = &c.s;
     let elsewhere = s.app(&["Exports elsewhere"]);
-    s.press("Mod+,").await;
-    s.wait_js("!!document.querySelector('#settings[open] #set-exports')", 5, TRUE).await;
+    settings_at(s, "develop").await;
     s.js(&format!(
         "const i = document.querySelector('#set-exports'); i.value = {}; i.dispatchEvent(new Event('change', {{bubbles: true}})); return 1",
         json!(elsewhere)
@@ -958,8 +956,8 @@ async fn exports_folder_from_settings(c: &mut Ctx) {
     s.press("Escape").await;
     s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
     // Back beside the library.
-    s.press("Mod+,").await;
-    s.wait_js("!!document.querySelector('#settings[open] #set-exports-default')", 5, TRUE).await;
+    settings_at(s, "develop").await;
+    s.wait_js("!!document.querySelector('#set-exports-default')", 5, TRUE).await;
     s.click("#set-exports-default").await;
     s.wait_js("document.querySelector('#set-exports').value === '' && !document.querySelector('#set-exports-default')", 5, TRUE).await;
     s.click("#settings button[value=save]").await;

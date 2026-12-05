@@ -120,20 +120,25 @@
   const when = (ms?: number | null) => (ms ? new Date(ms).toLocaleString() : "never");
 </script>
 
-<section class="phone" aria-labelledby="set-phone">
-  <h2 id="set-phone">Phone</h2>
-  <label class="check"><input type="checkbox" id="set-phone-on" checked={st?.on ?? false} disabled={busy || !st} onchange={(e) => setOn((e.target as HTMLInputElement).checked)} />Browse and share this library from a phone</label>
-  <span class="hint">Open it on the phone, then share pictures and clips straight to Instagram Stories, Posts and Reels, WhatsApp, AirDrop or Photos. Only phones you pair can see it. Applies at once.</span>
+<div class="phone">
+  <div class="sgroup">
+  <div class="srow">
+    <div class="stext"><label for="set-phone-on">Browse and share this library from a phone</label>
+      <span class="hint">Open it on the phone, then share pictures and clips straight to Instagram Stories, Posts and Reels, WhatsApp, AirDrop or Photos. Only phones you pair can see it.</span></div>
+    <span class="switch"><input type="checkbox" id="set-phone-on" checked={st?.on ?? false} disabled={busy || !st} onchange={(e) => setOn((e.target as HTMLInputElement).checked)} /></span>
+  </div>
   {#if st}
-    <fieldset class="modes" disabled={busy}>
-      <legend>How the phone reaches it</legend>
+    <div class="srow stack modes" role="radiogroup" aria-labelledby="set-phone-reach-label">
+      <span class="legend" id="set-phone-reach-label">How the phone reaches it</span>
       {#each MODES as m (m.value)}
-        <label class="mode"><input type="radio" name="phone-reach" id={`set-phone-reach-${m.value}`} value={m.value} checked={st.reach === m.value} onchange={() => setReach(m.value)} />
+        <label class="mode"><input type="radio" name="phone-reach" id={`set-phone-reach-${m.value}`} value={m.value} checked={st.reach === m.value} disabled={busy} onchange={() => setReach(m.value)} />
           <span>{m.label}<span class="hint block">{m.hint}</span></span></label>
       {/each}
-    </fieldset>
+    </div>
   {/if}
+  </div>
   {#if st?.on}
+  <div class="sgroup pad live">
     <p class="state" class:bad={rt?.step === "problem" || rt?.step === "name-taken" || rt?.dns_ok === false} id="phone-state">
       {rt?.message ?? "Starting…"}
     </p>
@@ -155,19 +160,21 @@
       <div class="row"><button class="btn" type="button" id="phone-pair" onclick={pair} disabled={rt?.step !== "ready"}>Pair a phone…</button>
         {#if rt?.step !== "ready"}<span class="hint">Ready once the address is set up.</span>{/if}</div>
     {/if}
+  </div>
   {/if}
   {#if st?.devices.length}
-    <ul class="devices" aria-label="Paired phones">
+    <h3 class="gtitle">Paired phones</h3>
+    <ul class="sgroup" aria-label="Paired phones">
       {#each st.devices as d (d.id)}
-        <li><span>{d.name} <span class="hint">paired {when(d.paired_ms)}, last seen {when(d.last_ms)}</span></span>
+        <li class="srow"><span class="stext"><span class="label">{d.name}</span><span class="hint">paired {when(d.paired_ms)}, last seen {when(d.last_ms)}</span></span>
           <button class="btn small" type="button" onclick={() => revoke(d.id, d.name)} aria-label={`Revoke ${d.name}`}>Revoke</button></li>
       {/each}
     </ul>
   {/if}
   {#if st}
-    <div class="forget">
+    <div class="sgroup forget">
       {#if forgotten}
-        <div class="done" id="phone-forgotten">
+        <div class="srow stack done" id="phone-forgotten">
           <p>Forgot this computer{forgotten.old_id ? ` (${forgotten.old_id})` : ""}.</p>
           <ul>
             {#if forgotten.was_on}<li>Switched the phone library off.</li>{/if}
@@ -179,33 +186,35 @@
         </div>
       {/if}
       {#each st.forget_pending as p (p.id)}
-        <span class="hint warn">Forgot {p.id} here; removing its tunnel and names at Cloudflare is still to do (tried {p.tries} {p.tries === 1 ? "time" : "times"}: {p.last_error}). Siftshot tries again by itself.</span>
+        <p class="srow hint warn">Forgot {p.id} here; removing its tunnel and names at Cloudflare is still to do (tried {p.tries} {p.tries === 1 ? "time" : "times"}: {p.last_error}). Siftshot tries again by itself.</p>
       {/each}
-      <div class="row"><button class="btn" type="button" id="phone-forget" onclick={askForget} disabled={busy || forgetting}>{forgetting ? "Forgetting…" : "Forget this computer…"}</button>
-        <span class="hint">Removes this computer's address, tunnel and paired phones, here and at Cloudflare. Switching off keeps them, so it comes back at once at the same address; after 30 days off, Cloudflare's part is removed by itself.</span></div>
+      <div class="srow">
+        <div class="stext"><span class="label">Forget this computer</span>
+          <span class="hint">Removes this computer's address, tunnel and paired phones, here and at Cloudflare. Switching off keeps them, so it comes back at once at the same address; after 30 days off, Cloudflare's part is removed by itself.</span></div>
+        <button class="btn" type="button" id="phone-forget" onclick={askForget} disabled={busy || forgetting}>{forgetting ? "Forgetting…" : "Forget this computer…"}</button>
+      </div>
     </div>
   {/if}
-</section>
+</div>
 
 <style>
-  .phone { display: grid; gap: 10px; }
-  h2 { margin: 0; font: 600 var(--step-1) var(--font-display); }
+  .phone { display: grid; gap: 14px; }
+  .live { gap: 8px; }
+  .gtitle { margin: 4px 0 -4px; padding: 0 4px; font: 600 var(--step-0) var(--font-display); color: var(--muted); }
   .state { margin: 0; color: var(--ok); }
   .state.bad { color: var(--warn); }
-  .pair { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items: start; padding: 12px; background: var(--raised); border-radius: var(--r2); }
+  .pair { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items: start; padding: 12px; background: var(--panel); border-radius: var(--r2); }
   figure { margin: 0; width: 180px; height: 180px; background: oklch(1 0 0); border-radius: var(--r2); padding: 6px; }
   figure :global(svg) { width: 100%; height: 100%; display: block; }
   .pair p { margin: 0 0 6px; }
   .code { font-size: var(--step-3); letter-spacing: 0.06em; }
-  .row { display: grid; gap: 5px; }
-  .modes { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
-  .modes legend { padding: 0; margin-bottom: 4px; font-weight: 600; }
+  .row { display: grid; gap: 5px; justify-items: start; }
+  .modes { gap: 8px; }
+  .modes .legend { color: var(--fg); }
   .mode { display: flex; gap: 8px; align-items: start; }
+  .mode input { margin-top: 3px; }
   .hint.block { display: block; }
   .hint.warn { color: var(--warn); }
-  .devices { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-  .devices li { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
-  .forget { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
   .done p { margin: 0 0 4px; font-weight: 600; }
   .done ul { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
   .done .warn { color: var(--warn); }

@@ -320,8 +320,7 @@ async fn cull_match_exposure(c: &mut Ctx) {
 /// E-A5: Settings shows the culling profile as a file, with Reset, Save and Use from a file.
 async fn cull_profile_in_settings(c: &mut Ctx) {
     let s = &c.s;
-    s.press("Mod+,").await;
-    s.wait_js("document.querySelector('#settings')?.open", 10, TRUE).await;
+    settings_at(s, "culling").await;
     let p = s.wait_js("document.querySelector('#profile')?.textContent", 10, Value::is_string).await;
     assert!(p.as_str().unwrap().contains("taste.json") && p.as_str().unwrap().contains("No account"), "{p}");
     s.click("#profile-reset").await;
@@ -475,8 +474,7 @@ async fn cull_same_moment_lines_up_two_cameras(c: &mut Ctx) {
 
 /// Turn tethering on or off in Settings (as the tether area does).
 async fn switch_tethering(s: &Session) {
-    s.press("Mod+,").await;
-    s.wait_js("document.querySelector('#settings')?.open", 10, TRUE).await;
+    settings_at(s, "tether").await;
     s.click("#set-tether").await;
     s.click("#settings button[value=save]").await;
     s.wait_js("!document.querySelector('#settings')?.open", 10, TRUE).await;

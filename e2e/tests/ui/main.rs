@@ -312,6 +312,20 @@ fn with_shot_time(bytes: &[u8], time: &str) -> Vec<u8> {
 
 const TRUE: fn(&Value) -> bool = |v| v == &json!(true);
 
+/// Settings, already open, shows one category: chosen in its sidebar as a person would (`general`,
+/// `library`, `develop`, `watermarks`, `culling`, `people`, `tether`, `phone`, `updates`… in lib/settingsTabs.ts).
+async fn settings_tab(s: &Session, tab: &str) {
+    s.click(&format!("#settings-tab-{tab}")).await;
+    s.wait_js(&format!("document.querySelector('#settings-panel-{tab}')?.hidden"), 5, |v| v == &json!(false)).await;
+}
+
+/// Settings (Ctrl/⌘+,) at one category.
+async fn settings_at(s: &Session, tab: &str) {
+    s.press("Mod+,").await;
+    s.wait_js("document.querySelector('#settings')?.open", 10, TRUE).await;
+    settings_tab(s, tab).await;
+}
+
 /// The day on screen has its analysis in (bursts known: All collapses them, so its tiles change then).
 const ANALYSED: &str = "!document.querySelector('#main .toolbar').textContent.includes('Analysing')";
 

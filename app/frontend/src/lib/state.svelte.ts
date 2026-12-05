@@ -3,6 +3,7 @@ import { commands, events } from "./bindings";
 import type { OpenRequest, OpenView } from "./bindings";
 import { clone, fmtBytes, fmtN, store } from "./format";
 import { SyncFeature } from "./sync.svelte";
+import type { SettingsTab } from "./settingsTabs";
 import { TidyFeature } from "./tidy.svelte";
 import { UpdatesFeature } from "./updates.svelte";
 import { marks } from "./marks.svelte";
@@ -89,7 +90,8 @@ export class AppState {
   panels = $state(true);
   /** Ctrl/⌘+/: the shortcuts overlay. */
   helpOpen = $state(false);
-  settingsOpen = $state<false | "first" | "normal" | "tether" | "phone" | "phone-pair">(false); // stream DESKUI: phone, phone-pair
+  /** Settings: "normal" opens the category last shown; a category opens that one (tether bar, phone badge, People); "phone-pair" opens Phone and pairs. */
+  settingsOpen = $state<false | "first" | "normal" | "phone-pair" | SettingsTab>(false);
   sync = new SyncFeature(this);
   comp = new UpdatesFeature(this);
   confirm = $state<null | { title: string; body: string; items: { k: string; v: string[] }[]; go: string; onGo: () => void; note?: string; focusGo?: boolean; cancel?: string; onCancel?: () => void }>(null);

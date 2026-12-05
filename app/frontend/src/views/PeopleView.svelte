@@ -85,7 +85,7 @@
     <h2>People</h2>
     <p>Siftshot can recognise the people in your photos so you can see every shot of someone, or only your picks with them.
       It all happens on this computer; faces and names never leave it.</p>
-    <button class="btn primary" type="button" id="people-turn-on" onclick={() => (app.settingsOpen = "normal")}>Turn on in Settings…</button>
+    <button class="btn primary" type="button" id="people-turn-on" onclick={() => (app.settingsOpen = "people")}>Turn on in Settings…</button>
   </div>
 {:else if me}
   <div class="toolbar">

@@ -116,6 +116,7 @@ async fn components_health(c: &mut Ctx) {
     // Updates & components (Settings › Updates & components…).
     s.click("#open-settings").await;
     s.wait_js("document.querySelector('#settings')?.open", 5, TRUE).await;
+    settings_tab(s, "updates").await;
     s.click("#open-components").await;
     s.wait_js("document.querySelector('#components h1')?.textContent", 10, |v| v == &json!("Updates & components")).await;
     s.wait_js("!!document.querySelector('#components [data-component=test-stall] [data-act=install]')", 20, TRUE).await;
@@ -147,6 +148,7 @@ async fn components_health(c: &mut Ctx) {
     // Remove: gone from disk, offered again.
     s.click("#open-settings").await;
     s.wait_js("document.querySelector('#settings')?.open", 5, TRUE).await;
+    settings_tab(s, "updates").await;
     s.click("#open-components").await;
     s.wait_js("!!document.querySelector('#components [data-component=test-small] [data-act=remove]')", 20, TRUE).await;
     s.click("#components [data-component=test-small] [data-act=remove]").await;
