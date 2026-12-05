@@ -7,6 +7,8 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, develop_open);
     step!(c, slider_focus_keeps_shortcuts);
     step!(c, drag_is_one_undo_step);
+    step!(c, vignette_darkens_the_corners);
+    step!(c, look_click_applies_what_it_showed);
     step!(c, develop_export);
     step!(c, crop_and_straighten);
     step!(c, crop_esc_cancels_enter_keeps);
@@ -42,6 +44,87 @@ async fn develop_open(c: &mut Ctx) {
     )
     .await;
     s.shot("07c-develop").await;
+}
+
+/// The Vignette section: Amount darkens the preview's corners and leaves its middle, it's saved
+/// with the edit, and double-click puts it back to none.
+async fn vignette_darkens_the_corners(c: &mut Ctx) {
+    let s = &c.s;
+    let path = edit_photo(s, 2).await;
+    // The preview shrunk to 64 px wide: the mean of its top-left and middle 8×8 blocks.
+    const PROBE: &str = "return (() => { const cv = document.querySelector('#viewer-canvas'); if (!cv || !cv.width) return null; const W = 64, H = Math.round(64 * cv.height / cv.width); const k = document.createElement('canvas'); k.width = W; k.height = H; const g = k.getContext('2d'); g.drawImage(cv, 0, 0, W, H); const d = g.getImageData(0, 0, W, H).data; const mean = (x0, y0) => { let t = 0; for (let y = y0; y < y0 + 8; y++) for (let x = x0; x < x0 + 8; x++) { const i = (y * W + x) * 4; t += d[i] + d[i+1] + d[i+2]; } return t / 192; }; return [mean(0, 0), mean(W / 2 - 4, Math.round(H / 2) - 4)]; })()";
+    let probe = || async {
+        let v = s.wait_js(&PROBE["return ".len()..], 20, Value::is_array).await;
+        (v[0].as_f64().unwrap(), v[1].as_f64().unwrap())
+    };
+    s.wait_js("document.querySelector('#slider-vignette')?.value", 10, |v| v == &json!("0")).await;
+    let (corner0, mid0) = probe().await;
+    s.js("const r = document.querySelector('#slider-vignette'); r.value = '-80'; r.dispatchEvent(new Event('input', {bubbles: true})); r.dispatchEvent(new Event('change', {bubbles: true})); return 1").await;
+    s.wait_js("document.querySelector('[data-slider=vignette] .value').value", 5, |v| v == &json!("-80")).await;
+    let mut got = (corner0, mid0);
+    for _ in 0..40 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        got = probe().await;
+        if got.0 < corner0 * 0.75 {
+            break;
+        }
+    }
+    println!("  vignette: corner {corner0:.1} → {:.1}, middle {mid0:.1} → {:.1}", got.0, got.1);
+    assert!(got.0 < corner0 * 0.75, "the corner is darker: {corner0:.1} → {:.1}", got.0);
+    assert!((got.1 - mid0).abs() < 3.0, "the middle is untouched: {mid0:.1} → {:.1}", got.1);
+    s.shot("07d-vignette").await;
+    let vignette = |e: Value| e["vignette"].as_f64().unwrap_or(0.0);
+    for _ in 0..40 {
+        if vignette(saved_edit(s, &path).await) == -80.0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    assert_eq!(vignette(saved_edit(s, &path).await), -80.0, "saved with the edit");
+    // The section is below the panel's fold.
+    s.js("document.querySelector('#slider-vignette').scrollIntoView({block: 'center'}); return 1").await;
+    s.double_click("#slider-vignette").await;
+    s.wait_js("document.querySelector('[data-slider=vignette] .value').value", 5, |v| v == &json!("0")).await;
+    for _ in 0..40 {
+        if vignette(saved_edit(s, &path).await) == 0.0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    assert_eq!(vignette(saved_edit(s, &path).await), 0.0, "double-click puts it back to none");
+}
+
+/// Edit's Looks: a look's thumbnail and hover preview are the look made in full (who the lift follows,
+/// keep-outs, checks), and a click applies exactly that edit, one undo step.
+async fn look_click_applies_what_it_showed(c: &mut Ctx) {
+    let s = &c.s;
+    let path = edit_photo(s, 2).await;
+    s.wait_js("!!document.querySelector('[data-look=club] img.made')", 90, TRUE).await;
+    let shown = s
+        .js(&format!("return (await window.__TAURI__.core.invoke('look_previews', {{path: {path}}})).find((p) => p.id === 'club').edit"))
+        .await;
+    s.js("document.querySelector('[data-look=club] .pick').scrollIntoView({block: 'center'}); return 1").await;
+    s.click("[data-look=club] .pick").await;
+    let keys = ["exposure", "blacks", "pop", "sheen", "mist", "halation", "mask"];
+    let pick = |e: &Value| keys.iter().map(|k| e[*k].clone()).collect::<Vec<_>>();
+    let mut got = Value::Null;
+    for _ in 0..80 {
+        got = saved_edit(s, &path).await;
+        if pick(&got) == pick(&shown) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    assert_eq!(pick(&got), pick(&shown), "the click applied the look its thumbnail showed");
+    s.shot("07e-look").await;
+    s.press("Mod+z").await;
+    for _ in 0..40 {
+        if saved_edit(s, &path).await["halation"].as_f64().unwrap_or(0.0) == 0.0 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    panic!("Undo takes the look back off");
 }
 
 /// R11: a focused slider keeps its own keys (arrows) and every other shortcut still works (`\` = before,

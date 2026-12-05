@@ -209,6 +209,21 @@ fn hdrStops(px: vec2<f32>, s: vec2<f32>, l3: vec3<f32>, sdr: vec3<f32>) -> f32 {
   let g = max((yh + HDR_OFFSET) / (ys + HDR_OFFSET), 1.0);
   return clamp(log2(g) * u.hdrW, 0.0, HDR_MAX_STOPS);
 }
+// develop::vignette::Vignette::apply (craft-develop's Highlight Priority vignette): a gain on the display
+// values by the superellipse mask, bright areas let through a darkening by its Highlights.
+fn vignette(c: vec3<f32>, px: vec2<f32>) -> vec3<f32> {
+  let d = max(abs((px - u.vigShape.xy) / u.vigShape.zw), vec2<f32>(1e-6));
+  let pw = u.vig.z;
+  let r = pow(pow(d.x, pw) + pow(d.y, pw), 1.0 / pw);
+  let m = smoothstep(u.vigEdges.x, u.vigEdges.y, r);
+  if (m <= 0.0) { return c; }
+  let amt = u.vig.x;
+  var k = exp2(amt * 2.0 * m);
+  if (amt < 0.0 && u.vig.y > 0.0) {
+    k = k + (1.0 - k) * smoothstep(0.6, 1.0, clamp(dot(c, LUM), 0.0, 1.0)) * u.vig.y;
+  }
+  return clamp(c * k, vec3<f32>(0.0), vec3<f32>(1.0));
+}
 @fragment
 fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
   if (u.mode == 1) {
@@ -232,7 +247,8 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
   var sNow = 0.0;
   if (mx > 0.0) { sNow = (mx - mn) / mx; }
   let amt = 1.0 + u.sat + u.vib * (1.0 - sNow);
-  let o = clamp(y + (c - y) * amt, vec3<f32>(0.0), vec3<f32>(1.0));
+  var o = clamp(y + (c - y) * amt, vec3<f32>(0.0), vec3<f32>(1.0));
+  if (u.vig.x != 0.0) { o = vignette(o, px); }
   if (u.hdr == 0) { return vec4<f32>(o, 1.0); }
   let stops = hdrStops(px, s, l3, base);
   if (u.hdr == 2) { return vec4<f32>(o, stops / HDR_MAX_STOPS); }

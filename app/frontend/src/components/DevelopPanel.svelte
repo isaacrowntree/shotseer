@@ -46,13 +46,18 @@
     : "");
   const MOD = navigator.userAgent.includes("Mac") ? "⌘" : "Ctrl";
   // Presence: Pop and Sheen (process 3), local contrast inside the subject mask; Mist (process 4), Halation (process 5).
-  const GROUPS = ["Light", "Presence", "Colour"] as const;
+  const GROUPS = ["Light", "Presence", "Colour", "Vignette"] as const;
   /** What a slider does, where its name doesn't say. */
   const TIPS: Partial<Record<Key, string>> = {
     pop: "Local contrast on the people (inside the subject mask), never on faces or skin",
     sheen: "Highlights on long hair, never on faces or skin",
     mist: "Black Pro-Mist: highlights bloom, fine texture softens, blacks stay deep",
     halation: "CineStill-style warm glow around the brightest lights",
+    vignette: "Darken (left) or lighten (right) the corners of the cropped photo, as Lightroom's Post-Crop Vignetting",
+    vignette_mid: "Where the vignette starts: left reaches further into the photo, right keeps it to the corners",
+    vignette_round: "The vignette's shape: 0 follows the photo's frame, right is a circle, left a rounded rectangle",
+    vignette_feather: "How soft the vignette's edge is: left harder, right softer",
+    vignette_highlights: "Let bright areas show through a darkening vignette (Lightroom's Highlights)",
   };
   const angle = SLIDERS.find((s) => s.id === "angle")!;
   const val = (k: Key) => (edit[k] as number) ?? 0;

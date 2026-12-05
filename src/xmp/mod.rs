@@ -504,8 +504,16 @@ fn lightroom_edit_parts(xml: &str, frame: Option<(f64, u16)>) -> Option<(Lightro
         shadows: n("Shadows2012"),
         vibrance: n("Vibrance"),
         saturation: n("Saturation"),
+        vignette: n("PostCropVignetteAmount"),
         ..Edit::default()
     };
+    if e.vignette != 0.0 {
+        let around = |k: &str| crs(k).and_then(|v| num(&v)).map_or(0.0, |v| ((v - 50.0) * 2.0) as f32);
+        e.vignette_mid = around("PostCropVignetteMidpoint");
+        e.vignette_feather = around("PostCropVignetteFeather");
+        e.vignette_round = n("PostCropVignetteRoundness");
+        e.vignette_highlights = n("PostCropVignetteHighlightContrast");
+    }
     let mut not_carried = vec![];
     let wb = crs("WhiteBalance").map(|v| v.trim().to_string());
     if wb.as_deref().is_some_and(|v| !v.eq_ignore_ascii_case("As Shot"))
@@ -781,6 +789,8 @@ fn neutral(key: &str, v: Option<&str>) -> bool {
         "HasCrop" => v.eq_ignore_ascii_case("False"),
         // Meaningful only with HasCrop / a custom white balance.
         "Temperature" | "Tint" | "CropTop" | "CropLeft" | "CropBottom" | "CropRight" | "CropAngle" => true,
+        // Meaningful only with a vignette amount.
+        "PostCropVignetteMidpoint" | "PostCropVignetteFeather" | "PostCropVignetteStyle" | "PostCropVignetteHighlightContrast" => true,
         _ => num(v).is_some_and(|n| n == 0.0),
     }
 }
@@ -1115,6 +1125,18 @@ fn develop(d: &mut Doc, want: &Want, force: Force, m: &mut Merged) -> Result<()>
     }
     if !whole && e.uses_presence() {
         m.kept.push("Pop and Sheen through the subject mask: in siftshot:Edit only (Lightroom doesn't see them)".into());
+    }
+    // The vignette is Lightroom's Post-Crop Vignetting (Highlight Priority): Midpoint and Feather are
+    // 0…100 there with 50 the default, Siftshot's −100…100 around it.
+    if e.vignette != 0.0 || had("PostCropVignetteAmount") {
+        put("PostCropVignetteAmount", fmt_int(e.vignette as f64));
+        if e.vignette != 0.0 {
+            put("PostCropVignetteMidpoint", fmt_int(50.0 + e.vignette_mid as f64 / 2.0));
+            put("PostCropVignetteRoundness", fmt_int(e.vignette_round as f64));
+            put("PostCropVignetteFeather", fmt_int(50.0 + e.vignette_feather as f64 / 2.0));
+            put("PostCropVignetteHighlightContrast", fmt_int(e.vignette_highlights as f64));
+            put("PostCropVignetteStyle", "1".into());
+        }
     }
     // Process 4's Mist (a Black Pro-Mist filter) has no Lightroom equivalent.
     if e.mist != 0.0 {

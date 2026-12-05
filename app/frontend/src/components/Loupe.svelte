@@ -144,11 +144,12 @@
   let before = $state(false);
   // The person matte a mask that follows the people uses (develop::matte), over the people it lifts
   // (`mask.people`: subjects and partners, not the crowd; develop::people); fetched again when they
-  // change, none until it arrives.
+  // change, none until it arrives. Those of what's drawn: a look hovered, a suggestion shown, else the edit.
   let matteKey = "";
   $effect(() => {
     const s = glShot as Shot | null;
-    const people = edit.mask?.people ?? [];
+    const drawn = lookPreview ?? (showSuggestion && suggestion ? suggestion.edit : null) ?? edit;
+    const people = drawn.mask?.people ?? [];
     const k = s ? s.view + JSON.stringify(people) : "";
     if (!s || !gl || k === matteKey) return;
     matteKey = k;

@@ -306,7 +306,7 @@ mod tests {
         )
         .unwrap();
         // The RAW and JPEG of one reject and a pick, by their files, plus day b: three rejects.
-        let r = rejects_of(&[b.clone()], &[a.join("DSC1.ARW"), a.join("DSC1.JPG"), a.join("DSC2.ARW"), b.join("DSC3.ARW")]);
+        let r = rejects_of(std::slice::from_ref(&b), &[a.join("DSC1.ARW"), a.join("DSC1.JPG"), a.join("DSC2.ARW"), b.join("DSC3.ARW")]);
         let mut files = r.files.clone();
         files.sort();
         assert_eq!(r.shots, 3);

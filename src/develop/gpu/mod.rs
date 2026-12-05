@@ -287,6 +287,11 @@ pub fn uniforms(e: &Edit, src: &Source) -> Plan {
     put("hdrW", &[hdr_w]);
     let hdr_scale = hdr.map_or(0.0, |h| hdr_scale(&e, p, h));
     put("hdrScale", &[hdr_scale]);
+    // The vignette: craft-develop's shape for this output (develop::vignette).
+    let vig = super::vignette::Vignette::new(&e, out[0], out[1]).map_or([0.0; 12], |v| v.uniforms());
+    put("vig", &vig[0..4]);
+    put("vigShape", &vig[4..8]);
+    put("vigEdges", &vig[8..12]);
     // Process 4's Mist.
     let mist_k = if p.mist_glow > 0.0 { (e.mist / 100.0).clamp(0.0, 1.0) } else { 0.0 };
     let mist = (mist_k > 0.0).then(|| {

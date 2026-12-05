@@ -651,6 +651,11 @@ fn every_field() -> Edit {
             },
         ],
         process: crate::develop::PROCESS,
+        vignette: -35.0,
+        vignette_mid: 20.0,
+        vignette_round: -10.0,
+        vignette_feather: 30.0,
+        vignette_highlights: 40.0,
         blacks: -40.0,
         rolloff: 60.0,
         purple_sat: -25.0,
@@ -751,8 +756,11 @@ mod roundtrip {
 
 #[test]
 fn lightroom_develop_settings_read_back_as_the_edit_siftshot_wrote() {
-    // Lightroom's own sidecar: its basics are neutral (Whites, Blacks, curves aren't Siftshot's tools).
-    assert_eq!(lightroom_edit(LR, Some((1.5, 1))), None);
+    // Lightroom's own sidecar: its basics are neutral (Whites, Blacks, curves aren't Siftshot's tools);
+    // its post-crop vignette (Amount −26, the rest Lightroom's defaults) is Siftshot's Vignette.
+    assert_eq!(lightroom_edit(LR, Some((1.5, 1))).map(|l| l.edit), Some(Edit { vignette: -26.0, ..Default::default() }));
+    let lr_plain = LR.replace("PostCropVignetteAmount=\"-26\"", "PostCropVignetteAmount=\"0\"");
+    assert_eq!(lightroom_edit(&lr_plain, Some((1.5, 1))), None);
     let edits = [
         Edit { exposure: 0.7, contrast: 15.0, highlights: -40.0, shadows: 25.0, vibrance: 10.0, saturation: -5.0, ..Default::default() },
         Edit { temp: 30.0, tint: -12.0, ..Default::default() },

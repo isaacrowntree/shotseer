@@ -38,7 +38,7 @@
     ["camera_jpeg", "Camera JPEG", "The camera's own picture: its JPEG twin, else the JPEG inside the RAW"],
   ];
   /** The tools a look of yours may carry (never crop, straighten or spots: they belong to one frame). */
-  const LOOK_TOOLS: Tool[] = ["profile", "light", "colour", "lens", "mask"];
+  const LOOK_TOOLS: Tool[] = ["profile", "light", "colour", "lens", "vignette", "mask"];
   let list = $state<LookInfo[]>([]);
   let previews = $state<Record<string, LookPreview>>({});
   let open = $state(store.get("looksOpen", true));

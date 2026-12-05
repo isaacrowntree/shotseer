@@ -34,8 +34,9 @@ pub(crate) async fn looks_list() -> Vec<LookInfo> {
     tauri::async_runtime::spawn_blocking(looks::list).await.unwrap_or_default()
 }
 
-/// A look on a photo for the panel: its edit at 100% made quickly (no people roles, fix or checks:
-/// for the hover preview, drawn by the GPU) and a small thumbnail of it.
+/// A look on a photo for the panel: its edit at 100% made in full (who the lift follows, keep-outs
+/// found and fixed, the checks), so the thumbnail and the hover preview are what a click applies,
+/// and a small thumbnail of it.
 #[derive(Debug, Clone, Serialize, specta::Type)]
 pub(crate) struct LookPreview {
     pub id: String,
@@ -47,8 +48,8 @@ pub(crate) struct LookPreview {
 /// A preview's key: the photo, its edit stamp, the look.
 type PreviewKey = (String, String, String);
 
-/// The previews made so far.
-static PREVIEWS: Mutex<Vec<(PreviewKey, LookPreview)>> = Mutex::new(Vec::new());
+/// The previews made so far, with the look made in full each came from (a click applies that one).
+static PREVIEWS: Mutex<Vec<(PreviewKey, LookPreview, LookMade)>> = Mutex::new(Vec::new());
 const PREVIEWS_KEPT: usize = 48;
 
 fn stamp_of(p: &Path) -> String {
@@ -67,11 +68,14 @@ pub(crate) async fn look_previews(path: String) -> Res<Vec<LookPreview>> {
         let mut small: Option<siftshot::develop::Decoded> = None;
         for l in looks::list() {
             let key = (path.clone(), stamp.clone(), l.id.clone());
-            if let Some(hit) = PREVIEWS.lock().unwrap_or_else(|p| p.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone()) {
+            if let Some(hit) =
+                PREVIEWS.lock().unwrap_or_else(|p| p.into_inner()).iter().find(|(k, ..)| *k == key).map(|(_, v, _)| v.clone())
+            {
                 out.push(hit);
                 continue;
             }
-            let Ok(m) = looks::make(&p, &l.id, Mode::Quick, engine.as_ref()) else { continue };
+            // In full: a quick look has no people to lift and draws the mask's ellipses instead.
+            let Ok(m) = looks::make(&p, &l.id, Mode::Full, engine.as_ref()) else { continue };
             let base = m.edit.profile.base(siftshot::develop::Base::Camera);
             let d = match &small {
                 Some(d) if base == siftshot::develop::Base::Camera => d.clone(),
@@ -100,12 +104,12 @@ pub(crate) async fn look_previews(path: String) -> Res<Vec<LookPreview>> {
             let thumb = siftshot::preview::encode_jpeg(&img, 82)
                 .map(|b| format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(b)))
                 .unwrap_or_default();
-            let pv = LookPreview { id: l.id.clone(), edit: m.edit, thumb };
+            let pv = LookPreview { id: l.id.clone(), edit: m.edit.clone(), thumb };
             let mut c = PREVIEWS.lock().unwrap_or_else(|p| p.into_inner());
             if c.len() >= PREVIEWS_KEPT {
                 c.remove(0);
             }
-            c.push((key, pv.clone()));
+            c.push((key, pv.clone(), m));
             out.push(pv);
         }
         Ok(out)
@@ -121,6 +125,11 @@ pub(crate) async fn look_previews(path: String) -> Res<Vec<LookPreview>> {
 pub(crate) async fn look_make(path: String, look: String) -> Res<LookMade> {
     tauri::async_runtime::spawn_blocking(move || {
         let p = local_path(&path).ok_or("Not a local file.")?;
+        // The one its thumbnail showed, when the photo's edit hasn't changed since.
+        let key = (path.clone(), stamp_of(&siftshot::develop::edit_key(&p)), look.clone());
+        if let Some(m) = PREVIEWS.lock().unwrap_or_else(|p| p.into_inner()).iter().find(|(k, ..)| *k == key).map(|(.., m)| m.clone()) {
+            return Ok(m);
+        }
         let engine = siftshot::faces::Engine::load();
         looks::make(&p, &look, Mode::Full, engine.as_ref()).map_err(err)
     })

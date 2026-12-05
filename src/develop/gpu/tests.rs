@@ -260,6 +260,9 @@ fn vector_cases() -> Vec<(Edit, Source)> {
         (Edit { process: 1, sheen: 60.0, mask: Some(Mask { ev: 0.0, ..mask.clone() }), ..Default::default() }, src(1200, 1800)),
         (Edit { mist: 45.0, ..Default::default() }, src(2560, 1707)),
         (Edit { process: 1, halation: 70.0, mist: 20.0, exposure: -0.5, ..Default::default() }, src(640, 427)),
+        // The vignette: darkened and round, lightened and boxy (develop::vignette).
+        (Edit { vignette: -45.0, vignette_mid: 20.0, vignette_round: 60.0, vignette_feather: -30.0, ..Default::default() }, src(640, 427)),
+        (Edit { vignette: 70.0, vignette_round: -80.0, crop: Some([0.1, 0.1, 0.6, 0.8]), ..Default::default() }, src(427, 640)),
         (Edit { lens: crate::lens::LensMode::Off, ..Default::default() }, Source { lens: Some([0.48, 0.52]), ..src(2560, 1707) }),
         (Edit { exposure: 0.2, ..Default::default() }, Source { lens: Some([0.48, 0.52]), ..src(2560, 1707) }),
         (

@@ -178,6 +178,8 @@ pub enum Tool {
     Profile,
     /// The subject mask (stream AIEDIT): placed for one frame's people.
     Mask,
+    /// The Vignette section (`develop::vignette`).
+    Vignette,
 }
 
 /// The copy dialog's rows (generated into bindings.ts as `COPY_TOOLS`): crop, dust and hand spots
@@ -194,6 +196,7 @@ pub const COPY_TOOLS: &[CopyTool] = &[
     CopyTool { tool: Tool::Light, label: "Light", on: true },
     CopyTool { tool: Tool::Colour, label: "Colour", on: true },
     CopyTool { tool: Tool::Lens, label: "Lens correction", on: true },
+    CopyTool { tool: Tool::Vignette, label: "Vignette", on: true },
     CopyTool { tool: Tool::Straighten, label: "Straighten", on: true },
     CopyTool { tool: Tool::Crop, label: "Crop", on: false },
     CopyTool { tool: Tool::Dust, label: "Dust spots", on: false },
@@ -220,6 +223,7 @@ pub fn paste(onto: &Edit, from: &Edit, tools: &[Tool]) -> Edit {
                 group("Presence", &mut e);
             }
             Tool::Colour => group("Colour", &mut e),
+            Tool::Vignette => group("Vignette", &mut e),
             Tool::Straighten => e.angle = from.angle,
             // The crop is a share of the turned frame, so the turn goes with it.
             Tool::Crop => {

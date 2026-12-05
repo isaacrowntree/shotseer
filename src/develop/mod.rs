@@ -27,6 +27,7 @@ pub mod people;
 pub mod presence;
 pub mod subjects;
 pub mod suggest;
+pub mod vignette;
 
 // ---------- sliders and process versions (defined once: the UI's tables are generated) ----------
 
@@ -38,7 +39,7 @@ pub struct Slider {
     /// The `Edit` field it sets.
     pub id: &'static str,
     pub label: &'static str,
-    /// Panel section: "Straighten", "Light", "Presence" or "Colour".
+    /// Panel section: "Straighten", "Light", "Presence", "Colour" or "Vignette".
     pub group: &'static str,
     pub min: f64,
     pub max: f64,
@@ -92,6 +93,11 @@ pub const SLIDERS: &[Slider] = &[
     slider("purple_sat", "Purple saturation", "Colour", 100.0, 1.0, 0, ""),
     slider("purple_lum", "Purple luminance", "Colour", 100.0, 1.0, 0, ""),
     slider("skin_lum", "Skin luminance", "Colour", 100.0, 1.0, 0, ""),
+    slider("vignette", "Amount", "Vignette", 100.0, 1.0, 0, ""),
+    slider("vignette_mid", "Midpoint", "Vignette", 100.0, 1.0, 0, ""),
+    slider("vignette_round", "Roundness", "Vignette", 100.0, 1.0, 0, ""),
+    slider("vignette_feather", "Feather", "Vignette", 100.0, 1.0, 0, ""),
+    range("vignette_highlights", "Highlights", "Vignette", 0.0, 100.0, 1.0, ""),
 ];
 
 /// The develop maths' tunable constants for one process version. A saved edit keeps the version it
@@ -394,6 +400,27 @@ pub struct Edit {
     #[serde(default, skip_serializing_if = "is_zero")]
     #[specta(optional)]
     pub hdr: f32,
+    /// Vignette (`vignette`, Lightroom's Post-Crop Vignetting) on the cropped output, −100…100 each:
+    /// Amount (below zero darkens the corners, above lightens them; zero is no vignette), Midpoint
+    /// (where the falloff starts, 0 the default), Roundness (0 the frame's shape, 100 a circle, −100 a
+    /// rounded rectangle), Feather (0 the default falloff, 100 the widest), Highlights (0…100: bright
+    /// areas let through a darkening). LightCraft's maths (`craft-develop`). Default 0 changes nothing,
+    /// so it needs no process version.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[specta(optional)]
+    pub vignette: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[specta(optional)]
+    pub vignette_mid: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[specta(optional)]
+    pub vignette_round: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[specta(optional)]
+    pub vignette_feather: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[specta(optional)]
+    pub vignette_highlights: f32,
     /// The base rendering the tools start from (stream UICLUB, ADR 0028): a raw developed from its
     /// sensor data and matched to the camera (the default), or the camera's own JPEG.
     #[serde(skip_serializing_if = "Profile::is_matched")]
@@ -465,6 +492,11 @@ impl Default for Edit {
             mist: 0.0,
             halation: 0.0,
             hdr: 0.0,
+            vignette: 0.0,
+            vignette_mid: 0.0,
+            vignette_round: 0.0,
+            vignette_feather: 0.0,
+            vignette_highlights: 0.0,
             profile: Profile::Matched,
         }
     }
@@ -508,6 +540,11 @@ impl Edit {
             "mist" => self.mist,
             "halation" => self.halation,
             "hdr" => self.hdr,
+            "vignette" => self.vignette,
+            "vignette_mid" => self.vignette_mid,
+            "vignette_round" => self.vignette_round,
+            "vignette_feather" => self.vignette_feather,
+            "vignette_highlights" => self.vignette_highlights,
             _ => return None,
         })
     }
@@ -533,6 +570,11 @@ impl Edit {
             "mist" => &mut self.mist,
             "halation" => &mut self.halation,
             "hdr" => &mut self.hdr,
+            "vignette" => &mut self.vignette,
+            "vignette_mid" => &mut self.vignette_mid,
+            "vignette_round" => &mut self.vignette_round,
+            "vignette_feather" => &mut self.vignette_feather,
+            "vignette_highlights" => &mut self.vignette_highlights,
             _ => return None,
         })
     }
@@ -828,6 +870,7 @@ fn tone_hdr_full(img: &mut RgbImage, e: &Edit, p: &Process, q: Quantise, plane: 
         && e.saturation == 0.0
         && !graded
         && !presence
+        && e.vignette == 0.0
     {
         // Mist or Halation alone: the developed picture is the photo as it is.
         let gains = plane.map(|g| plain_gains(img, g));
@@ -840,6 +883,7 @@ fn tone_hdr_full(img: &mut RgbImage, e: &Edit, p: &Process, q: Quantise, plane: 
         return gains;
     }
     let gp = graded.then(|| grade::Grade::new(e, p, img.width(), img.height()));
+    let vig = vignette::Vignette::new(e, img.width(), img.height());
     // A 3×256 → output LUT isn't enough (channels interact), so do it per pixel; it's cheap.
     let lin: Vec<f32> = (0..256).map(|v| srgb_to_lin(v as f32 / 255.0)).collect();
     let gain = 2f32.powf(e.exposure);
@@ -953,8 +997,13 @@ fn tone_hdr_full(img: &mut RgbImage, e: &Edit, p: &Process, q: Quantise, plane: 
             let mn = c[0].min(c[1]).min(c[2]);
             let s_now = if mx > 0.0 { (mx - mn) / mx } else { 0.0 };
             let amt = 1.0 + sat + vib * (1.0 - s_now);
-            for (i, v) in c.iter().enumerate() {
-                p[i] = q.code(y + (v - y) * amt, x as u32, row as u32, i as u32);
+            let mut o = c.map(|v| y + (v - y) * amt);
+            // The vignette on the finished picture (before Mist and Halation), in linear light.
+            if let Some(vg) = &vig {
+                o = vg.apply(o, fx, fy);
+            }
+            for (i, v) in o.iter().enumerate() {
+                p[i] = q.code(*v, x as u32, row as u32, i as u32);
             }
         }
     });
@@ -1570,7 +1619,11 @@ mod tests {
             *e.value_mut(s.id).unwrap() = f32::NAN;
             assert_eq!(e.sanitize().value(s.id), Some(0.0));
             assert!(s.min <= 0.0 && s.max > 0.0 && s.step > 0.0, "{}: zero is in range", s.id);
-            assert!(s.min == -s.max || ["rolloff", "pop", "sheen", "mist", "halation"].contains(&s.id), "{}: centred on zero", s.id);
+            assert!(
+                s.min == -s.max || ["rolloff", "pop", "sheen", "mist", "halation", "vignette_highlights"].contains(&s.id),
+                "{}: centred on zero",
+                s.id
+            );
         }
         assert_eq!(SLIDERS.iter().find(|s| s.id == "angle").map(|s| s.max), Some(45.0), "±45° everywhere");
     }
@@ -1613,7 +1666,9 @@ mod tests {
                 "   <crs:RetouchAreas>\n    <rdf:Seq>\n     <rdf:li>\n      <rdf:Description crs:SpotType=\"{kind}\" crs:SourceState=\"sourceSetExplicitly\" crs:Method=\"gaussian\" crs:SourceX=\"0.4\" crs:OffsetY=\"0.5\" crs:Opacity=\"1\" crs:Feather=\"0.5\" crs:Seed=\"2\">\n      <crs:Masks>\n       <rdf:Seq>\n        <rdf:li crs:What=\"Mask/Ellipse\" crs:MaskValue=\"1\" crs:X=\"0.5\" crs:Y=\"0.5\" crs:SizeX=\"0.02\" crs:SizeY=\"0.02\" crs:Alpha=\"0\" crs:CenterValue=\"1\" crs:PerimeterValue=\"0\"/>\n       </rdf:Seq>\n      </crs:Masks>\n      </rdf:Description>\n     </rdf:li>\n    </rdf:Seq>\n   </crs:RetouchAreas>\n   <crs:Look>"
             )
         };
-        let lr = include_str!("../../tests/fixtures/xmp/lightroom-arw.xmp");
+        // Lightroom's sidecar, its one setting (a −26 vignette) taken back to Lightroom's default.
+        let lr = &include_str!("../../tests/fixtures/xmp/lightroom-arw.xmp")
+            .replace("PostCropVignetteAmount=\"-26\"", "PostCropVignetteAmount=\"0\"");
         let centre = |e: &Edit| {
             let out = render(&raw, e, 1200).unwrap();
             let (w, h) = out.dimensions();
@@ -1693,7 +1748,9 @@ mod tests {
         let jpeg = crate::preview::encode_jpeg(&RgbImage::from_pixel(600, 400, image::Rgb([90, 90, 90])), 95).unwrap();
         let raw = day.join("DSC00611.ARW");
         std::fs::write(&raw, crate::testkit::raw_bytes("2026:11:29 10:00:00", Some(&jpeg), b"raw")).unwrap();
-        let lr = include_str!("../../tests/fixtures/xmp/lightroom-arw.xmp");
+        // Lightroom's sidecar, its one setting (a −26 vignette) taken back to Lightroom's default.
+        let lr = &include_str!("../../tests/fixtures/xmp/lightroom-arw.xmp")
+            .replace("PostCropVignetteAmount=\"-26\"", "PostCropVignetteAmount=\"0\"");
         let sidecar = lr.replacen("crs:Exposure2012=\"0.00\"", "crs:Exposure2012=\"+1.00\"", 1);
         std::fs::write(day.join("DSC00611.xmp"), &sidecar).unwrap();
         let mean = |i: &RgbImage| i.pixels().map(|p| p[1] as f64).sum::<f64>() / (i.width() * i.height()) as f64;

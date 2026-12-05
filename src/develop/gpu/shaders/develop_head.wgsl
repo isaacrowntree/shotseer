@@ -54,6 +54,11 @@ struct U {
   hdr: i32,
   hdrW: f32,
   hdrScale: f32,
+  // develop::vignette (craft-develop's): amount −1…1 (0: none), highlights 0…1, the superellipse's power;
+  // its centre and half axes (output px); the falloff's smoothstep edges.
+  vig: vec4<f32>,
+  vigShape: vec4<f32>,
+  vigEdges: vec4<f32>,
   ell: array<vec4<f32>, 8>,    // cx, cy, rx, ry
   ellx: array<vec4<f32>, 8>,   // feather, angle
   face: array<vec4<f32>, 8>,

@@ -5,7 +5,7 @@
 //! take: orientation and quarter turns, dust, the lens, straighten and crop, then tone with the face
 //! keep-outs and the matte placed in the output, as `render_decoded` does). The cases cover every tool
 //! the preview draws: geometry (odd orientations, quarter turns), spots, the lens, process 2's grade with
-//! a mask and a people matte, Pop and Sheen with keep-outs, Mist and Halation.
+//! a mask and a people matte, Pop and Sheen with keep-outs, Mist and Halation, the vignette.
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 use image::{Rgb, RgbImage};
 use siftshot::develop::grade::{Ellipse, Mask, SubjectShape};
@@ -224,6 +224,31 @@ fn main() {
             name: "j-halation",
             orientation: 1,
             edit: Edit { halation: 70.0, ..Default::default() },
+            lens: false,
+            matte: false,
+            limits: (2.0, 2.0, 12.0),
+        },
+        Case {
+            name: "l-vignette",
+            orientation: 6,
+            edit: Edit {
+                vignette: -60.0,
+                vignette_mid: -20.0,
+                vignette_round: 50.0,
+                vignette_feather: 20.0,
+                vignette_highlights: 60.0,
+                crop: Some([0.1, 0.05, 0.8, 0.9]),
+                exposure: 0.3,
+                ..Default::default()
+            },
+            lens: false,
+            matte: false,
+            limits: (2.0, 2.0, 12.0),
+        },
+        Case {
+            name: "m-vignette-light",
+            orientation: 1,
+            edit: Edit { vignette: 75.0, vignette_round: -70.0, vignette_feather: -40.0, ..Default::default() },
             lens: false,
             matte: false,
             limits: (2.0, 2.0, 12.0),

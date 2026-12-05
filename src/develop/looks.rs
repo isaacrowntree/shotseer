@@ -10,7 +10,8 @@
 //! Applying an adaptive look ([`make`] in [`Mode::Full`]) runs the agent's path (`suggest::finish`):
 //! who the lift follows, face keep-outs found and fixed, the keep-out check and the lift check
 //! (`liftcheck`); a plain look just sets its sliders. [`Mode::Quick`] skips the people, the fix and
-//! the checks, for thumbnails and the hover preview. The owner's crop and angle are never touched.
+//! the checks (a `people` mask then draws its ellipses alone, so the app's thumbnails and hover
+//! preview are made in full). The owner's crop and angle are never touched.
 //! The app (Edit's Looks panel, the grid's selection) and `siftshot looks` share this module.
 
 use super::autoface::{Check, Fixed};
@@ -28,7 +29,7 @@ pub const VERSION: u32 = 1;
 /// The Amount's range, percent (100: the look as made).
 pub const AMOUNT_MAX: f32 = 200.0;
 /// The tools a saved look may carry: never crop, straighten or spots (they belong to one frame).
-pub const LOOK_TOOLS: &[Tool] = &[Tool::Profile, Tool::Light, Tool::Colour, Tool::Lens, Tool::Mask];
+pub const LOOK_TOOLS: &[Tool] = &[Tool::Profile, Tool::Light, Tool::Colour, Tool::Lens, Tool::Vignette, Tool::Mask];
 
 /// A look of yours, as kept.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type, schemars::JsonSchema)]
@@ -271,7 +272,7 @@ fn favourite_in(p: &Path, name: &str, on: bool) -> Result<LookInfo> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     /// The look's values on the photo (a built-in made from its stats and faces), without who the
-    /// lift follows, the fix or the checks: thumbnails and the hover preview.
+    /// lift follows, the fix or the checks.
     Quick,
     /// Everything: who the lift follows, keep-outs found and fixed, the keep-out and lift checks.
     Full,
