@@ -28,6 +28,7 @@ mod media;
 mod onboard;
 mod publish;
 mod selection;
+mod site;
 mod tether;
 mod tools;
 
@@ -137,7 +138,9 @@ async fn ui() {
 
     // The areas in run order (each area's steps are in its own file, tests/ui/<area>.rs).
     onboard::start(&mut c).await;
+    site::before_import(&mut c).await; // the website's screenshots, opt-in
     import::steps(&mut c).await;
+    site::steps(&mut c).await;
     onboard::components(&mut c).await;
     library::steps(&mut c).await;
     develop::steps(&mut c).await;

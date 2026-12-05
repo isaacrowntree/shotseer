@@ -46,16 +46,25 @@
     return zoneAt((e.clientX - r.left) / r.width);
   };
   const valueOf = (id: string) => ((edit as Record<string, unknown> | null)?.[id] as number | undefined) ?? 0;
-  function plotDown(e: PointerEvent) {
+  // The drag runs on mouse events followed on the window (as the grid's tiles tell a click by
+  // `mousedown`): a left press that WebKitGTK takes for a chorded button (after a right-click menu under
+  // WebDriver) fires no `pointerdown`, and the window keeps the drag when the mouse leaves the plot.
+  function plotDown(e: MouseEvent) {
     if (!edit || !onchange || e.button !== 0) return;
     const z = zoneOf(e);
     if (!z) return;
+    e.preventDefault();
     drag = { zone: z, x: e.clientX, value: valueOf(z.id), moved: false };
-    plot!.setPointerCapture(e.pointerId);
+    const move = (m: MouseEvent) => dragTo(m);
+    const up = () => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); plotUp(); };
+    addEventListener("mousemove", move);
+    addEventListener("mouseup", up);
   }
   function plotMove(e: PointerEvent) {
-    if (!drag) { hover = edit ? zoneOf(e) : null; return; }
-    if (!edit || !onchange) return;
+    if (!drag) hover = edit ? zoneOf(e) : null;
+  }
+  function dragTo(e: MouseEvent) {
+    if (!drag || !edit || !onchange) return;
     const s = spec(drag.zone.id), r = plot!.getBoundingClientRect();
     const raw = dragged(s, drag.value, e.clientX - drag.x, r.width, e.shiftKey);
     const v = quantized(s, raw);
@@ -133,7 +142,7 @@
   <div class="plot">
     <!-- svelte-ignore a11y_no_static_element_interactions (dragging a zone is a shortcut for the Light sliders beside it, which work by keyboard) -->
     <canvas bind:this={plot} class:zones={!!edit} aria-hidden="true"
-      onpointerdown={plotDown} onpointermove={plotMove} onpointerup={plotUp} onpointercancel={plotUp} onpointerleave={() => { if (!drag) hover = null; }} ondblclick={plotReset}></canvas>
+      onmousedown={plotDown} onpointermove={plotMove} onpointerleave={() => { if (!drag) hover = null; }} ondblclick={plotReset}></canvas>
     <button class="warn low" type="button" id="histogram-clip-shadows" aria-pressed={shadows} class:lit={!!lowWarn} data-clip={lowWarn ? clipWords(hist!.lowCh) : ""}
       title={warnTitle("Shadows", hist?.lowCh, clip?.low, "blue")} onclick={() => onclip("shadows")}>
       <svg viewBox="0 0 14 12" width="14" height="12" aria-hidden="true"><polygon points={tri.low} style:--warn={css(lowWarn)} /></svg><span class="sr">Show shadow clipping</span></button>
@@ -160,8 +169,8 @@
   /* Lightroom's clip warnings, one in each top corner: a hollow outline while nothing clips; filled once
      it does, in the colour of the channels that clip (red, yellow…; white: all three, pure white or
      black); a frame while its overlay is on. */
-  .warn { position: absolute; top: 2px; display: grid; place-items: center; width: 20px; height: 16px; padding: 0; border: 1px solid transparent; border-radius: var(--r1); background: none; cursor: default; }
-  .warn.low { left: 2px; } .warn.high { right: 2px; }
+  .warn { position: absolute; top: 0; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid transparent; border-radius: var(--r1); background: none; cursor: default; }
+  .warn.low { left: 0; } .warn.high { right: 0; }
   .warn polygon { fill: none; stroke: var(--stage-line); stroke-width: 1.2; stroke-linejoin: round; }
   .warn.lit polygon { fill: var(--warn); stroke: var(--warn); }
   .warn[aria-pressed="true"] { border-color: var(--stage-muted); }

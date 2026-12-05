@@ -12,12 +12,17 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, histogram_in_the_loupe);
 }
 
-/// The photo this area uses, in Edit by a deep link (tile 2 of the last day, as Develop's).
+/// The photo this area uses, in Edit by a deep link (tile 2 of the last day, as Develop's), unedited:
+/// earlier areas leave it edited (brighter), so the panel's Reset runs first. (Not the photo menu's
+/// Reset edit: after a right-click menu WebKitGTK still counts the secondary button as held, and the
+/// next press on the plot fires no `pointerdown`; see find.rs.)
 async fn edit(s: &Session) -> Value {
     open_last_day(s).await;
     s.wait_js(ANALYSED, 30, TRUE).await;
     let p = open_tile(s, 2, "edit").await;
     s.wait_js("document.querySelector('#viewer-canvas')?.dataset.path ?? null", 10, |v| v.is_string()).await;
+    s.click("#develop-reset").await;
+    s.wait_js("+document.querySelector('#slider-exposure').value", 10, |v| v.as_f64() == Some(0.0)).await;
     json!(p)
 }
 

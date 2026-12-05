@@ -18,10 +18,11 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, find_a_clip_by_whats_in_it);
     step!(c, drag_a_clip_out);
     step!(c, year_view);
+    step!(c, reset_from_the_photo_menu);
 }
 
 /// Type into the search box (Ctrl/⌘+F, replace what's there) and search.
-async fn search_for(s: &Session, text: &str) {
+pub(super) async fn search_for(s: &Session, text: &str) {
     s.press("Mod+f").await;
     s.wait_js("document.activeElement?.id", 5, |v| v == &json!("search")).await;
     s.press("Mod+a").await;
@@ -251,4 +252,57 @@ async fn year_view(c: &mut Ctx) {
     s.click("#libraries li:first-child button").await;
     s.click("#library-years .chip:first-child").await;
     s.wait_js("!document.querySelector('#year-view') && document.querySelectorAll('.day-card').length > 0", 10, TRUE).await;
+}
+
+/// Reset edit in the photo's right-click menu, in Edit and in the loupe (here with the other photo-menu
+/// steps: under WebDriver a right-click leaves WebKitGTK counting the button as held, which earlier areas'
+/// pointer drags would trip on): light back to none, one undo step.
+/// An earlier step may have edited this photo: the step waits for the panel to show the saved edit, and
+/// leaves the photo as it found it.
+async fn reset_from_the_photo_menu(c: &mut Ctx) {
+    let s = &c.s;
+    let path = super::develop::edit_photo(s, 2).await;
+    let exposure = format!("(async () => (await window.__TAURI__.core.invoke('get_edit', {{path: {path}}})).exposure)()");
+    let was = s.js(&format!("return {exposure}")).await.as_f64().unwrap_or(0.0);
+    let slider = "+document.querySelector('#slider-exposure').value";
+    s.wait_js(slider, 10, move |v: &Value| v.as_f64().is_some_and(|e| (e - was).abs() < 1e-6)).await;
+    let to = if (was - 1.0).abs() < 1e-6 { 1.5 } else { 1.0 };
+    let set = |v: f64| {
+        format!(
+            "const r = document.querySelector('#slider-exposure'); r.value = '{v}'; r.dispatchEvent(new Event('input', {{bubbles: true}})); r.dispatchEvent(new Event('change', {{bubbles: true}})); return 1"
+        )
+    };
+    let is = |want: f64| move |v: &Value| v.as_f64().is_some_and(|e| (e - want).abs() < 1e-6);
+    let reset = || async {
+        s.wait_js("!!document.querySelector('#context-menu')", 5, TRUE).await;
+        s.wait_js("document.querySelector('[data-menu=reset-edit]')?.disabled === false", 5, TRUE).await;
+        s.click("[data-menu=reset-edit]").await;
+    };
+    // Edit: on the GPU's picture.
+    s.js(&set(to)).await;
+    s.wait_js(&exposure, 10, is(to)).await;
+    s.context_click("#viewer-canvas").await;
+    reset().await;
+    s.wait_js(&exposure, 10, is(0.0)).await;
+    s.wait_js(slider, 5, is(0.0)).await;
+    s.press("Mod+z").await;
+    s.wait_js(&exposure, 10, is(to)).await;
+    // The loupe: on the picture, Edit closed.
+    s.press("d").await;
+    s.wait_js("!document.querySelector('.develop')", 5, TRUE).await;
+    s.context_click("#viewer-img").await;
+    reset().await;
+    s.wait_js(&exposure, 10, is(0.0)).await;
+    s.press("Mod+z").await;
+    s.wait_js(&exposure, 10, is(to)).await;
+    // Left as it was found.
+    s.press("d").await;
+    s.wait_js(slider, 10, is(to)).await;
+    s.js(&set(was)).await;
+    s.wait_js(&exposure, 10, is(was)).await;
+    // Back to the library for the next area.
+    s.press("d").await;
+    s.wait_js("!document.querySelector('.develop')", 5, TRUE).await;
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
 }

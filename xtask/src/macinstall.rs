@@ -446,11 +446,11 @@ mod tests {
         let listed = r#"Policy: Code Signing
   Matching identities
   1) 5D78E92144BA2B00E533C7075C01EB4732959697 "Siftshot Local Build" (CSSMERR_TP_NOT_TRUSTED)
-  2) FB17A5CDC23FD6F33A4F670A6F6E491CCB775D9A "Apple Development: Someone (MTH4K4HN3A)"
+  2) 0A1B2C3D4E5F60718293A4B5C6D7E8F901234567 "Apple Development: Someone (ABCDE12345)"
      2 identities found
 
   Valid identities only
-  1) FB17A5CDC23FD6F33A4F670A6F6E491CCB775D9A "Apple Development: Someone (MTH4K4HN3A)"
+  1) 0A1B2C3D4E5F60718293A4B5C6D7E8F901234567 "Apple Development: Someone (ABCDE12345)"
      1 valid identities found"#;
         let ids = identities(listed);
         assert_eq!(ids.len(), 2);

@@ -357,6 +357,13 @@ fn shortcuts(check: bool) -> Result<()> {
         c.arg("--check");
     }
     run(&mut c)?;
+    // The home page's CSS/JS stamps (site/home.css, home.js: cached for a year behind Cloudflare).
+    let mut st = Command::new(&node);
+    st.current_dir(&fe).arg("scripts/site-stamp.mjs");
+    if check {
+        st.arg("--check");
+    }
+    run(&mut st)?;
     // Stream A2 (named hunk): the key table's matching (layouts, the Mac's ⌘, single-key switch).
     if check {
         run(Command::new(&node).current_dir(&fe).arg("scripts/keys-test.mjs"))?;
@@ -1133,7 +1140,7 @@ fn e2e_linux(card: Option<PathBuf>) -> Result<()> {
         c.args(["-e", "SIFTSHOT_E2E_REAL_CARD=1"]);
     }
     // Passed through: the sweep switch, the steps to run and repeat (e2e/README.md), GStreamer's log level.
-    for k in ["SIFTSHOT_KEEP_BUILDS", "SIFTSHOT_E2E_STEPS", "SIFTSHOT_E2E_REPEAT", "GST_DEBUG"] {
+    for k in ["SIFTSHOT_KEEP_BUILDS", "SIFTSHOT_E2E_STEPS", "SIFTSHOT_E2E_REPEAT", "SIFTSHOT_E2E_SITE", "GST_DEBUG"] {
         if let Ok(v) = std::env::var(k) {
             c.arg("-e").arg(format!("{k}={v}"));
         }
@@ -1422,7 +1429,7 @@ mod mac_signing_tests {
 
     #[test]
     fn identities_from_security_output() {
-        let listed = r#"  1) CEFADCC5F9DBDC193628A605E7B19356A2DB077F "Apple Development: someone@example.com (8JFXXRD9V7)"
+        let listed = r#"  1) 1122334455667788990011223344556677889900 "Apple Development: someone@example.com (ZYXWV98765)"
   2) 0123456789ABCDEF0123456789ABCDEF01234567 "Developer ID Application: Someone (TEAMID1234)"
      2 valid identities found"#;
         let ids = mac_identities(listed);

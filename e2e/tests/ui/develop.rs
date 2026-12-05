@@ -26,7 +26,6 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, hand_spots_gpu_matches_rust);
     step!(c, exports_folder_from_settings);
     step!(c, save_frame_beside_the_clip);
-    step!(c, reset_from_the_photo_menu);
 }
 
 /// D opens the develop panel; exposure re-renders the preview on the GPU (WebGL2).
@@ -81,7 +80,7 @@ async fn dev_path(s: &Session) -> Value {
 /// The photo this area edits (the last day's third, tile `k` = 2; others for their own steps),
 /// straight in Edit by a deep link: its path as the app passes it to commands. Each step starts here
 /// instead of from whatever the step before left on screen (its saved edit carries on, by design).
-async fn edit_photo(s: &Session, k: usize) -> Value {
+pub(super) async fn edit_photo(s: &Session, k: usize) -> Value {
     open_last_day(s).await;
     s.wait_js(ANALYSED, 30, TRUE).await; // a burst found late collapses tiles: indexes hold once it's in
     open_tile(s, k, "edit").await;
@@ -1080,39 +1079,4 @@ async fn zoom_shows_the_edit_as_rendered(c: &mut Ctx) {
     s.wait_js("!document.querySelector('.develop')", 5, TRUE).await;
     s.press("Escape").await;
     s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
-}
-
-/// Reset edit in the photo's right-click menu, in Edit and in the loupe: light back to none, one undo step.
-async fn reset_from_the_photo_menu(c: &mut Ctx) {
-    let s = &c.s;
-    let path = edit_photo(s, 2).await;
-    let exposure = format!("(async () => (await window.__TAURI__.core.invoke('get_edit', {{path: {path}}})).exposure)()");
-    let set = "const r = document.querySelector('#slider-exposure'); r.value = '1'; r.dispatchEvent(new Event('input', {bubbles: true})); r.dispatchEvent(new Event('change', {bubbles: true})); return 1";
-    let is = |want: f64| move |v: &Value| v.as_f64().is_some_and(|e| (e - want).abs() < 1e-6);
-    let reset = || async {
-        s.wait_js("!!document.querySelector('#context-menu')", 5, |v| v == &json!(true)).await;
-        s.wait_js("document.querySelector('[data-menu=reset-edit]')?.disabled === false", 5, TRUE).await;
-        s.click("[data-menu=reset-edit]").await;
-    };
-    // Edit: on the GPU's picture.
-    s.js(set).await;
-    s.wait_js(&exposure, 10, is(1.0)).await;
-    s.context_click("#viewer-canvas").await;
-    reset().await;
-    s.wait_js(&exposure, 10, is(0.0)).await;
-    s.wait_js("+document.querySelector('#slider-exposure').value", 5, is(0.0)).await;
-    s.press("Mod+z").await;
-    s.wait_js(&exposure, 10, is(1.0)).await;
-    // The loupe: on the picture, Edit closed.
-    s.press("d").await;
-    s.wait_js("!document.querySelector('.develop')", 5, TRUE).await;
-    s.context_click("#viewer-img").await;
-    reset().await;
-    s.wait_js(&exposure, 10, is(0.0)).await;
-    s.press("Mod+z").await;
-    s.wait_js(&exposure, 10, is(1.0)).await;
-    // Left as it was found.
-    s.context_click("#viewer-img").await;
-    reset().await;
-    s.wait_js(&exposure, 10, is(0.0)).await;
 }

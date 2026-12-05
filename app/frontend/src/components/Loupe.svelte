@@ -1363,9 +1363,11 @@
         saved.set(s.view, e); edit = e; crop = e.crop ?? [0, 0, 1, 1]; queueRender(); refreshAfterSave(s.view);
       }
     };
-    await reload();
+    // The undo step goes in as soon as the paste is saved: an Undo pressed while the panel reloads
+    // takes back this paste, not the step before it.
     const what = `Paste ${toolNames(c.tools)} (${targets.length === 1 ? targets[0].name : `${targets.length} photos`})`;
     undo.push(what, async () => { await commands.saveEdits(before); await reload(); }, async () => { await commands.pasteEdit(paths, c.edit, c.tools); await reload(); });
+    await reload();
     say.done(`Pasted ${toolNames(c.tools)} onto ${targets.length === 1 ? targets[0].name : `${targets.length} photos`}`, () => { undo.pop().catch(() => {}); });
   }
   onMount(() => bind({

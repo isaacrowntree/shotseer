@@ -4,7 +4,7 @@
 [![CI](https://github.com/isaacrowntree/siftshot/actions/workflows/ci.yml/badge.svg)](https://github.com/isaacrowntree/siftshot/actions/workflows/ci.yml)
 [![Website](https://img.shields.io/badge/site-isaacrowntree.com%2Fsiftshot-orange.svg)](https://isaacrowntree.com/siftshot/)
 
-![Siftshot's day view: a shoot in a grid with suggested picks](site/img/library.webp)
+![Siftshot's day view: a shoot in a grid with suggested picks](site/img/day.webp)
 
 **[Website](https://isaacrowntree.com/siftshot/)** · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
