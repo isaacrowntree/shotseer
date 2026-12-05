@@ -1,45 +1,69 @@
-//! Vignette (Lightroom's Effects › Post-Crop Vignetting, Highlight Priority) on the cropped output:
-//! LightCraft's own, from `craft-develop` (`camera_raw::per_pixel(..).vignette`: the shape, its
-//! falloff and the Highlights protection, as LightCraft renders Lightroom's `crs:PostCropVignette*`),
-//! applied here to the finished picture before Mist and Halation, on its display values as craft-develop
-//! does (its develop works on the document's encoded values); craft-develop's
-//! loop that applies it is private, so its few lines are mirrored in [`Vignette::apply`] and in the
-//! Edit view's preview (`gpu/shaders/develop.wgsl` `vignette`). Siftshot's sliders are centred on zero:
+//! Vignette (Lightroom's Effects › Post-Crop Vignetting, Highlight Priority) on the cropped output,
+//! before Mist and Halation. The gain and the Highlights protection are LightCraft's (`craft-develop`'s
+//! Highlight Priority loop, on display values: mirrored in [`Vignette::apply`] and the Edit view's
+//! preview, `gpu/shaders/develop.wgsl` `vignette`); the shape is Lightroom's, not craft-develop's (whose
+//! falloff ends at 82% of the way to the edge at the defaults, so edges and corners darken alike): the
+//! falloff runs to the corners, an edge's middle about half, the centre untouched (see [`Vignette::new`]). Siftshot's sliders are centred on zero:
 //! Midpoint and Feather −100…100 are Lightroom's 0…100 around its default 50. Amount zero changes
 //! nothing, so the tool needs no process version.
 
 use super::Edit;
-use craft_develop::camera_raw::{self, CameraRaw, DevelopInputs};
 
-/// One render's vignette on its output (craft-develop's shape for that size).
+/// One render's vignette on its output.
 #[derive(Debug, Clone)]
-pub struct Vignette(camera_raw::Vignette);
+pub struct Vignette {
+    amount: f32,
+    highlights: f32,
+    centre: [f32; 2],
+    axes: [f32; 2],
+    power: f32,
+    edges: [f32; 2],
+}
 
 impl Vignette {
-    /// None when Amount is zero (the others only shape it).
+    /// None when Amount is zero (the others only shape it). Lightroom's shape: the distance is measured
+    /// so the corners are at 1 (Roundness 0 an ellipse of the frame's aspect through the corners, +100 a
+    /// circle through them, −100 towards a rounded rectangle); Midpoint 0 (Lightroom's 50) puts the
+    /// middle of the falloff at 0.7, so the corners take it all, an edge's middle about half and the
+    /// centre nothing; Feather 0 (Lightroom's 50) spreads the falloff over 0.4…1.
     pub fn new(e: &Edit, w: u32, h: u32) -> Option<Vignette> {
         if e.vignette == 0.0 {
             return None;
         }
-        let mut p = CameraRaw::default();
-        p.vignette_amount = e.vignette.clamp(-100.0, 100.0);
-        p.vignette_midpoint = lightroom(e.vignette_mid);
-        p.vignette_roundness = e.vignette_round.clamp(-100.0, 100.0);
-        p.vignette_feather = lightroom(e.vignette_feather);
-        p.vignette_highlights = e.vignette_highlights.clamp(0.0, 100.0);
-        let (w, h) = (w.max(1) as usize, h.max(1) as usize);
-        camera_raw::per_pixel(&p, &DevelopInputs::default(), w, h, true, None)?.vignette.map(Vignette)
+        let mid = lightroom(e.vignette_mid) / 100.0;
+        let feather = lightroom(e.vignette_feather) / 100.0;
+        let round = e.vignette_round.clamp(-100.0, 100.0) / 100.0;
+        let (cx, cy) = (w.max(1) as f32 / 2.0, h.max(1) as f32 / 2.0);
+        let power = 2.0 + (-round).max(0.0) * 6.0;
+        // The frame's own aspect, scaled so its corner is at 1 for this power.
+        let corner = 2f32.powf(1.0 / power);
+        let (mut ax, mut ay) = (cx * corner, cy * corner);
+        if round > 0.0 {
+            let d = cx.hypot(cy);
+            ax += (d - ax) * round;
+            ay += (d - ay) * round;
+        }
+        let centre = 0.3 + 0.8 * mid;
+        let half = 0.04 + 0.52 * feather;
+        Some(Vignette {
+            amount: e.vignette.clamp(-100.0, 100.0) / 100.0,
+            highlights: e.vignette_highlights.clamp(0.0, 100.0) / 100.0,
+            centre: [cx, cy],
+            axes: [ax, ay],
+            power,
+            edges: [(centre - half).max(0.0), centre + half],
+        })
     }
 
     /// The GPU's uniforms: (amount, highlights, power, 0), (centre x, y, axes x, y), (edge0, edge1, 0, 0).
     pub fn uniforms(&self) -> [f32; 12] {
-        let v = &self.0;
+        let v = self;
         [v.amount, v.highlights, v.power, 0.0, v.centre[0], v.centre[1], v.axes[0], v.axes[1], v.edges[0], v.edges[1], 0.0, 0.0]
     }
 
     /// How much of it reaches output pixel (x, y) (pixel centres): craft-develop's mask.
     pub fn weight(&self, x: f32, y: f32) -> f32 {
-        let v = &self.0;
+        let v = self;
         let (dx, dy) = (((x - v.centre[0]) / v.axes[0]).abs(), ((y - v.centre[1]) / v.axes[1]).abs());
         let r = (dx.powf(v.power) + dy.powf(v.power)).powf(1.0 / v.power);
         smoothstep(v.edges[0], v.edges[1], r)
@@ -53,7 +77,7 @@ impl Vignette {
         if m <= 0.0 {
             return c;
         }
-        let (amt, hl) = (self.0.amount, self.0.highlights);
+        let (amt, hl) = (self.amount, self.highlights);
         let mut k = (amt * 2.0 * m).exp2();
         if amt < 0.0 && hl > 0.0 {
             let l = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]).clamp(0.0, 1.0);
@@ -85,13 +109,14 @@ mod tests {
     fn darkens_the_corners_and_leaves_the_middle() {
         let e = Edit { vignette: -60.0, ..Default::default() };
         assert_eq!(at(&e, 150.0, 100.0), 0.5, "the middle is untouched");
+        assert_eq!(at(&e, 150.0, 70.0), 0.5, "and around it");
         let corner = at(&e, 0.5, 0.5);
-        assert!(corner < 0.35, "a corner is darker: {corner}");
+        assert!(corner < 0.25, "a corner takes it all: {corner}");
+        // As Lightroom's defaults: an edge's middle about half way, darker towards the corners.
         let edge = at(&e, 150.0, 0.5);
-        // At the default Midpoint an edge's middle is already at full strength (as Lightroom's).
-        assert!(corner <= edge && edge < 0.5, "an edge's middle too: {edge}");
-        let inner = at(&e, 150.0, 40.0);
-        assert!(inner > edge && inner < 0.5, "less towards the middle: {inner}");
+        assert!(corner < edge && edge > 0.3 && edge < 0.45, "an edge's middle about half: {edge}");
+        let near = at(&e, 40.0, 0.5);
+        assert!(near < edge && near > corner, "darker towards the corners: {near}");
         assert!(Vignette::new(&Edit { vignette_mid: 40.0, ..Default::default() }, 300, 200).is_none(), "no Amount, no vignette");
     }
 
@@ -106,25 +131,5 @@ mod tests {
         let hl = Edit { vignette: -80.0, vignette_highlights: 100.0, ..Default::default() };
         let bright = |e: &Edit| Vignette::new(e, 300, 200).unwrap().apply([0.98; 3], 0.5, 0.5)[0];
         assert!(bright(&hl) > bright(&Edit { vignette_highlights: 0.0, ..hl.clone() }));
-    }
-
-    /// The same picture as craft-develop's own develop of a grey frame, Highlight Priority.
-    #[test]
-    fn matches_craft_develop() {
-        let (w, h) = (60usize, 40usize);
-        let e = Edit { vignette: -70.0, vignette_mid: -30.0, vignette_round: 40.0, vignette_feather: 20.0, ..Default::default() };
-        let mut p = CameraRaw::default();
-        p.vignette_amount = -70.0;
-        p.vignette_midpoint = 35.0;
-        p.vignette_roundness = 40.0;
-        p.vignette_feather = 60.0;
-        let mut px = vec![[0.5f32, 0.5, 0.5, 1.0]; w * h];
-        camera_raw::develop(&mut px, w, h, &p, &DevelopInputs::default(), true);
-        let v = Vignette::new(&e, w as u32, h as u32).unwrap();
-        for (i, q) in px.iter().enumerate() {
-            let (x, y) = ((i % w) as f32 + 0.5, (i / w) as f32 + 0.5);
-            let mine = v.apply([0.5; 3], x, y)[0];
-            assert!((q[0] - mine).abs() < 1e-3, "pixel {i}: craft {} vs {mine}", q[0]);
-        }
     }
 }

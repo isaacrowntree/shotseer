@@ -98,22 +98,21 @@ export function hdrScale(e: Edit & { hdr?: number }, p: Process, h: { plane_max:
 }
 
 const clampTo = (x: number, lo: number, hi: number) => Math.min(Math.max(x, lo), hi);
-/** develop::vignette::Vignette (craft-develop's `camera_raw::Vignette::new`, Lightroom's units: Siftshot's
- *  Midpoint and Feather −100…100 are its 0…100 around 50) as the GPU's uniforms; zeros without an Amount. */
+/** develop::vignette::Vignette::new (Lightroom's shape; Midpoint and Feather −100…100 are Lightroom's
+ *  0…100 around 50) as the GPU's uniforms; zeros without an Amount. */
 function vignetteOf(e: Edit, out: [number, number]): number[] {
   if (!e.vignette) return new Array(12).fill(0);
   const lr = (x: number | undefined) => 50 + clampTo(x ?? 0, -100, 100) / 2;
-  const mid = clampTo(lr(e.vignette_mid), 0, 100) / 100, feather = clampTo(lr(e.vignette_feather), 0, 100) / 100;
+  const mid = lr(e.vignette_mid) / 100, feather = lr(e.vignette_feather) / 100;
   const round = clampTo(e.vignette_round ?? 0, -100, 100) / 100;
-  const cx = out[0] / 2, cy = out[1] / 2;
-  let ax = cx, ay = cy;
-  if (round >= 0) {
-    const r = Math.min(cx, cy) + (Math.max(cx, cy) - Math.min(cx, cy)) * (1 - round);
-    ax = cx >= cy ? r : cx; ay = cy > cx ? r : cy;
-  }
-  const inner = 1 - mid * 0.8;
-  return [clampTo(e.vignette, -100, 100) / 100, clampTo(e.vignette_highlights ?? 0, 0, 100) / 100, 2 + Math.max(-round, 0) * 6, 0,
-    cx, cy, ax, ay, inner - feather * 0.5 * inner, inner + feather * 0.5 * (1.4 - inner) + 0.02, 0, 0];
+  const cx = Math.max(out[0], 1) / 2, cy = Math.max(out[1], 1) / 2;
+  const power = 2 + Math.max(-round, 0) * 6;
+  const corner = Math.pow(2, 1 / power);
+  let ax = cx * corner, ay = cy * corner;
+  if (round > 0) { const d = Math.hypot(cx, cy); ax += (d - ax) * round; ay += (d - ay) * round; }
+  const centre = 0.3 + 0.8 * mid, half = 0.04 + 0.52 * feather;
+  return [clampTo(e.vignette, -100, 100) / 100, clampTo(e.vignette_highlights ?? 0, 0, 100) / 100, power, 0,
+    cx, cy, ax, ay, Math.max(centre - half, 0), centre + half, 0, 0];
 }
 /** develop::gpu::uniforms: what every pass is given for edit `edit` on `src`. */
 export function plan(edit: Edit, src: Source): Plan {
