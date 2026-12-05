@@ -119,13 +119,13 @@ export const commands = {
 	 *  now and from then on; otherwise only photos Lightroom doesn't have get one. Saved in Settings.
 	 */
 	lightroomHeldChoice: (write: boolean, options?: InvokeOptions) => __TAURI_INVOKE<[number, ([string, string])[]]>("lightroom_held_choice", { write }, options),
-	/**  What "Move rejects to Trash" would send for a day: (shots, files, bytes). Reads only. */
-	rejectsToTrashPreview: (day: string, options?: InvokeOptions) => __TAURI_INVOKE<[number, number, number]>("rejects_to_trash_preview", { day }, options),
+	/**  What "Move Rejects to Trash" would send from a view: (shots, files, bytes). Reads only. */
+	rejectsToTrashPreview: (days: string[], shots: string[], options?: InvokeOptions) => __TAURI_INVOKE<[number, number, number]>("rejects_to_trash_preview", { days, shots }, options),
 	/**
-	 *  Send a day's rejects (whole shots: RAW, JPEG, sidecar) to the OS Trash / Recycle Bin. Their
-	 *  flags and edits are kept, so Put Back brings them back as they were.
+	 *  Send a view's rejects (whole shots: RAW, JPEG, sidecar) to the OS Trash / Recycle Bin, a logged
+	 *  batch per library. Their flags and edits are kept, so Put Back brings them back as they were.
 	 */
-	rejectsToTrash: (day: string, options?: InvokeOptions) => __TAURI_INVOKE<Trashed_Serialize>("rejects_to_trash", { day }, options),
+	rejectsToTrash: (days: string[], shots: string[], options?: InvokeOptions) => __TAURI_INVOKE<Trashed>("rejects_to_trash", { days, shots }, options),
 	/**  Put a batch back from the Trash (its log from `rejects_to_trash`). */
 	putBack: (log: string, options?: InvokeOptions) => __TAURI_INVOKE<[number, ([string, string])[]]>("put_back", { log }, options),
 	/**  What "Write Lightroom sidecars" would do for a folder. Reads only. */
@@ -6434,26 +6434,13 @@ export type ToolSource =
 "given";
 
 /**  What a batch sent to the Trash. */
-export type Trashed = Trashed_Serialize | Trashed_Deserialize;
-
-/**  What a batch sent to the Trash. */
-export type Trashed_Deserialize = {
+export type Trashed = {
 	shots: number,
 	files: number,
 	bytes: number,
 	errors: ([string, string])[],
-	/**  The batch's log, for Put Back (`None` when nothing went). */
-	log?: string | null,
-};
-
-/**  What a batch sent to the Trash. */
-export type Trashed_Serialize = {
-	shots: number,
-	files: number,
-	bytes: number,
-	errors: ([string, string])[],
-	/**  The batch's log, for Put Back (`None` when nothing went). */
-	log: string | null,
+	/**  The batches' logs, for Put Back (one per library the files were in; empty when nothing went). */
+	logs: string[],
 };
 
 /**  One part of the query as it was read: the words it came from and what they mean. */

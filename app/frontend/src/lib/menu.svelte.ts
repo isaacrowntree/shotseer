@@ -7,7 +7,8 @@ import { marks } from "./marks.svelte";
 import { looks } from "./looks.svelte"; // stream UICLUB
 import { commands } from "./bindings";
 import { say } from "./messages.svelte"; // ADR 0030
-import { kbd, os } from "./format";
+import { kbd, os, plural } from "./format";
+import { trashRejects } from "./rejects.svelte"; // rejects to the Trash from anywhere
 import type { Installed, Shot } from "./types";
 
 export type MenuItem = { label: string; keys?: string; run: () => void; disabled?: boolean; id?: string } | "sep";
@@ -112,6 +113,11 @@ function photoItems(s: Shot, list: Shot[], opts: MenuOpts): MenuItem[] {
     "sep",
     ...openIn(photos, n),
     { id: "reveal", label: revealLabel, keys: kbd("reveal"), run: () => commands.reveal(s.thumb).catch((err) => say.fail("show the file", err)) },
+    // Rejects to the Trash (J9-05): the selection's rejects, with a confirm and Put back; never a key (D4).
+    ...(many.some((x) => marks.of(x).flag === "reject") ? ["sep" as const, {
+      id: "trash-rejects", label: `Move ${plural(many.filter((x) => marks.of(x).flag === "reject").length, "reject")} to ${os.trash}…`,
+      run: () => { leave(); void trashRejects({ shots: many.filter((x) => marks.of(x).flag === "reject"), where: many.length > 1 ? "the selection" : s.name }); },
+    }] : []),
   ];
 }
 

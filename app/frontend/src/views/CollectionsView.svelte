@@ -2,16 +2,17 @@
   // Smart collections (saved queries over the library) and libraries that aren't plugged in,
   // browsed from their catalog (stream LIB). Opened from the Sidebar's Collections and offline
   // drives (stream G), or a saved search ("Save as smart collection…").
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { app } from "../lib/state.svelte";
   import { say, problemText } from "../lib/messages.svelte";
   import { bind } from "../lib/keys";
   import { marks, markKeys, targetIn } from "../lib/marks.svelte"; // stream G (J4-08): marks shown and changed here too
   import { useSelection } from "../lib/selection.svelte";
   import { shotMenu } from "../lib/menu.svelte";
+  import { offerRejects, rejectsAmong, trashRejects } from "../lib/rejects.svelte"; // rejects to the Trash from anywhere
   import { commands } from "../lib/bindings";
   import { thumbUrl } from "../lib/api";
-  import { plural, LABEL_COLORS } from "../lib/format";
+  import { os, plural, LABEL_COLORS } from "../lib/format";
   import Tile from "../components/Tile.svelte";
   import Grid from "../components/Grid.svelte";
   import Zoom from "../components/Zoom.svelte";
@@ -54,7 +55,9 @@
     });
   });
 
+  let last: CollectionQuery | null = null;
   async function run(query: CollectionQuery) {
+    last = query;
     busy = true; error = null; shots = null; offShots = null;
     const stamp = marks.stamp();
     try {
@@ -65,6 +68,12 @@
   }
   const list = $derived(shots ?? []);
   const sel = useSelection(() => list);
+  // Rejects to the Trash: the rejects in the collection shown; it runs again afterwards.
+  const rejects = $derived(rejectsAmong(list));
+  const scope = () => (rejects.length ? { shots: rejects, where: "in this collection" } : null);
+  onMount(() => offerRejects(scope));
+  let moved = untrack(() => app.rejectsMoved);
+  $effect(() => { const m = app.rejectsMoved; if (m !== moved) { moved = m; if (last) untrack(() => run(last!)); } });
   onMount(() => bind(markKeys(targetIn(() => list))));
 
   function open(c: Collection) {
@@ -118,7 +127,9 @@
   <h1>Collections</h1>
   {#if shots}<span class="meta num" id="collection-count">{plural(shots.length, "photo")}</span>{/if}
   {#if offShots}<span class="meta num">{plural(offShots.length, "photo")} · offline</span>{/if}
-  <span class="spacer"></span><Zoom />
+  <span class="spacer"></span>
+  {#if rejects.length}<button class="btn ghost" id="collection-trash-rejects" type="button" onclick={() => trashRejects(scope()!)}>Move {plural(rejects.length, "reject")} to {os.trash}…</button>{/if}
+  <Zoom />
 </div>
 
 <div class="layout">

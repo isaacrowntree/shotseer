@@ -19,6 +19,7 @@
   import { people } from "../lib/people.svelte";
   import { shotMenu, openMenu, menu, type MenuItem } from "../lib/menu.svelte"; // stream G (named hunk): the photo menu; Safelight: the Deliver menu
   import { looks } from "../lib/looks.svelte"; // stream UICLUB
+  import { offerRejects, trashRejects as trashRejectsIn } from "../lib/rejects.svelte"; // rejects to the Trash from anywhere
   import { stampOf } from "../lib/editstamps.svelte";
   import type { Cull, LibDay, Segment, Shot, Stream } from "../lib/types";
   import { Representatives, compareSet, membersOf, openCompare, stackId, summary } from "../lib/stacks"; // stream E
@@ -378,39 +379,10 @@
       app.showDay(stream, d);
     } catch (e) { say.fail("rename the day", e); } finally { renameBusy = false; }
   }
-  // ---- Move rejects to the Trash (stream SAFE-DATA, named hunk, J9-05): a button and a confirm,
-  // never a key (D4); the OS Trash / Recycle Bin, with Put back.
-  async function trashRejects() {
-    try {
-      const [n, files, bytes] = await commands.rejectsToTrashPreview(path);
-      if (!n) return;
-      app.confirm = {
-        title: `Move ${plural(n, "reject")} to the ${os.trash}?`,
-        body: `${fmtN(files)} files (${fmtBytes(bytes)}): each shot's RAW, JPEG and sidecar. Nothing is deleted for good: Put back (here, or in the ${os.trash}) brings them back with their flags and edits. If Lightroom has them, it will show them as missing.`,
-        items: [{ k: "From", v: [path] }],
-        go: `Move to ${os.trash}`,
-        onGo: async () => {
-          try {
-            const r = await commands.rejectsToTrash(path);
-            await load();
-            const log = r.log;
-            const putBack = async () => {
-              try {
-                const [back, errs] = await commands.putBack(log!);
-                await load();
-                if (errs.length) say.problem(`Put back ${fmtN(back)} files; ${errs.length} couldn't be: ${errs[0][1]}`);
-                else say.note(`Put back ${fmtN(back)} files.`);
-              } catch (e) { say.fail("put the files back", e); }
-            };
-            const action = log ? { label: "Put back", run: putBack } : undefined;
-            if (r.errors.length) say.problem(`Moved ${fmtN(r.files)} files; ${r.errors.length} stayed: ${r.errors[0][1]}`, action);
-            else if (action) say.offer(`Moved ${plural(r.shots, "reject")} (${fmtBytes(r.bytes)}) to the ${os.trash}.`, action.label, action.run);
-            else say.note(`Moved ${plural(r.shots, "reject")} (${fmtBytes(r.bytes)}) to the ${os.trash}.`);
-          } catch (e) { say.fail(`move the rejects to the ${os.trash}`, e); }
-        },
-      };
-    } catch (e) { say.fail(`move the rejects to the ${os.trash}`, e); }
-  }
+  // ---- Move rejects to the Trash (stream SAFE-DATA, J9-05): a button and a confirm, never a key
+  // (D4); the OS Trash / Recycle Bin, with Put back. Shared with every view (lib/rejects).
+  const trashRejects = () => trashRejectsIn({ days: [path], where: day.name });
+  onMount(() => offerRejects(() => (day.outside ? null : { days: [path], where: day.name })));
   // ---- Write this day's Lightroom sidecars (stream SAFE-DATA, named hunk, J6-04): preview first.
   // stream PUBLISH: the day's picks and the selection (each shot's main file: the RAW of a RAW+JPEG).
   function openPublish() {
@@ -609,7 +581,7 @@
   <div class="row tools">
   {#if shots?.length}
     <FlagFilter bind:value={filter} suggested={{ count: counts.suggested, pending: facesPending }} />
-    {#if filter === "rejects" && counts.rejects && !day.outside}<button class="btn ghost" id="trash-rejects" type="button" onclick={trashRejects}>Move {plural(counts.rejects, "reject")} to {os.trash}…</button>{/if}
+    {#if counts.rejects && !day.outside}<button class="btn ghost" id="trash-rejects" type="button" onclick={trashRejects}>Move {plural(counts.rejects, "reject")} to {os.trash}…</button>{/if}
     <button class="btn ghost" id="dust-filter" type="button" aria-pressed={dustOnly} disabled={dustBusy} onclick={toggleDust}><span class="num">{dustBusy ? "Finding dust…" : dust && dustOnly ? `Dust · ${dust.photos.size}` : "Dust"}</span></button>
     {#if dustOnly && dust?.photos.size}<button class="btn ghost" id="dust-remove-day" type="button" disabled={dustBusy} onclick={removeDustDay}>Remove dust</button>{/if}
     {#if counts.stacks}<button class="btn ghost" type="button" id="stacks-all" aria-pressed={allOpen} onclick={() => { allOpen = !allOpen; expanded = new Set(); }} title={`Open every stack (${kbd("bursts-all")}); ${kbd("bursts")} opens the selected one`}>{allOpen ? "Close stacks" : "Open stacks"} <kbd>{kbd("bursts-all")}</kbd></button>{/if}

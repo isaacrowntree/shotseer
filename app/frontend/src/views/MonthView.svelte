@@ -7,7 +7,7 @@
   import { bind } from "../lib/keys";
   import { marks, markKeys, targetIn } from "../lib/marks.svelte";
   import { useSelection } from "../lib/selection.svelte"; // stream A2 (named hunk): selection, D1
-  import { dayName, plural } from "../lib/format";
+  import { dayName, os, plural } from "../lib/format";
   import Tile from "../components/Tile.svelte";
   import Grid from "../components/Grid.svelte";
   import Zoom from "../components/Zoom.svelte";
@@ -18,6 +18,7 @@
   import type { LibDay, Shot, Stream } from "../lib/types";
   import FlagFilter from "../components/FlagFilter.svelte"; // the day view's Show toolbar
   import { FILTERS, monthFilter, passes, type Filter } from "../lib/flagfilter";
+  import { offerRejects, rejectsAmong, trashRejects } from "../lib/rejects.svelte"; // rejects to the Trash from anywhere
   let { stream, month }: { stream: Stream; month: { key: string; label: string; year: string; days: LibDay[] } } = $props();
 
   let loaded = $state<Record<string, Shot[]>>({});
@@ -33,6 +34,19 @@
   const all = $derived(order.flatMap((d) => shown(d.path)));
   const sel = useSelection(() => all);
   const total = $derived(month.days.reduce((a, d) => a + d.shots, 0));
+  // Rejects to the Trash: the whole month's (every day, loaded or not); the count is the loaded days'.
+  const scope = () => ({ days: month.days.map((d) => d.path), where: `${month.label} ${month.year}` });
+  const seenRejects = $derived(rejectsAmong(Object.values(loaded).flat()).length);
+  onMount(() => offerRejects(scope));
+  let moved = untrack(() => app.rejectsMoved);
+  $effect(() => {
+    const m = app.rejectsMoved;
+    if (m === moved) return;
+    moved = m;
+    untrack(() => Object.keys(loaded)).forEach(async (path) => {
+      try { const shots = await app.loadDay(path); loaded = { ...loaded, [path]: shots }; } catch { /* the day's own error shows next time */ }
+    });
+  });
 
   function lazy(node: HTMLElement, path: string) {
     const io = new IntersectionObserver(async (es) => {
@@ -57,6 +71,7 @@
   <span class="meta num">{plural(total, stream === "videos" ? "clip" : "photo")} · {plural(month.days.length, "day")}</span>
   <span class="spacer"></span>
   <FlagFilter bind:value={filter} only={MONTH_FILTERS} />
+  <button class="btn ghost" id="month-trash-rejects" type="button" onclick={() => trashRejects(scope())}>Move {seenRejects ? plural(seenRejects, "reject") : "rejects"} to {os.trash}…</button>
   {#if stream === "photos"}<PersonChip />{/if}
   <Zoom />
 </div>

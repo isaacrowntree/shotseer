@@ -11,8 +11,9 @@
   import { marks, markKeys, targetIn } from "../lib/marks.svelte";
   import { useSelection } from "../lib/selection.svelte"; // stream A2 (named hunk): selection, D1
   import { commands } from "../lib/bindings";
-  import { dayName, fmtN, plural } from "../lib/format";
+  import { dayName, fmtN, os, plural } from "../lib/format";
   import { shotMenu } from "../lib/menu.svelte";
+  import { offerRejects, rejectsAmong, trashRejects } from "../lib/rejects.svelte"; // rejects to the Trash from anywhere
   import Tile from "../components/Tile.svelte";
   import Grid from "../components/Grid.svelte";
   import Zoom from "../components/Zoom.svelte";
@@ -27,6 +28,7 @@
   $effect(() => {
     const q = query;
     void clipsFound.n; // clips became findable (G-X5): the same search runs again
+    void app.rejectsMoved; // rejects went to the Trash or came back: the same search runs again
     if (q !== shown) { res = null; error = null; more = false; shown = q; }
     const stamp = marks.stamp();
     commands.search(q).then((r) => {
@@ -47,6 +49,10 @@
   /** Every shot shown, in display order: the selection and the loupe walk this list. */
   const shots = $derived<Shot[]>([...matched, ...looks, ...(more ? maybe : [])].map((f) => f.shot));
   const sel = useSelection(() => shots);
+  // Rejects to the Trash: the rejects among the results shown.
+  const rejects = $derived(rejectsAmong(shots));
+  const scope = () => ({ shots: rejects, where: `in the results for “${query}”` });
+  onMount(() => offerRejects(scope));
   // Flags, stars and labels work here as in a day, in the grid and the loupe (R18).
   onMount(() => bind(markKeys(targetIn(() => shots))));
   $effect(() => { if (res) perfMark("view:search", { shots: res.results.length }); }); // perf trace (lib/perf.ts)
@@ -92,6 +98,7 @@
     <span class="meta num" id="search-count">{plural(matched.length + looks.length, "photo")}{maybe.length ? ` · ${fmtN(maybe.length)} more might match` : ""}</span>
   {/if}
   <span class="spacer"></span>
+  {#if rejects.length}<button class="btn ghost" id="search-trash-rejects" type="button" onclick={() => trashRejects(scope())}>Move {plural(rejects.length, "reject")} to {os.trash}…</button>{/if}
   {#if res && !nothing}<button type="button" id="search-save" onclick={saveAsCollection}>Save as smart collection…</button>{/if}
   <PersonChip /><Zoom />
 </div>

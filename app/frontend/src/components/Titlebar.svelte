@@ -2,7 +2,7 @@
   // Windows 11-style title bar: app identity + menus, drag region, native-looking caption buttons
   // (injected by tauri-plugin-decorum into [data-tauri-decorum-tb], with Snap Layouts).
   // macOS keeps its traffic lights inset into this bar; Linux keeps its native frame (no bar here).
-  import { kbd, platform } from "../lib/format";
+  import { kbd, os, platform } from "../lib/format";
   import { app } from "../lib/state.svelte";
   import { say } from "../lib/messages.svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -15,6 +15,9 @@
     File: () => [
       { label: "Import from card", run: () => { const c = app.allCards() ?? app.cards[0]; if (c) app.openImport(c); }, disabled: !app.cards.length },
       { label: "Old imports…", run: () => app.tidy.old?.library && app.tidy.show(), disabled: !app.tidy.old?.library },
+      "sep",
+      // The view on screen's rejects (a day, month, year, library, search, collection), with a confirm (D4).
+      { label: `Move rejects to ${os.trash}…`, run: () => app.onMenu("trash-rejects") },
       "sep",
       { label: "Settings…", keys: kbd("settings"), run: () => (app.settingsOpen = "normal") },
       "sep",

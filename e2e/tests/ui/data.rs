@@ -6,6 +6,7 @@ use super::*;
 pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, rename_day);
     step!(c, rejects_to_trash_and_back);
+    step!(c, rejects_to_trash_from_the_library);
     step!(c, tidy_up);
 }
 
@@ -32,19 +33,18 @@ async fn rename_day(c: &mut Ctx) {
 }
 
 /// J9-05: rejects leave only through an explicit button and a confirm, to the OS Trash / Recycle
-/// Bin, and Put back brings them back (with their flag).
+/// Bin, and Put back brings them back (with their flag). The day's button is there in every filter.
 async fn rejects_to_trash_and_back(c: &mut Ctx) {
     let s = &c.s;
     let files = |s: &Session| -> usize {
         let p = s.run().join("Photos");
         walk_files(&p).into_iter().filter(|f| !f.components().any(|c| c.as_os_str() == ".siftshot")).count()
     };
-    let before = files(s);
     // The renamed day reloads under its new folder: its tiles are drawn again first.
     s.wait_js("document.querySelectorAll('#main .tile').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
     s.press_on(".tile", "x").await;
     s.wait_js("document.querySelector('.tile').classList.contains('rejected')", 5, TRUE).await;
-    s.click("[data-filter=rejects]").await;
+    let before = settled(s, files).await; // the flag's sidecar is written just after
     s.click("#trash-rejects").await;
     s.wait_js("document.querySelector('#confirm')?.open", 5, TRUE).await;
     s.click("#confirm button[value=go]").await;
@@ -55,7 +55,34 @@ async fn rejects_to_trash_and_back(c: &mut Ctx) {
     s.wait_js("document.querySelector('#toast')?.textContent", 20, |v| v.as_str().is_some_and(|t| t.starts_with("Put back"))).await;
     assert_eq!(files(s), before, "Put back restored every file");
     s.wait_js("document.querySelectorAll('.tile.rejected').length", 10, |v| v.as_u64().unwrap_or(0) >= 1).await;
-    s.click("[data-filter=all]").await;
+}
+
+/// Rejects to the Trash from anywhere: the library home's button takes every day's rejects (the one
+/// put back above is still a reject), with the same confirm and Put back.
+async fn rejects_to_trash_from_the_library(c: &mut Ctx) {
+    let s = &c.s;
+    let files = |s: &Session| -> usize {
+        let p = s.run().join("Photos");
+        walk_files(&p).into_iter().filter(|f| !f.components().any(|c| c.as_os_str() == ".siftshot")).count()
+    };
+    let before = settled(s, files).await;
+    s.click("#libraries li:first-child button").await;
+    s.wait_js("document.querySelectorAll('.day-card').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
+    s.click("#library-trash-rejects").await;
+    let title = s
+        .wait_js("document.querySelector('#confirm')?.open && document.querySelector('#confirm h1')?.textContent", 10, Value::is_string)
+        .await;
+    // Earlier areas may have rejected more (Compare's keep-only-this): at least this one.
+    assert!(
+        title.as_str().is_some_and(|t| t.starts_with("Move ") && t.contains("reject")),
+        "the confirm counts the library's rejects: {title}"
+    );
+    s.click("#confirm button[value=go]").await;
+    s.wait_js("document.querySelector('#toast')?.textContent", 20, |v| v.as_str().is_some_and(|t| t.contains("Put back"))).await;
+    assert!(files(s) < before, "the reject's files went to the Trash");
+    s.click("#toast button").await;
+    s.wait_js("document.querySelector('#toast')?.textContent", 20, |v| v.as_str().is_some_and(|t| t.starts_with("Put back"))).await;
+    assert_eq!(files(s), before, "Put back restored every file");
 }
 
 /// Tidy up: the old dump is found, checked, merged into the library, then undone.
@@ -98,4 +125,18 @@ async fn tidy_up(c: &mut Ctx) {
     s.wait_js("document.querySelector('#toast')?.textContent", 30, |v| v.as_str().is_some_and(|s| s.contains("back"))).await;
     assert_eq!(std::fs::read_dir(&c.old).unwrap().flatten().filter(|e| e.path().is_file()).count(), 3, "undo put the dump back");
     s.wait_js("document.querySelector('#tidy-past')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("Undone"))).await;
+}
+
+/// A count of files once it stops changing (sidecars land a moment after a mark).
+async fn settled(s: &Session, count: impl Fn(&Session) -> usize) -> usize {
+    let mut n = count(s);
+    for _ in 0..20 {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let m = count(s);
+        if m == n {
+            return n;
+        }
+        n = m;
+    }
+    n
 }

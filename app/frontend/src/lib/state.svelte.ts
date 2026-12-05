@@ -368,6 +368,8 @@ export class AppState {
   /** Bumped when a link opens the day already on screen: the day reads its folder again (a file
    *  added or a suggestion made outside shows), as a visit from the Library would. */
   dayReload = $state(0);
+  /** Bumped after rejects went to the Trash (or came back): months, searches and collections reload. */
+  rejectsMoved = $state(0);
   /** Where an open link asked to land, for the loupe to take (null: as it was). */
   openView = $state<"loupe" | "edit" | null>(null);
   /** Open a path from outside, ignoring the same path arriving twice within a second (event + pending). */
@@ -416,6 +418,7 @@ export class AppState {
   // ---------- menus ----------
   async onMenu(id: string) {
     if (id === "settings") this.settingsOpen = "normal";
+    else if (id === "trash-rejects") (await import("./rejects.svelte")).trashRejectsHere(); // File › Move Rejects to Trash…
     else if (id === "shortcuts") this.helpOpen = !this.helpOpen;
     else if (id === "updates") this.comp.show();
     // stream ONBOARD: Help › Report a Problem… and Show Logs (the menu items are stream G's).

@@ -75,6 +75,9 @@ pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
         .separator()
         .item(&item("sync", "Main Library & Travel…", "Shift+Cmd+S")?)
         .separator()
+        // The view on screen's rejects, to the Trash with a confirm and Put back (never a key, D4).
+        .item(&plain("trash-rejects", "Move Rejects to Trash…")?)
+        .separator()
         .close_window()
         .build()?;
     // Stream G: Find (⌘F, J4-11) focuses the search box, as Finder and Lightroom's Text filter do.
@@ -154,6 +157,7 @@ pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
             "show-logs",
             "find",
             "collections",
+            "trash-rejects",
         ];
         if UI.contains(&id) {
             show_main(app);

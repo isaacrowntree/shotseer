@@ -4,8 +4,10 @@
   import { say } from "../lib/messages.svelte";
   import { commands } from "../lib/bindings";
   import { thumbUrl } from "../lib/api";
-  import { MONTHS, dayName, groupBy, plural, store } from "../lib/format";
+  import { MONTHS, dayName, groupBy, os, plural, store } from "../lib/format";
   import type { LibDay, Stream } from "../lib/types";
+  import { onMount } from "svelte";
+  import { offerRejects, trashRejects } from "../lib/rejects.svelte"; // rejects to the Trash from anywhere
   let { stream }: { stream: Stream } = $props();
   const p = $derived(app.settings?.[stream]);
   const days = $derived(app.lib[stream]);
@@ -43,6 +45,10 @@
   $effect(() => { year = store.get<string | null>(`libYear:${stream}`, null); });
   const inYear = $derived(year && years.includes(year) ? year : null);
   function pickYear(y: string | null) { year = y; store.set(`libYear:${stream}`, y); }
+  // Rejects to the Trash: the year shown, else the whole library.
+  const scope = () => days.length ? { days: days.filter((d) => !inYear || d.year === inYear).map((d) => d.path), where: inYear ?? `the whole ${stream} library` } : null;
+  onMount(() => offerRejects(scope));
+  function trashHere() { const s = scope(); if (s) trashRejects(s); }
   const months = $derived.by(() => {
     if (!inYear) return [];
     const ydays = days.filter((d) => d.year === inYear);
@@ -59,6 +65,7 @@
   <span class="meta mono">{p?.dest ?? ""}</span>
   {#if days.length}<span class="meta num">{plural(total, noun)} · {plural(days.length, "day")}</span>{/if}
   <span class="spacer"></span>
+  {#if days.length}<button class="btn ghost" id="library-trash-rejects" type="button" onclick={trashHere}>Move rejects{inYear ? ` from ${inYear}` : ""} to {os.trash}…</button>{/if}
   {#if p?.dest}<button class="btn ghost" type="button" onclick={() => commands.openPath(p.dest!)}>Open folder</button>{/if}
 </div>
 

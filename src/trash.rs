@@ -1,5 +1,7 @@
 //! The one way Siftshot deletes a photo (J9-05): to the OS Trash / Recycle Bin, never for good,
-//! from an explicit button with a confirm (never a key, ui-decisions D4). Every batch is logged in
+//! from an explicit button or menu item with a confirm (never a key, ui-decisions D4). Only shots
+//! flagged Reject go ("Move Rejects to Trash", from any view: a day, a month, a year, the whole
+//! library, search results, a collection, the selection), each whole: RAW, JPEG and sidecars. Every batch is logged in
 //! `<library>/.siftshot/trash-<time>.tsv` (`original<TAB>where it went in the Trash`), so Put Back
 //! works from the app: macOS moves the file back from where NSFileManager put it; Windows and
 //! Linux restore it through the Recycle Bin / freedesktop Trash. The photo's records (flags,
@@ -88,33 +90,86 @@ pub struct Trashed {
     pub files: usize,
     pub bytes: u64,
     pub errors: Vec<(String, String)>,
-    /// The batch's log, for Put Back (`None` when nothing went).
-    pub log: Option<String>,
+    /// The batches' logs, for Put Back (one per library the files were in; empty when nothing went).
+    pub logs: Vec<String>,
+}
+
+/// What "Move Rejects to Trash" would send: the reject shots and their files.
+#[derive(Debug, Clone, Default)]
+pub struct Rejects {
+    pub shots: usize,
+    pub files: Vec<PathBuf>,
+    pub bytes: u64,
 }
 
 /// The files of the shots flagged Reject in a library day (its segments included): each shot's
 /// RAW, JPEG and sidecars. Reads only.
 pub fn rejects_in(day: &Path) -> (usize, Vec<PathBuf>, u64) {
-    let shots = crate::browse::shots_in(day);
-    let mut files: Vec<PathBuf> = vec![];
-    let mut n = 0;
-    for s in shots.iter().filter(|s| s.flag.as_deref() == Some("reject")) {
-        n += 1;
+    let r = rejects_of(&[day.to_path_buf()], &[]);
+    (r.shots, r.files, r.bytes)
+}
+
+/// The rejects among a view's photos: every shot flagged Reject in these day folders (segments
+/// included), and those among these shots (named by any of their files: search results, a
+/// collection, a selection). Flags are read from the library, never taken from the caller; each shot
+/// counts once and goes whole (RAW, JPEG, sidecars). Reads only.
+pub fn rejects_of(days: &[PathBuf], shots: &[PathBuf]) -> Rejects {
+    use std::collections::{BTreeSet, HashSet};
+    let mut out = Rejects::default();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut take = |s: &crate::browse::Shot, out: &mut Rejects| {
+        if s.flag.as_deref() != Some("reject") || s.files.is_empty() || !seen.insert(s.files[0].path.clone()) {
+            return;
+        }
+        out.shots += 1;
         for f in &s.files {
             let p = PathBuf::from(&f.path);
             if let Some(stem) = p.file_stem() {
                 let xmp = p.with_file_name(format!("{}.xmp", stem.to_string_lossy()));
-                if xmp.is_file() && !files.contains(&xmp) {
-                    files.push(xmp);
+                if xmp.is_file() && !out.files.contains(&xmp) {
+                    out.files.push(xmp);
                 }
             }
-            if !files.contains(&p) {
-                files.push(p);
+            if !out.files.contains(&p) {
+                out.files.push(p);
+            }
+        }
+    };
+    for d in days {
+        for s in crate::browse::shots_in(d) {
+            take(&s, &mut out);
+        }
+    }
+    let wanted: HashSet<&Path> = shots.iter().map(PathBuf::as_path).collect();
+    let dirs: BTreeSet<&Path> = shots.iter().filter_map(|p| p.parent()).collect();
+    for dir in dirs {
+        for s in crate::browse::shots_in(dir) {
+            if s.files.iter().any(|f| wanted.contains(Path::new(&f.path))) {
+                take(&s, &mut out);
             }
         }
     }
-    let bytes = files.iter().filter_map(|p| std::fs::metadata(p).ok()).map(|m| m.len()).sum();
-    (n, files, bytes)
+    out.bytes = out.files.iter().filter_map(|p| std::fs::metadata(p).ok()).map(|m| m.len()).sum();
+    out
+}
+
+/// Send rejects to the Trash, a logged batch per library they're in (search spans the photo and
+/// video libraries). A file in no library is refused, not sent.
+pub fn send_rejects(r: &Rejects) -> Result<Trashed> {
+    let mut by_lib: std::collections::BTreeMap<PathBuf, Vec<PathBuf>> = Default::default();
+    for f in &r.files {
+        let lib = crate::library::root_of(f).with_context(|| format!("{} isn't in a Siftshot library", f.display()))?;
+        by_lib.entry(lib).or_default().push(f.clone());
+    }
+    let mut out = Trashed { shots: r.shots, ..Default::default() };
+    for (lib, files) in by_lib {
+        let t = send_all(&lib, &files, 0)?;
+        out.files += t.files;
+        out.bytes += t.bytes;
+        out.errors.extend(t.errors);
+        out.logs.extend(t.logs);
+    }
+    Ok(out)
 }
 
 /// Send these files (all inside `library`) to the Trash and log the batch for Put Back.
@@ -146,7 +201,7 @@ pub fn send_all(library: &Path, files: &[PathBuf], shots: usize) -> Result<Trash
     if out.files == 0 {
         let _ = std::fs::remove_file(&log);
     } else {
-        out.log = Some(log.display().to_string());
+        out.logs.push(log.display().to_string());
     }
     Ok(out)
 }
@@ -187,7 +242,7 @@ mod tests {
         assert!(send_all(&lib, std::slice::from_ref(&outside), 1).is_err());
         assert!(outside.exists());
         let none = send_all(&lib, &[], 0).unwrap();
-        assert!(none.log.is_none() && none.files == 0);
+        assert!(none.logs.is_empty() && none.files == 0);
     }
 
     /// The real OS Trash, round trip: a temp file goes to the Trash and comes back (run once with
@@ -203,10 +258,10 @@ mod tests {
         let out = send_all(&lib, std::slice::from_ref(&f), 1).unwrap();
         assert!(out.errors.is_empty() && out.files == 1, "{:?}", out.errors);
         assert!(!f.exists());
-        let (n, errors) = put_back(Path::new(out.log.as_deref().unwrap())).unwrap();
+        let (n, errors) = put_back(Path::new(&out.logs[0])).unwrap();
         assert!(errors.is_empty() && n == 1, "{errors:?}");
         assert_eq!(std::fs::read(&f).unwrap(), b"round trip");
-        assert!(put_back(Path::new(out.log.as_deref().unwrap())).is_err(), "only once");
+        assert!(put_back(Path::new(&out.logs[0])).is_err(), "only once");
     }
 
     #[test]
@@ -226,5 +281,38 @@ mod tests {
         assert_eq!(shots, 1);
         assert_eq!(files, vec![day.join("DSC1.ARW"), day.join("DSC1.JPG"), day.join("DSC1.xmp")]);
         assert_eq!(bytes, 3 * 18);
+    }
+
+    /// From any view: the rejects among given shots (a search's results), whole, counted once even
+    /// when a shot is named by both its RAW and its JPEG, or by a day folder too; picks never go.
+    #[test]
+    fn rejects_among_shots_and_days() {
+        let t = tempfile::tempdir().unwrap();
+        let lib = t.path();
+        let a = lib.join("2026/2026-11-21");
+        let b = lib.join("2026/2026-11-22");
+        std::fs::create_dir_all(lib.join(crate::library::STATE_DIR)).unwrap();
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        for f in ["DSC1.ARW", "DSC1.JPG", "DSC2.ARW"] {
+            std::fs::write(a.join(f), b"x").unwrap();
+        }
+        for f in ["DSC3.ARW", "DSC4.ARW"] {
+            std::fs::write(b.join(f), b"x").unwrap();
+        }
+        std::fs::write(
+            lib.join(".siftshot/flags.json"),
+            r#"{"2026/2026-11-21/DSC1.ARW":"reject","2026/2026-11-21/DSC2.ARW":"pick","2026/2026-11-22/DSC3.ARW":"reject","2026/2026-11-22/DSC4.ARW":"reject"}"#,
+        )
+        .unwrap();
+        // The RAW and JPEG of one reject and a pick, by their files, plus day b: three rejects.
+        let r = rejects_of(&[b.clone()], &[a.join("DSC1.ARW"), a.join("DSC1.JPG"), a.join("DSC2.ARW"), b.join("DSC3.ARW")]);
+        let mut files = r.files.clone();
+        files.sort();
+        assert_eq!(r.shots, 3);
+        assert_eq!(files, vec![a.join("DSC1.ARW"), a.join("DSC1.JPG"), b.join("DSC3.ARW"), b.join("DSC4.ARW")]);
+        // Only the named shots: day b's other reject stays.
+        let only = rejects_of(&[], &[b.join("DSC3.ARW")]);
+        assert_eq!((only.shots, only.files.clone()), (1, vec![b.join("DSC3.ARW")]));
     }
 }
