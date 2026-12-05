@@ -158,12 +158,15 @@ export const commands = {
 	showDataFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("show_data_folder", undefined, options),
 	/**  The user has seen (reported or dismissed) the newest crash report. */
 	crashSeen: (options?: InvokeOptions) => __TAURI_INVOKE<void>("crash_seen", undefined, options),
-	/**  System Settings › Privacy & Security › Files & Folders. */
+	/**
+	 *  Opens System Settings › Privacy & Security › Files & Folders on a Mac; elsewhere nothing asks for
+	 *  permission to read cards. (Same words on every OS: they go into bindings.ts.)
+	 */
 	openPrivacySettings: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_privacy_settings", undefined, options),
 	/**
-	 *  The main screen's HDR headroom (ADR 0029): EDR's potential maximum (what it reaches once HDR
-	 *  content asks; the current value is 1 until then), else the current one; None without a screen.
-	 *  AppKit wants the main thread: asked there, answered here.
+	 *  The screen's HDR headroom (ADR 0029): how far above SDR white it can show, as a factor (1: SDR), or
+	 *  None where it can't be read. Only macOS reports it; elsewhere the preview stays SDR. (Same words on
+	 *  every OS: they go into bindings.ts.)
 	 */
 	displayHeadroom: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("display_headroom", undefined, options),
 	/**  `accepted`: the groups of other files on the card you said you don't need ("proxy", "ext:WAV"…). */

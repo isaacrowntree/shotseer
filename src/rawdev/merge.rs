@@ -170,9 +170,10 @@ fn headroom(m: &Mosaic, qw: usize, qh: usize) -> Vec<f32> {
         .into_par_iter()
         .map(|q| {
             let (qx, qy) = (q % qw, q / qw);
-            let top = [level(m, 2 * qx, 2 * qy), level(m, 2 * qx + 1, 2 * qy), level(m, 2 * qx, 2 * qy + 1), level(m, 2 * qx + 1, 2 * qy + 1)]
-                .into_iter()
-                .fold(0f32, f32::max);
+            let top =
+                [level(m, 2 * qx, 2 * qy), level(m, 2 * qx + 1, 2 * qy), level(m, 2 * qx, 2 * qy + 1), level(m, 2 * qx + 1, 2 * qy + 1)]
+                    .into_iter()
+                    .fold(0f32, f32::max);
             let t = ((CLIP - top) / (CLIP * (1.0 - HEADROOM))).clamp(0.0, 1.0);
             t * t * (3.0 - 2.0 * t)
         })

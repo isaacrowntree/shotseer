@@ -123,15 +123,17 @@ pub(crate) fn check_card_access(_app: &AppHandle) {}
 pub(crate) fn wait_for_cards(_seen: &mut u64, limit: Duration) {
     std::thread::sleep(limit);
 }
-/// Only macOS asks for permission to read cards.
+/// Opens System Settings › Privacy & Security › Files & Folders on a Mac; elsewhere nothing asks for
+/// permission to read cards. (Same words on every OS: they go into bindings.ts.)
 #[cfg(not(target_os = "macos"))]
 #[tauri::command]
 #[specta::specta]
 pub(crate) fn open_privacy_settings() -> Res<()> {
     Ok(())
 }
-/// The screen's HDR headroom (ADR 0029): how far above SDR white it can show, as a factor (1: SDR),
-/// or None where it can't be read. Only macOS reports it; elsewhere the preview stays SDR.
+/// The screen's HDR headroom (ADR 0029): how far above SDR white it can show, as a factor (1: SDR), or
+/// None where it can't be read. Only macOS reports it; elsewhere the preview stays SDR. (Same words on
+/// every OS: they go into bindings.ts.)
 #[cfg(not(target_os = "macos"))]
 #[tauri::command]
 #[specta::specta]

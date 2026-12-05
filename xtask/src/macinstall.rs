@@ -314,7 +314,10 @@ fn build(id: &Identity) -> Result<PathBuf> {
     std::fs::copy(&metallib, app.join("Contents/Resources/mlx.metallib"))?;
     let link = app.join("Contents/MacOS/mlx.metallib");
     let _ = std::fs::remove_file(&link);
+    #[cfg(unix)]
     std::os::unix::fs::symlink("../Resources/mlx.metallib", &link)?;
+    #[cfg(not(unix))]
+    bail!("a Mac app is built on a Mac (no symlinks here for {})", link.display());
     for exe in ["Shotseer", "shotseer-cli"] {
         run(Command::new("strip").arg("-x").arg(app.join("Contents/MacOS").join(exe)))?;
     }

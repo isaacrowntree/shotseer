@@ -248,7 +248,7 @@ On a Core Ultra 9 285K with an RTX 4070 Ti (Sony A7 V RAWs; `cargo run --release
 Shotseer's own tools and companions, by the same author:
 
 - [Nexxara](https://nexxara.media/): event galleries for attendees (password-protected, watermarked); Shotseer publishes to it from the library and live while tethering.
-- [Reel](https://isaacrowntree.com/reel/): a poster wall for the videos already on your computer (Mac, Windows, Linux, iPhone, Android).
+- [Minicine](https://isaacrowntree.com/minicine/): your downloads, ready to watch, on your laptop and your phone (Mac, Windows, Linux, iPhone, Android).
 - [clean-backdrop](https://github.com/isaacrowntree/clean-backdrop): cleans studio backdrops (shadows, marks) on the GPU; a Shotseer tool for photos.
 - [focalcut](https://github.com/isaacrowntree/focalcut): cuts dance and event footage by who the camera follows (per-subject clips, recap reels, editor timelines); a Shotseer tool for clips.
 - [Shutterdrop](https://github.com/isaacrowntree/shutterdrop): a phone as a wireless tethered camera; Shotseer's Phone tether source speaks its protocol.

@@ -34,7 +34,7 @@
 //! crops and an agent can override it; an edit with none lifts everyone (as before, so no saved edit
 //! changes until its roles are set).
 
-use super::matte::{Matte, dims};
+use super::matte::Matte;
 use image::GrayImage;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -1461,7 +1461,7 @@ fn compute(file: &Path) -> Option<Option<Layout>> {
         let saliency = crate::faces::vision::saliency(&img).ok().flatten();
         // Four turns, as the keep-outs look (a tilted dancer is upright in one of them).
         let seen = crate::faces::heads::look(&img, None)?;
-        let (w, h) = dims(aspect);
+        let (w, h) = super::matte::dims(aspect);
         let seg = image::imageops::resize(&seg, w, h, image::imageops::FilterType::Triangle);
         let sal = saliency.as_ref().map(|g| image::imageops::resize(g, w, h, image::imageops::FilterType::Triangle));
         let bodies = bodies_of(&seen, &img);

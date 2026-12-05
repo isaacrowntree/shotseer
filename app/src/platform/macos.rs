@@ -356,7 +356,8 @@ pub(crate) fn check_card_access(app: &AppHandle) {
     }
 }
 
-/// System Settings › Privacy & Security › Files & Folders.
+/// Opens System Settings › Privacy & Security › Files & Folders on a Mac; elsewhere nothing asks for
+/// permission to read cards. (Same words on every OS: they go into bindings.ts.)
 #[tauri::command]
 #[specta::specta]
 pub(crate) fn open_privacy_settings() -> Res<()> {
@@ -367,9 +368,11 @@ pub(crate) fn open_privacy_settings() -> Res<()> {
         .map(|_| ())
 }
 
-/// The main screen's HDR headroom (ADR 0029): EDR's potential maximum (what it reaches once HDR
-/// content asks; the current value is 1 until then), else the current one; None without a screen.
-/// AppKit wants the main thread: asked there, answered here.
+/// The screen's HDR headroom (ADR 0029): how far above SDR white it can show, as a factor (1: SDR), or
+/// None where it can't be read. Only macOS reports it; elsewhere the preview stays SDR. (Same words on
+/// every OS: they go into bindings.ts.)
+// The main screen's EDR potential maximum (what it reaches once HDR content asks; the current value is
+// 1 until then), else the current one. AppKit wants the main thread: asked there, answered here.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn display_headroom(app: AppHandle) -> Option<f32> {

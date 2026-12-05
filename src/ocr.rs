@@ -198,37 +198,28 @@ mod tests {
         }
     }
 
-    /// Seven-segment digits, black on white, `scale` px per unit: something Vision can read without
-    /// a font (the test images stay synthetic).
+    /// `text` in Inter SemiBold (the watermark font), black on white, as a printed bib looks.
     #[cfg(target_os = "macos")]
-    fn digits(text: &str, scale: u32) -> image::RgbImage {
-        // Segments a–g as (x, y, w, h) in a 6×10 cell.
-        const SEG: [(u32, u32, u32, u32); 7] =
-            [(1, 0, 4, 1), (5, 1, 1, 4), (5, 5, 1, 4), (1, 9, 4, 1), (0, 5, 1, 4), (0, 1, 1, 4), (1, 4, 4, 1)];
-        let on = |c: char| -> &'static [usize] {
-            match c {
-                '0' => &[0, 1, 2, 3, 4, 5],
-                '1' => &[1, 2],
-                '2' => &[0, 1, 6, 4, 3],
-                '3' => &[0, 1, 6, 2, 3],
-                '4' => &[5, 6, 1, 2],
-                '5' => &[0, 5, 6, 2, 3],
-                '6' => &[0, 5, 4, 3, 2, 6],
-                '7' => &[0, 1, 2],
-                '8' => &[0, 1, 2, 3, 4, 5, 6],
-                _ => &[0, 1, 2, 3, 5, 6],
-            }
-        };
-        let n = text.chars().count() as u32;
-        let mut img = image::RgbImage::from_pixel((n * 9 + 6) * scale, 18 * scale, image::Rgb([255, 255, 255]));
-        for (i, c) in text.chars().enumerate() {
-            for &s in on(c) {
-                let (x, y, w, h) = SEG[s];
-                for py in (y + 4) * scale..(y + 4 + h) * scale {
-                    for px in (i as u32 * 9 + 3 + x) * scale..(i as u32 * 9 + 3 + x + w) * scale {
-                        img.put_pixel(px, py, image::Rgb([0, 0, 0]));
+    fn typed(text: &str, px: f32) -> image::RgbImage {
+        use ab_glyph::{Font, FontRef, PxScale, ScaleFont, point};
+        let font = FontRef::try_from_slice(include_bytes!("../assets/fonts/Inter-SemiBold.ttf")).unwrap();
+        let f = font.as_scaled(PxScale::from(px));
+        let width: f32 = text.chars().map(|c| f.h_advance(f.glyph_id(c))).sum();
+        let (w, h) = (width as u32 + 2 * px as u32, (px * 2.0) as u32);
+        let mut img = image::RgbImage::from_pixel(w, h, image::Rgb([255, 255, 255]));
+        let mut x = px;
+        for c in text.chars() {
+            let g = f.glyph_id(c).with_scale_and_position(px, point(x, px * 1.4));
+            x += f.h_advance(g.id);
+            if let Some(o) = font.outline_glyph(g) {
+                let b = o.px_bounds();
+                o.draw(|gx, gy, cov| {
+                    let (px_, py_) = (b.min.x as i32 + gx as i32, b.min.y as i32 + gy as i32);
+                    if cov > 0.0 && px_ >= 0 && py_ >= 0 && (px_ as u32) < w && (py_ as u32) < h {
+                        let v = (255.0 * (1.0 - cov.min(1.0))) as u8;
+                        img.put_pixel(px_ as u32, py_ as u32, image::Rgb([v, v, v]));
                     }
-                }
+                });
             }
         }
         img
@@ -245,7 +236,8 @@ mod tests {
         }
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("BIB.png");
-        digits("4721", 12).save(&p).unwrap();
+        // Real glyphs, not the segment digits: a virtual Mac's Vision (CI) read those "4721" as "121H".
+        typed("4721", 160.0).save(&p).unwrap();
         let lines = Vision.read(&p).expect("Vision looked");
         assert!(lines.iter().any(|l| l.replace(' ', "").contains("4721")), "read: {lines:?}");
     }
