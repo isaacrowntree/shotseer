@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Siftshot — every card, once, filed by the day you shot it</title>
-    <meta name="description" content="Siftshot imports your camera cards once, into folders by the day you shot them, culls four hundred frames to the twelve that matter, and develops them from the raw. Windows and Mac, on your computer, free and open source." />
+    <meta name="description" content="Siftshot imports your camera cards once, into folders by the day you shot them, culls four hundred frames to the twelve that matter, and develops them from the raw. Tethered shooting over FTP, USB or a phone, live gallery publishing, and your library on your phone. Windows and Mac, on your computer, free and open source." />
     <link rel="canonical" href="https://isaacrowntree.com/siftshot/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Siftshot" />
@@ -22,9 +22,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=JetBrains+Mono:wght@400;500&display=swap" />
-    <link rel="stylesheet" href="home.css?v=63271b862c" />
+    <link rel="stylesheet" href="home.css?v=353e5bc4fb" />
     <script type="application/ld+json">
-      {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Siftshot","applicationCategory":"MultimediaApplication","operatingSystem":"Windows, macOS","description":"Imports camera cards once into folders by shot date, culls, searches and develops photos and clips on your own computer, with Lightroom Classic round trips.","url":"https://isaacrowntree.com/siftshot/","downloadUrl":"https://github.com/isaacrowntree/siftshot/releases/latest","license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Person","name":"Isaac Rowntree","url":"https://isaacrowntree.com"},"publisher":{"@type":"Organization","name":"Zack Design","url":"https://zackdesign.biz"}}
+      {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Siftshot","applicationCategory":"MultimediaApplication","operatingSystem":"Windows, macOS","description":"Imports camera cards once into folders by shot date, culls, searches and develops photos and clips on your own computer, with Lightroom Classic round trips, tethered shooting and the library on your phone.","featureList":["Card import by shot date, deduplicated and verified","Culling: bursts, soft frames, closed eyes, suggested picks","Raw develop matched to the camera's colour","Sony A7 V HDR and NR sets merged on the sensor data","Looks and Lightroom-style vignette","Lightroom Classic round trips through XMP sidecars","Tethered shooting over camera FTP, USB or a phone (Shutterdrop)","Live publishing of picks to a gallery while shooting","Your library on your phone, paired and read-only","Search by phrase, text in photos, clips by the moment, people and places","Travel laptop to home library sync","Command line with JSON output for scripts and agents"],"url":"https://isaacrowntree.com/siftshot/","downloadUrl":"https://github.com/isaacrowntree/siftshot/releases/latest","license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Person","name":"Isaac Rowntree","url":"https://isaacrowntree.com"},"publisher":{"@type":"Organization","name":"Zack Design","url":"https://zackdesign.biz"}}
     </script>
   </head>
   <body>
@@ -34,10 +34,11 @@
       <div class="shell masthead__inner">
         <a class="wordmark" href="./" aria-label="Siftshot home"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5"/><circle cx="12" cy="12" r="2.2"/></svg>Siftshot</a>
         <nav aria-label="Sections">
-          <a href="#tour">Tour</a>
-          <a href="#lightroom">Lightroom</a>
-          <a href="#features">Features</a>
           <a href="#shoot">At the shoot</a>
+          <a href="#develop">Develop</a>
+          <a href="#lightroom">Lightroom</a>
+          <a href="#away">Phone</a>
+          <a href="#features">Features</a>
           <a href="#command">Command line</a>
           <a href="#download">Download</a>
           <a class="nav-gh" href="https://github.com/isaacrowntree/siftshot">GitHub</a>
@@ -46,7 +47,7 @@
     </header>
 
     <main id="main">
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-card" viewBox="0 0 24 24"><path d="M7 3h8l4 4v14H7z"/><path d="M10 3v4M13 3v4M16 4v3"/></symbol><symbol id="i-twice" viewBox="0 0 24 24"><rect x="4" y="4" width="11" height="11" rx="2"/><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M12 14.5l1.8 1.8 3.2-3.3"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol><symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2 8.8a15 15 0 0 1 20 0"/><path d="M5 12.9a10 10 0 0 1 14 0"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M12 20h.01"/></symbol><symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></symbol><symbol id="i-folders" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 13h8"/></symbol><symbol id="i-stack" viewBox="0 0 24 24"><rect x="6" y="8" width="13" height="12" rx="1.5"/><path d="M4 16V6.5A1.5 1.5 0 0 1 5.5 5H15"/><path d="M10.5 12.5l1.5 3 1.5-3"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/></symbol><symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol><symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0"/><path d="M16 4.2a4 4 0 0 1 0 7.6M22 21a7 7 0 0 0-4-6.3"/></symbol><symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol><symbol id="i-aperture" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M14.3 3.3L9 12M20.4 9L10.6 9M19.6 16.5L12 7.8M9.7 20.7L15 12M3.6 15h9.8M4.4 7.5L12 16.2"/></symbol><symbol id="i-hist" viewBox="0 0 24 24"><path d="M3 20h18"/><path d="M4 20c2-1 2.5-9 5-9s3 6 5 6 2.5-11 6-13"/><path d="M3.5 4.5l3 1.5-3 1.5z"/><path d="M20.5 4.5l-3 1.5 3 1.5z"/></symbol><symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol><symbol id="i-lens" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="7.5" cy="8" r="0.8"/><circle cx="15" cy="16.5" r="0.6"/></symbol><symbol id="i-export" viewBox="0 0 24 24"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></symbol><symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></symbol><symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18.5h2"/></symbol><symbol id="i-qr" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M17 20h4v-3"/></symbol><symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol><symbol id="i-braces" viewBox="0 0 24 24"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1M16 3h1a2 2 0 0 1 2 2v5a2 2 0 0 0 2 2 2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1"/></symbol><symbol id="i-dry" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/><path d="M12 8v0"/></symbol><symbol id="i-keys" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></symbol><symbol id="i-apple" viewBox="0 0 24 24"><path d="M16 3c-1.5.2-3 1.3-3 3 1.6 0 3-1.3 3-3z"/><path d="M12 8c-1-.5-2-.9-3-.9C6.5 7.1 5 9.3 5 12c0 4 2.5 9 4.5 9 1 0 1.5-.6 2.5-.6s1.5.6 2.5.6c1.4 0 2.8-2.4 3.6-4.6-1.5-.7-2.4-2-2.4-3.7 0-1.5.8-2.8 2-3.5-.8-1.2-2.1-1.9-3.5-1.9-.8 0-1.6.3-2.2.7z"/></symbol><symbol id="i-windows" viewBox="0 0 24 24"><path d="M3 5.5l7.5-1v7H3zM12.5 4.2L21 3v8.5h-8.5zM3 12.5h7.5v7L3 18.5zM12.5 12.5H21V21l-8.5-1.2z"/></symbol><symbol id="i-linux" viewBox="0 0 24 24"><path d="M12 3c-2.2 0-3.5 1.8-3.5 4.2 0 1.6-.6 2.6-1.6 4C5.6 13 5 14.6 5 16.3 5 19 7.7 21 12 21s7-2 7-4.7c0-1.7-.6-3.3-1.9-5.1-1-1.4-1.6-2.4-1.6-4C15.5 4.8 14.2 3 12 3z"/><circle cx="10.5" cy="8" r=".6"/><circle cx="13.5" cy="8" r=".6"/><path d="M11 10.5h2l-1 1z"/></symbol></svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-card" viewBox="0 0 24 24"><path d="M7 3h8l4 4v14H7z"/><path d="M10 3v4M13 3v4M16 4v3"/></symbol><symbol id="i-twice" viewBox="0 0 24 24"><rect x="4" y="4" width="11" height="11" rx="2"/><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M12 14.5l1.8 1.8 3.2-3.3"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol><symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2 8.8a15 15 0 0 1 20 0"/><path d="M5 12.9a10 10 0 0 1 14 0"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M12 20h.01"/></symbol><symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></symbol><symbol id="i-folders" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 13h8"/></symbol><symbol id="i-stack" viewBox="0 0 24 24"><rect x="6" y="8" width="13" height="12" rx="1.5"/><path d="M4 16V6.5A1.5 1.5 0 0 1 5.5 5H15"/><path d="M10.5 12.5l1.5 3 1.5-3"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/></symbol><symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol><symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0"/><path d="M16 4.2a4 4 0 0 1 0 7.6M22 21a7 7 0 0 0-4-6.3"/></symbol><symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol><symbol id="i-aperture" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M14.3 3.3L9 12M20.4 9L10.6 9M19.6 16.5L12 7.8M9.7 20.7L15 12M3.6 15h9.8M4.4 7.5L12 16.2"/></symbol><symbol id="i-hist" viewBox="0 0 24 24"><path d="M3 20h18"/><path d="M4 20c2-1 2.5-9 5-9s3 6 5 6 2.5-11 6-13"/><path d="M3.5 4.5l3 1.5-3 1.5z"/><path d="M20.5 4.5l-3 1.5 3 1.5z"/></symbol><symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol><symbol id="i-lens" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="7.5" cy="8" r="0.8"/><circle cx="15" cy="16.5" r="0.6"/></symbol><symbol id="i-export" viewBox="0 0 24 24"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></symbol><symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></symbol><symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18.5h2"/></symbol><symbol id="i-qr" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M17 20h4v-3"/></symbol><symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol><symbol id="i-braces" viewBox="0 0 24 24"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1M16 3h1a2 2 0 0 1 2 2v5a2 2 0 0 0 2 2 2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1"/></symbol><symbol id="i-dry" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/><path d="M12 8v0"/></symbol><symbol id="i-keys" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></symbol><symbol id="i-apple" viewBox="0 0 24 24"><path d="M16 3c-1.5.2-3 1.3-3 3 1.6 0 3-1.3 3-3z"/><path d="M12 8c-1-.5-2-.9-3-.9C6.5 7.1 5 9.3 5 12c0 4 2.5 9 4.5 9 1 0 1.5-.6 2.5-.6s1.5.6 2.5.6c1.4 0 2.8-2.4 3.6-4.6-1.5-.7-2.4-2-2.4-3.7 0-1.5.8-2.8 2-3.5-.8-1.2-2.1-1.9-3.5-1.9-.8 0-1.6.3-2.2.7z"/></symbol><symbol id="i-usb" viewBox="0 0 24 24"><path d="M12 2v15"/><path d="M9.5 5L12 2l2.5 3"/><circle cx="12" cy="19.5" r="2"/><path d="M12 13l-5-3V7.5M12 15l5-3V9.5"/><rect x="5.6" y="5.6" width="2.8" height="2.8" rx=".4"/><circle cx="17" cy="8" r="1.4"/></symbol><symbol id="i-live" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2"/><path d="M8 8a5.7 5.7 0 0 0 0 8M16 8a5.7 5.7 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14"/></symbol><symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 12.5l9 5 9-5"/><path d="M3 17l9 5 9-5"/></symbol><symbol id="i-vignette" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><ellipse cx="12" cy="12" rx="6" ry="4.2"/></symbol><symbol id="i-film" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></symbol><symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 3.5V8h4.5"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 20.5V16h-4.5"/></symbol><symbol id="i-windows" viewBox="0 0 24 24"><path d="M3 5.5l7.5-1v7H3zM12.5 4.2L21 3v8.5h-8.5zM3 12.5h7.5v7L3 18.5zM12.5 12.5H21V21l-8.5-1.2z"/></symbol><symbol id="i-linux" viewBox="0 0 24 24"><path d="M12 3c-2.2 0-3.5 1.8-3.5 4.2 0 1.6-.6 2.6-1.6 4C5.6 13 5 14.6 5 16.3 5 19 7.7 21 12 21s7-2 7-4.7c0-1.7-.6-3.3-1.9-5.1-1-1.4-1.6-2.4-1.6-4C15.5 4.8 14.2 3 12 3z"/><circle cx="10.5" cy="8" r=".6"/><circle cx="13.5" cy="8" r=".6"/><path d="M11 10.5h2l-1 1z"/></symbol></svg>
       <!-- Hero: a darkroom under its safelight; the viewfinder's brackets close on the window and focus locks. -->
       <section class="hero">
         <div class="safelight" aria-hidden="true"></div>
@@ -86,7 +87,8 @@
             <article class="step" data-step="1" data-glow="#7a5a2a">
               <h2>Four hundred frames. The twelve that matter.</h2>
               <p>Bursts stack with the best frame on top. Soft frames, misfires and closed eyes step aside, each with its reason. Suggested picks learn from the photos you've kept before.</p>
-              <div class="chips"><span class="chip chip--pick">★ Pick</span><span class="chip chip--sug">◆ Suggested</span><span class="chip">Soft</span><span class="chip">Eyes closed</span><span class="chip">×6 burst</span></div>
+              <p class="aside">Two bodies on one shoot? Line their clocks up from one moment both saw, and their frames fall into the same bursts.</p>
+              <div class="chips"><span class="chip chip--pick">★ Pick</span><span class="chip chip--sug">◆ Suggested</span><span class="chip">Soft</span><span class="chip">Eyes closed</span><span class="chip">×6 burst</span><span class="chip">HDR ×4</span></div>
               <figure class="window step__shot"><div class="window__bar" aria-hidden="true"><i></i><i></i><i></i></div>
                 <img src="img/cull.webp" width="1380" height="880" loading="lazy" alt="Compare: two frames of the day side by side, the pick on the left and a candidate on the right" /></figure>
             </article>
@@ -101,13 +103,14 @@
             <article class="step" data-step="3" data-glow="#6a4d9a">
               <h2>Ask for what's in it.</h2>
               <p>“Sharp picks at the beach, 85mm, last summer.” Search reads people, places, cameras and dates, and finds the rest by what the picture shows, with an AI that runs on your computer.</p>
-              <div class="chips"><span class="chip"><svg class="ic" aria-hidden="true"><use href="#i-chip"/></svg> On your GPU</span><span class="chip">Nothing uploaded</span></div>
+              <p class="aside">Clips are searched frame by frame and open at the moment that matched. Text in the picture, a sign or a race number, is found too.</p>
+              <div class="chips"><span class="chip"><svg class="ic" aria-hidden="true"><use href="#i-chip"/></svg> On your GPU</span><span class="chip">Clips by the moment</span><span class="chip">Text in photos</span><span class="chip">Nothing uploaded</span></div>
               <figure class="window step__shot"><div class="window__bar" aria-hidden="true"><i></i><i></i><i></i></div>
                 <img src="img/search.webp" width="1380" height="880" loading="lazy" alt="Search results for the word fiesta: the day's photos with picks, stars and RAW and JPEG badges" /></figure>
             </article>
             <article class="step" data-step="4" data-glow="#3f7a55">
               <h2>Out the door.</h2>
-              <p>Export for sharing, Instagram, the web or print, with your watermarks, in sRGB or Display P3, or as HDR for screens that show it. Or publish picks straight to a client's gallery.</p>
+              <p>Export for sharing, Instagram, the web or print, with your watermarks, in sRGB or Display P3, or as HDR for screens that show it. Or publish picks straight to a client's gallery, and send a re-edit to replace the photo already there.</p>
               <div class="chips"><span class="chip"><svg class="ic" aria-hidden="true"><use href="#i-export"/></svg> One sheet for every size</span><span class="chip">Same pixels as the preview</span></div>
               <figure class="window step__shot"><div class="window__bar" aria-hidden="true"><i></i><i></i><i></i></div>
                 <img src="img/export.webp" width="1380" height="880" loading="lazy" alt="The Export sheet over Edit: presets for sharing, Instagram, web, full size and print, with size, quality and HDR" /></figure>
@@ -130,6 +133,88 @@
         </div>
       </section>
 
+      <!-- At the shoot: tethering three ways, and picks going live to the gallery -->
+      <section class="section section--alt" id="shoot">
+        <div class="shell">
+          <header class="section__head">
+            <h2>Shoot straight into it.</h2>
+            <p>Tethered with no tether software. Each frame is filed into today's folder as it lands, called sharp or soft against its burst while the camera's still in your hand, and the day on screen fills in live.</p>
+          </header>
+          <div class="ways">
+            <article class="way">
+              <svg class="ic" aria-hidden="true"><use href="#i-wifi"/></svg>
+              <h3>The camera's own FTP</h3>
+              <p>Switch on your camera's FTP transfer over Wi-Fi, LAN or USB-LAN, and Siftshot is the server it sends to, with your login and a lockout after wrong passwords. Nothing can be downloaded back.</p>
+            </article>
+            <article class="way">
+              <svg class="ic" aria-hidden="true"><use href="#i-usb"/></svg>
+              <h3>Plugged in over USB</h3>
+              <p>A camera that announces new shots over PTP is watched through Windows' and macOS's own camera stack: no driver swaps, the camera only read. (Some makers report shots to their own software alone.)</p>
+            </article>
+            <article class="way">
+              <svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>
+              <h3>A phone as the camera</h3>
+              <p><a href="https://github.com/isaacrowntree/shutterdrop">Shutterdrop</a> on iPhone or Android sends each shot as you take it. Pair a phone once with the six-digit code on your screen; each gets its own key, and Forget stops it at once.</p>
+            </article>
+          </div>
+          <div class="split split--wide shoot__more">
+            <figure class="window"><div class="window__bar" aria-hidden="true"><i></i><i></i><i></i></div>
+              <img src="img/tether.webp" width="1380" height="880" loading="lazy" alt="Tethered shooting: the camera connected over FTP and today's day filling in with the frames as they arrive, the tether bar at the bottom" /></figure>
+            <div>
+              <h3 class="sub"><svg class="ic" aria-hidden="true"><use href="#i-live"/></svg> Live to the gallery</h3>
+              <p class="sub__p">Flag a pick and it's on its way to the client's gallery while the shoot's still going, with your watermark if you like. A reject never goes; un-pick a frame before it's sent and it waits. Pause keeps the queue; failures retry by themselves.</p>
+              <ul class="facts">
+                <li><svg class="ic" aria-hidden="true"><use href="#i-folders"/></svg> Space starts the next numbered folder: 01 Ceremony, 02 Speeches</li>
+                <li><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg> Soft frames called against their burst as they arrive</li>
+                <li><svg class="ic" aria-hidden="true"><use href="#i-braces"/></svg> <code>siftshot tether --source ftp|usb|phone</code></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Develop: what's there beyond the basic sliders -->
+      <section class="section" id="develop">
+        <div class="shell">
+          <header class="section__head">
+            <h2>From the sensor up.</h2>
+            <p>Raw photos developed from the sensor's own data and matched to your camera's colour, then the tools you'd reach for, previewed on the GPU with the same maths as the export.</p>
+          </header>
+          <div class="ways ways--six">
+            <article class="way">
+              <svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg>
+              <h3>HDR and NR sets, merged</h3>
+              <p>The Sony A7 V's Shooting for HDR and NR Shooting sets are one photo, merged on the sensor data with no Imaging Edge: noise sets as Google's HDR+ does, about half the noise of one frame from four; HDR sets bring back what the middle exposure clipped.</p>
+            </article>
+            <article class="way">
+              <svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg>
+              <h3>Looks</h3>
+              <p>Club, Club soft, Natural and your own, in a list like Lightroom's presets. A click makes the look for that photo and applies it; an amount from 0 to 200%; one undo takes it back.</p>
+            </article>
+            <article class="way">
+              <svg class="ic" aria-hidden="true"><use href="#i-vignette"/></svg>
+              <h3>Lightroom's vignette</h3>
+              <p>Post-Crop Vignetting in Highlight Priority, with Lightroom's own shape: Amount, Midpoint, Roundness, Feather, Highlights. Read from and written to its sidecars.</p>
+            </article>
+            <article class="way">
+              <svg class="ic" aria-hidden="true"><use href="#i-film"/></svg>
+              <h3>Pop, Mist and Halation</h3>
+              <p>Local contrast on the people and never on faces, a Black Pro-Mist bloom with deep blacks, and CineStill 800T's warm glow around the brightest lights.</p>
+            </article>
+            <article class="way">
+              <svg class="ic" aria-hidden="true"><use href="#i-lens"/></svg>
+              <h3>Lens and dust</h3>
+              <p>Lens corrections from the file's own data, your Adobe lens profiles or lensfun. Sensor dust found by stacking a camera body's photos, and healed.</p>
+            </article>
+            <article class="way">
+              <svg class="ic" aria-hidden="true"><use href="#i-export"/></svg>
+              <h3>Out as it looked</h3>
+              <p>The export is rendered with the preview's own maths: sRGB, Display P3 or HDR, at any size, with your watermarks. Or copy the edited picture, drag it out, or send it to the share sheet.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
       <!-- Lightroom round trips -->
       <section class="section section--alt" id="lightroom">
         <div class="shell split">
@@ -139,6 +224,7 @@
             <ul class="facts">
               <li><svg class="ic" aria-hidden="true"><use href="#i-keys"/></svg> Lightroom's shortcuts: P, X, U, 0–5, 6–9, \</li>
               <li><svg class="ic" aria-hidden="true"><use href="#i-folders"/></svg> Your catalog's picks and collections come across</li>
+              <li><svg class="ic" aria-hidden="true"><use href="#i-export"/></svg> Open the selection in Lightroom Classic or LightCraft</li>
               <li><svg class="ic" aria-hidden="true"><use href="#i-dry"/></svg> <code>siftshot xmp --dry-run</code> shows every write first</li>
             </ul>
           </header>
@@ -155,8 +241,41 @@
         </div>
       </section>
 
+      <!-- Away from the desk: the library on a phone, and a travel laptop -->
+      <section class="section" id="away">
+        <div class="shell">
+          <header class="section__head">
+            <h2>Your library, in your pocket.</h2>
+            <p>Every photo and clip, newest first, as an app on your phone's home screen: days, collections and search, picks first, and the phone's own share sheet to Instagram, WhatsApp or AirDrop. Nothing to install from a store.</p>
+          </header>
+          <div class="split away__grid">
+            <div>
+              <ol class="how">
+                <li><b>Switch it on</b><span>Settings › Phone, or the tray and menu bar icon's Phone Library.</span></li>
+                <li><b>Scan the code</b><span>Pair a phone… shows a QR code: point the phone's camera at it. Once per phone.</span></li>
+                <li><b>Add to Home Screen</b><span>It opens full screen, like an app, and still opens when the computer can't be reached.</span></li>
+              </ol>
+              <ul class="facts">
+                <li><svg class="ic" aria-hidden="true"><use href="#i-wifi"/></svg> On the same Wi-Fi it talks straight to your computer over HTTPS; nothing is uploaded</li>
+                <li><svg class="ic" aria-hidden="true"><use href="#i-globe"/></svg> Away from home, through a Cloudflare Tunnel, where it's enabled for your copy</li>
+                <li><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg> Look, don't touch: read-only, and a shared picture never carries its location</li>
+                <li><svg class="ic" aria-hidden="true"><use href="#i-qr"/></svg> Each phone has its own key: revoke one, or forget this computer</li>
+              </ul>
+              <p class="away__more"><a href="https://github.com/isaacrowntree/siftshot/blob/main/docs/phone.md">How to connect a phone</a></p>
+            </div>
+            <article class="way way--big">
+              <svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg>
+              <h3>And a travel laptop</h3>
+              <p>Import on the road as usual. Back home, the laptop finds your main library on the network and hands it everything: paired once with a six-digit code, every request signed, every byte re-read and verified, flags and edits along, into the day folders you already named.</p>
+              <p>Then your choice each time: free the laptop's space, keep the last 30 days, or keep everything.</p>
+              <div class="chips"><span class="chip"><svg class="ic" aria-hidden="true"><use href="#i-sync"/></svg> Bonjour, no cloud</span><span class="chip">Windows ⇄ Mac</span></div>
+            </article>
+          </div>
+        </div>
+      </section>
+
       <!-- Features: three lists, the way you use it -->
-      <section class="section" id="features">
+      <section class="section section--alt" id="features">
         <div class="shell">
           <header class="section__head"><h2>From the card to the client.</h2></header>
           <div class="fcols">
@@ -164,45 +283,27 @@
               <li><svg class="ic" aria-hidden="true"><use href="#i-folders"/></svg><div><b>Filed by shot date</b><span>2026/2026-11-08 Fiesta del Sol, renamed as you like</span></div></li>
               <li><svg class="ic" aria-hidden="true"><use href="#i-twice"/></svg><div><b>Never twice</b><span>Matched by content, not file name</span></div></li>
               <li><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg><div><b>Every copy verified</b><span>Re-read and checksummed; the card only read</span></div></li>
-              <li><svg class="ic" aria-hidden="true"><use href="#i-wifi"/></svg><div><b>Tethered</b><span><a href="#shoot">The camera's own FTP, Wi-Fi or USB</a></span></div></li>
-              <li><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg><div><b>Travel laptop</b><span>Hands everything to the home library</span></div></li>
+              <li><svg class="ic" aria-hidden="true"><use href="#i-wifi"/></svg><div><b>Tethered three ways</b><span><a href="#shoot">Camera FTP, USB, or a phone as the camera</a></span></div></li>
+              <li><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg><div><b>Travel laptop</b><span><a href="#away">Hands everything to the home library</a></span></div></li>
               <li><svg class="ic" aria-hidden="true"><use href="#i-card"/></svg><div><b>Old dumps tidied</b><span>Years of DCIM folders, Lightroom kept pointing</span></div></li>
             </ul></div>
             <div class="fcol"><h3>Sift</h3><ul>
               <li><svg class="ic" aria-hidden="true"><use href="#i-stack"/></svg><div><b>Bursts stacked</b><span>Best frame on top; HDR and NR sets merged into one</span></div></li>
               <li><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg><div><b>Soft, misfired, eyes closed</b><span>Each with its reason and numbers</span></div></li>
               <li><svg class="ic" aria-hidden="true"><use href="#i-star"/></svg><div><b>Suggested picks</b><span>Learns your taste from what you keep</span></div></li>
-              <li><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><div><b>Search anything</b><span>Phrases, and clips by the moment</span></div></li>
-              <li><svg class="ic" aria-hidden="true"><use href="#i-people"/></svg><div><b>People</b><span>Off until you turn it on; faces stay home</span></div></li>
-              <li><svg class="ic" aria-hidden="true"><use href="#i-pin"/></svg><div><b>Map and places</b><span>Offline place names</span></div></li>
+              <li><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><div><b>Search anything</b><span>Phrases, text in photos, clips by the moment</span></div></li>
+              <li><svg class="ic" aria-hidden="true"><use href="#i-people"/></svg><div><b>People</b><span>“Picks with Maria”; off until you turn it on, faces stay home</span></div></li>
+              <li><svg class="ic" aria-hidden="true"><use href="#i-pin"/></svg><div><b>Map and places</b><span>Offline place names; “near Lisbon” in search</span></div></li>
             </ul></div>
             <div class="fcol"><h3>Finish</h3><ul>
               <li><svg class="ic" aria-hidden="true"><use href="#i-aperture"/></svg><div><b>Raw develop</b><span>Matched to the camera's colour</span></div></li>
-              <li><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg><div><b>Looks and suggested edits</b><span>Applied in one step, one undo</span></div></li>
-              <li><svg class="ic" aria-hidden="true"><use href="#i-lens"/></svg><div><b>Lens and sensor dust</b><span>Corrected from the file; specks found for you</span></div></li>
+              <li><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg><div><b>Looks and suggested edits</b><span>Applied in one step, one undo; vignette as Lightroom's</span></div></li>
               <li><svg class="ic" aria-hidden="true"><use href="#i-export"/></svg><div><b>Export</b><span>Watermarks, sRGB or Display P3, HDR</span></div></li>
-              <li><svg class="ic" aria-hidden="true"><use href="#i-globe"/></svg><div><b>Publish</b><span>Galleries straight from the library</span></div></li>
+              <li><svg class="ic" aria-hidden="true"><use href="#i-globe"/></svg><div><b>Publish</b><span>Galleries from the library, and live while you shoot</span></div></li>
+              <li><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg><div><b>On your phone</b><span><a href="#away">Browse and share your library, paired and read-only</a></span></div></li>
               <li><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg><div><b>Private</b><span>No account, no tracking, no cloud</span></div></li>
             </ul></div>
           </div>
-        </div>
-      </section>
-
-      <!-- At the shoot: tethering and the phone -->
-      <section class="section section--alt" id="shoot">
-        <div class="shell split split--wide">
-          <header class="section__head section__head--left">
-            <h2>At the shoot, and on your phone.</h2>
-            <p>Turn on your camera's FTP transfer and each shot lands in today's folder as you take it. The day on screen fills in live, and picks can go to a gallery while you're still shooting.</p>
-            <ul class="facts">
-              <li><svg class="ic" aria-hidden="true"><use href="#i-wifi"/></svg> Wi-Fi, LAN or USB, with no tether software or driver</li>
-              <li><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg> A phone can be the camera too</li>
-              <li><svg class="ic" aria-hidden="true"><use href="#i-qr"/></svg> Your library on your phone: scan a code once, then browse and share</li>
-              <li><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg> Read-only, paired per phone, revocable</li>
-            </ul>
-          </header>
-          <figure class="window"><div class="window__bar" aria-hidden="true"><i></i><i></i><i></i></div>
-            <img src="img/tether.webp" width="1380" height="880" loading="lazy" alt="Tethered shooting: the camera connected over Wi-Fi and the day filling in as shots arrive" /></figure>
         </div>
       </section>
 
@@ -215,7 +316,7 @@
             <ul class="facts">
               <li><svg class="ic" aria-hidden="true"><use href="#i-braces"/></svg> <code>--json</code> on every command, stable error codes</li>
               <li><svg class="ic" aria-hidden="true"><use href="#i-dry"/></svg> <code>--dry-run</code> on everything that writes</li>
-              <li><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Edits from an agent arrive as suggestions you apply</li>
+              <li><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Edits from an agent arrive as suggestions you apply; your crop is never touched</li>
             </ul>
             <p><a href="cli.html">Every command</a> · <a href="shortcuts.html">Every shortcut</a></p>
           </header>
@@ -224,7 +325,11 @@
 <span class="k"># the card found, every shot planned, nothing copied</span>
 <span class="p">$</span> <span class="c">siftshot search "sharp picks of anna at the beach, 85mm"</span>
 <span class="p">$</span> <span class="c">siftshot cull 2026-11-08 --json</span>
-<span class="p">$</span> <span class="c">siftshot looks apply club DSC09813.ARW --amount 80 --dry-run</span>
+<span class="p">$</span> <span class="c">siftshot suggest-edit DSC09813.ARW --auto --dry-run --json</span>
+<span class="p">$</span> <span class="c">siftshot tether --source phone</span>
+<span class="k"># a phone running Shutterdrop is the camera (siftshot phone pair)</span>
+<span class="p">$</span> <span class="c">siftshot mobile pair</span>
+<span class="k"># your library on your phone: a QR code to scan, once</span>
 <span class="p">$</span> <span class="c">siftshot xmp ~/Pictures/2026 --dry-run</span>
 <span class="k"># what Lightroom will read, before a byte is written</span></code></pre>
           </figure>
@@ -269,7 +374,7 @@ cd siftshot && cargo install --path . --locked</code></pre>
         <span class="wordmark wordmark--small"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5"/><circle cx="12" cy="12" r="2.2"/></svg>Siftshot</span>
         <p>Made by <a href="https://isaacrowntree.com">Isaac Rowntree</a> at <a href="https://zackdesign.biz">Zack Design</a>. MIT or Apache-2.0.</p>
         <p class="footer__links"><a href="https://github.com/isaacrowntree/siftshot">GitHub</a> · <a href="https://github.com/isaacrowntree/siftshot/releases">Releases</a> · <a href="https://github.com/isaacrowntree/siftshot/issues">Report a problem</a> · <a href="cli.html">Command line</a> · <a href="shortcuts.html">Shortcuts</a> · <a href="licenses.html">Licences</a></p>
-        <p class="footer__credits">Screens show the test suite's synthetic photos. Lightroom Classic is Adobe's; Siftshot reads and writes its open sidecar format.</p>
+        <p class="footer__credits">Screens show a morning at the Bristol Balloon Fiesta by mattbuck, from Wikimedia Commons, under CC BY-SA 3.0 (<a href="licenses.html#photographs">credits</a>); the screenshots that show them are shared under the same licence. Lightroom Classic is Adobe's; Siftshot reads and writes its open sidecar format.</p>
       </div>
     </footer>
 
