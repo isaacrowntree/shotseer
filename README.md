@@ -8,7 +8,7 @@
 
 **[Website](https://isaacrowntree.com/shotseer/)** · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
-Photo processing for Claude and agents. Import camera cards **once**, into folders by **the day you shot them**, then sift, tag and develop them, on Windows and macOS.
+Photo processing for Claude and agents: Shotseer culls the shoot (soft frames, closed eyes, the best of every burst), develops the keepers from the raw and publishes them, on Windows and macOS, on your own computer.
 
 **Shotseer** (the desktop app) waits in the tray (Windows) or the menu bar (macOS). Insert a camera card (Sony, DJI, GoPro, a phone) and it opens on an import view: every shot grouped by day, what's new versus already in your library, where photos and videos will go. Then a library browser with culling, local-AI search and tags, a GPU develop module and exports. Travel with a laptop and it hands everything to your main library when you're home. `shotseer` (the CLI) does the import side from any terminal.
 
