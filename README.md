@@ -8,7 +8,7 @@
 
 **[Website](https://isaacrowntree.com/shotseer/)** · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
-Photo processing for Claude and agents. Made for AI (every command speaks `--json`, so an agent can cull, develop and publish your shoot), fast because it's Rust, built on the best there is (SigLIP 2, Apple Vision, Google's HDR+ merge, LightCraft's raw libraries), and yours to change under MIT or Apache-2.0. Windows and macOS, on your own computer.
+Photo processing for Claude and agents, and your Swiss army knife for photos: cull, develop and publish yourself or through an agent (every command speaks `--json`), with full control of your Lightroom processing (flags, stars, keywords and edits both ways through its sidecars and catalog). Fast because it's Rust, built on the best there is (SigLIP 2, Apple Vision, Google's HDR+ merge, LightCraft's raw libraries), free, and open source under MIT or Apache-2.0 because it's meant to be built together: [contributions welcome](CONTRIBUTING.md). Windows and macOS, on your own computer.
 
 **Shotseer** (the desktop app) waits in the tray (Windows) or the menu bar (macOS). Insert a camera card (Sony, DJI, GoPro, a phone) and it opens on an import view: every shot grouped by day, what's new versus already in your library, where photos and videos will go. Then a library browser with culling, local-AI search and tags, a GPU develop module and exports. Travel with a laptop and it hands everything to your main library when you're home. `shotseer` (the CLI) does the import side from any terminal.
 
