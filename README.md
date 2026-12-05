@@ -64,8 +64,8 @@ contributor route.
 ## What it does
 
 - **Import**: every card once, into `{year}/{date}` folders by shot date; verified, deduplicated by content, resumable.
-- **Cull**: bursts stacked with the best frame on top; soft frames, misfires, closed eyes and soft faces set aside; suggested picks that learn from what you've exported.
-- **Develop**: crop, straighten, light and colour on the GPU, identical on export; true raw develop for DNG.
+- **Cull**: bursts stacked with the best frame on top; the A7 V's HDR and NR sets merged into one photo; soft frames, misfires, closed eyes and soft faces set aside; suggested picks that learn from what you've exported.
+- **Develop**: raw photos developed from their sensor data, matched to the camera's colour; crop, straighten, light, colour, vignette and looks on the GPU, identical on export; HDR and NR sets merged on the sensor data, with their own sliders.
 - **Lightroom Classic**: flags and edits written into the XMP sidecars Lightroom reads, merged with what Lightroom wrote (`siftshot xmp`).
 - **Tethered shooting**: the camera's own FTP transfer over Wi-Fi, LAN or USB files each shot as you take it (`siftshot tether`).
 - **Local AI**: search and tags by what's in the picture, on your GPU (CUDA, DirectML or MLX). Nothing leaves your computer.

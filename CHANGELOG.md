@@ -9,6 +9,7 @@ behaviour. Dates are when the version was cut; releases are tagged `v<version>`.
 
 ### Changed
 
+- Looks are a list, as Lightroom Classic's Presets: nothing shows a look until it's clicked.
 - Tethering's FTP server is now [libunftp](https://github.com/bolcom/libunftp) instead of siftshot's own: passive only,
   a lockout after repeated wrong passwords, and nothing can be downloaded back.
 - **Generated plumbing.** The app's commands and events are typed end to end: tauri-specta writes them, with every
@@ -20,6 +21,16 @@ behaviour. Dates are when the version was cut; releases are tagged `v<version>`.
 
 ### Added
 
+- **HDR and NR sets as one photo.** The Sony A7 V's Shooting for HDR and NR Shooting sets (4–16 raws at 30 fps) are
+  found from the camera's maker note and shown as one tile ("HDR ×4", "NR ×4") that never opens into frames.
+  Siftshot merges them itself on the sensor data, no Imaging Edge needed: frames lined up per tile to a fraction of a
+  pixel; NR sets merged as Google's HDR+ does (per frequency, against a noise model fitted from the frames, so moving
+  parts leave no ghost and keep the noise reduction elsewhere: about half the noise of one frame from four); HDR sets
+  take what the normal exposure clipped from the darker frames and roll it into the picture. Edit's Merge section:
+  Highlights, Shadows and Ghosting for HDR, Smoothness and Ghosting for NR; exports and Publish use the merge.
+- **Vignette** (Edit › Effects): Lightroom's Post-Crop Vignetting in Highlight Priority (Amount, Midpoint, Roundness,
+  Feather, Highlights) with Lightroom's shape at its defaults, read from and written to Lightroom's sidecars.
+- Brackets that hold the exposure compensation and step shutter and ISO instead are brackets, not bursts.
 - **Third-party notices.** `THIRD_PARTY_NOTICES.md` (shipped with the app) and the website's licences page list
   every crate, package and component siftshot is built from or downloads, with their licences; `cargo xtask check`
   and CI keep them current and enforce the licence policy with cargo-deny.

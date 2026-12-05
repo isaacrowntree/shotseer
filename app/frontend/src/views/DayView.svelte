@@ -196,7 +196,8 @@
   // Dust chip (stream DUST) narrows whatever filter is on to the photos showing dust.
   // The person filter (stream PEOPLE) narrows it too: "Picks with Maria".
   /** Every frame the filters let through: what the loupe steps through (J3-03). */
-  const frames = $derived((dustOnly ? unfiltered.filter(dustHere) : unfiltered).filter((s) => people.matches(s)));
+  /** A merged set (HDR, NR) is one photo here too: its top stands for it, the other frames never show. */
+  const frames = $derived((dustOnly ? unfiltered.filter(dustHere) : unfiltered).filter((s) => people.matches(s) && !(isMerged(s) && !s.stack?.top)));
   /** stream E: the frames of each stack (whole day, any filter). */
   const stacks = $derived(membersOf(shots ?? []));
   /** Merged sets (HDR, NR) are one photo: never opened into their frames. */
