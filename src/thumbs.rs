@@ -728,11 +728,20 @@ impl Thumbs {
             Rung::Full => w.min(8192),
         };
         let fp = self.fps.key(path)?;
+        // A frame of a merged set is the set merged: keyed by the merge's version, its frames and its
+        // sliders, never by the frame alone (a develop of the frame from before it was known as one
+        // would be served otherwise). Other photos' keys stay as they were.
+        let set = crate::rawdev::merge::set_of(path).map(|s| {
+            let frames: Vec<String> =
+                s.frames.iter().map(|f| f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).collect();
+            format!("|set{}:{}", crate::rawdev::merge::VERSION, frames.join(","))
+        });
         let key = |g: bool| {
             let tag = if g { "g" } else { "" };
-            // A merged set's sliders change the picture (they key it only when moved: other photos'
-            // keys stay as they were).
-            let mg = if merge == Default::default() { String::new() } else { format!("|mg{}", merge.query()) };
+            let mg = match &set {
+                Some(s) => format!("{s}|mg{}", merge.query()),
+                None => String::new(),
+            };
             blake3::hash(format!("t5|d{}{tag}|{fp}|{px}{mg}", crate::rawdev::VERSION).as_bytes()).to_hex()[..32].to_string()
         };
         let name = key(gain);

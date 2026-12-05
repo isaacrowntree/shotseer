@@ -43,7 +43,7 @@
 </script>
 
 <script lang="ts">
-  import { thumbUrl } from "../lib/api";
+  import { developedUrl, thumbUrl } from "../lib/api";
   import { preload, stampOf } from "../lib/editstamps.svelte"; // stream D2: tiles show the edit
   import { LABEL_COLORS, stars } from "../lib/format";
   import type { Marks } from "../lib/marks.svelte";
@@ -124,9 +124,10 @@
   let editedSrc = $state<string | null>(null);
   $effect(() => {
     const s = stamp, path = shot.thumb;
-    if (!s) { editedSrc = null; return; }
+    // A merged set (HDR, NR) with no edit shows the merge, not its top frame's camera picture.
+    if (!s && !isMerged(shot)) { editedSrc = null; return; }
     if (!loaded) return;
-    const url = thumbUrl(path, rung, "edit", 0, s);
+    const url = s ? thumbUrl(path, rung, "edit", 0, s) : developedUrl(shot.view, rung);
     let live = true;
     preload(url).then((ok) => { if (live && ok) editedSrc = url; });
     return () => { live = false; };

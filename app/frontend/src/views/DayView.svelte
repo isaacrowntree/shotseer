@@ -22,7 +22,7 @@
   import { offerRejects, trashRejects as trashRejectsIn } from "../lib/rejects.svelte"; // rejects to the Trash from anywhere
   import { stampOf } from "../lib/editstamps.svelte";
   import type { Cull, LibDay, Segment, Shot, Stream } from "../lib/types";
-  import { Representatives, compareSet, isMerged, membersOf, openCompare, stackId, summary } from "../lib/stacks"; // stream E
+  import { Representatives, compareSet, isMerged, membersOf, openCompare, setFrames, stackId, summary } from "../lib/stacks"; // stream E
   import { undo } from "../lib/undo";
   import { announce, usualKind } from "../lib/announce"; // stream F
   import Coverage from "../components/Coverage.svelte"; // stream E: E-A2
@@ -202,6 +202,7 @@
   const stacks = $derived(membersOf(shots ?? []));
   /** Merged sets (HDR, NR) are one photo: never opened into their frames. */
   const merged = $derived(new Set([...stacks].filter(([, m]) => m[0] && isMerged(m[0])).map(([id]) => id)));
+  $effect(() => { setFrames.clear(); for (const id of merged) setFrames.set(id, stacks.get(id) ?? []); });
   const isOpen = (id: string) => !merged.has(id) && (allOpen || expanded.has(id));
   /** The shot shown for a closed stack: its representative if the filter lets it through, else its first frame that does. */
   const visible = $derived.by(() => {

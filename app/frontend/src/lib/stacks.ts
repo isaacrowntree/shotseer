@@ -13,6 +13,18 @@ export const stackId = (s: Shot) => (s.stack && s.stack.size > 1 ? s.stack.id : 
  *  into its frames; its top frame stands for it and carries its edit. */
 export const isMerged = (s: Shot) => s.stack?.kind === "hdr" || s.stack?.kind === "nr";
 
+/** The frames of the merged sets in the day on screen (DayView keeps it), for "Show the frames":
+ *  the loupe's list holds only each set's top. */
+export const setFrames = new Map<string, Shot[]>();
+
+/** A merged set's frames: from the day on screen, else from `list`. */
+export const framesOf = (s: Shot, list: Shot[]): Shot[] => {
+  const id = stackId(s);
+  if (!id) return [];
+  const known = setFrames.get(id);
+  return known && known.length > 1 ? known : list.filter((x) => stackId(x) === id);
+};
+
 /** The frames of each stack in `shots`, in the order shown. */
 export function membersOf(shots: Shot[]): Map<string, Shot[]> {
   const m = new Map<string, Shot[]>();

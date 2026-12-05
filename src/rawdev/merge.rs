@@ -75,6 +75,9 @@ impl Params {
 /// The frames a set's number may be away from a frame's: 16 frames a set.
 const NEAR: i64 = 16;
 
+/// Bumped when a merge's output changes, so cached develops of a set's frames are made again.
+pub const VERSION: u32 = 2;
+
 /// The set `path` is a frame of: the frames beside it in its folder (by number, same name and extension)
 /// the camera marked too, of the same body, chained at most [`crate::stacks::BURST_GAP_MS`] apart, as
 /// the library's stacks find them. None for a photo that isn't one, or a set of one.

@@ -988,10 +988,11 @@
   /** The grid's rung for an edited tile (Tile.svelte), so the loupe opens on the picture already loaded. */
   const tileRung = () => app.tile * (typeof devicePixelRatio === "number" ? devicePixelRatio : 1) > 520 ? 1280 : 400;
   /** The 2560 px picture as it looks: edited when it has an edit. */
-  const lookUrl = (s: Shot, st: string | null) => s.kind === "video" ? thumbUrl(s.thumb, 2560) : thumbUrl(s.view, 2560, undefined, 0, st);
-  const fullUrl = (s: Shot, st: string | null) => thumbUrl(s.view, 8192, undefined, 0, st);
-  /** The camera's picture (Before in Edit). */
-  const plainUrl = $derived(thumbUrl(shot.view, 2560));
+  /** A merged set (HDR, NR) unedited: the merge, never its top frame's camera picture. */
+  const lookUrl = (s: Shot, st: string | null) => s.kind === "video" ? thumbUrl(s.thumb, 2560) : !st && isMerged(s) ? developedUrl(s.view, 2560) : thumbUrl(s.view, 2560, undefined, 0, st);
+  const fullUrl = (s: Shot, st: string | null) => !st && isMerged(s) ? developedUrl(s.view, 8192) : thumbUrl(s.view, 8192, undefined, 0, st);
+  /** The picture before the edit (Before in Edit): a merged set's merge, else the camera's picture. */
+  const plainUrl = $derived(isMerged(shot) ? developedUrl(shot.view, 2560) : thumbUrl(shot.view, 2560));
   /** The full-size picture while zoomed (its URL), once it has loaded. */
   let zoomSrc = $state<string | null>(null);
   /** Image pixels to screen pixels while zoomed (1 = 1:1). */

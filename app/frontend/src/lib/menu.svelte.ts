@@ -9,6 +9,7 @@ import { commands } from "./bindings";
 import { say } from "./messages.svelte"; // ADR 0030
 import { kbd, os, plural } from "./format";
 import { trashRejects } from "./rejects.svelte"; // rejects to the Trash from anywhere
+import { framesOf, isMerged, kindName, openCompare } from "./stacks";
 import type { Installed, Shot } from "./types";
 
 export type MenuItem = { label: string; keys?: string; run: () => void; disabled?: boolean; id?: string } | "sep";
@@ -91,6 +92,8 @@ function photoItems(s: Shot, list: Shot[], opts: MenuOpts): MenuItem[] {
   const leave = opts.leave ?? (() => {});
   return [
     ...(opts.inDay ? [] : [{ id: "show-day", label: "Show in its day", run: () => { leave(); app.showDayOf(s); } }]),
+    // A merged set (HDR, NR): the frames it was merged from, side by side in Compare.
+    ...(isMerged(s) ? [{ id: "set-frames", label: `Show the ${s.stack?.size ?? ""} frames of this ${kindName(s)} set`.replace("  ", " "), run: () => { const f = framesOf(s, list); if (f.length > 1) { leave(); openCompare(f, s); } else say.note("The set's frames aren't in this view: open its day."); } }] : []),
     { id: "similar", label: "Find similar photos", run: () => { leave(); app.findSimilar(s); }, disabled: s.kind === "video" },
     { id: "keywords", label: `Keywords${n}…`, keys: kbd("keywords"), disabled: !photos.length, run: () => { app.keywordsFor = photos; } },
     { id: "apply-look", label: `Apply a look${n}…`, keys: kbd("apply-look"), disabled: !photos.length, run: () => { looks.show(photos); } },
