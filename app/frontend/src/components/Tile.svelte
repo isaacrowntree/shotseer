@@ -49,7 +49,7 @@
   import type { Marks } from "../lib/marks.svelte";
   import type { Selection } from "../lib/selection.svelte";
   import type { Cull, Shot } from "../lib/types";
-  import { kindName, verdictChips } from "../lib/stacks";
+  import { isMerged, kindName, verdictChips } from "../lib/stacks";
   import { shotWords } from "../lib/announce"; // stream F
   import { getContext } from "svelte";
   import { dragOut } from "../lib/dragout"; // stream G2: drag out to Finder, Explorer, other apps
@@ -102,7 +102,7 @@
   const words = $derived(shotWords(shot, {
     marks, verdicts: chips, suggested: !!verdict?.suggested && !marks?.flag && !chips.some((c) => c.bad),
     ticked: pick ? pick.on : null, reason: reason?.text ?? null,
-    stack: stack ? `${kindName(shot)} of ${stack.size}${stack.open ? ", open" : stack.text.includes("·") ? `, ${stack.text.split(" · ").slice(1).join(", ")}` : ""}` : null,
+    stack: stack && isMerged(shot) ? `${kindName(shot)}, merged from ${stack.size} frames` : stack ? `${kindName(shot)} of ${stack.size}${stack.open ? ", open" : stack.text.includes("·") ? `, ${stack.text.split(" · ").slice(1).join(", ")}` : ""}` : null,
   }));
 
   let loaded = $state(false);
@@ -174,8 +174,8 @@
     </span>
     {#if stack}
       <span class="stack" class:hidden-best={stack.hidden} aria-hidden="true" data-stack-kind={shot.stack?.kind}
-        title={stack.open ? `Close this ${kindName(shot).toLowerCase()} (S)` : `${kindName(shot)}: ${stack.text}. Show all ${stack.size} frames (S)${stack.hidden ? "; the suggested frame is inside" : ""}`}
-        onclick={(e) => { e.stopPropagation(); onexpand?.(); }}>{stack.open ? "−" : `${shot.stack?.kind === "burst" ? "" : kindName(shot) + " "}${stack.text}`}</span>
+        title={isMerged(shot) ? `${kindName(shot)}: one photo merged from the ${stack.size} frames the camera shot for it (Edit has its sliders)` : stack.open ? `Close this ${kindName(shot).toLowerCase()} (S)` : `${kindName(shot)}: ${stack.text}. Show all ${stack.size} frames (S)${stack.hidden ? "; the suggested frame is inside" : ""}`}
+        onclick={(e) => { e.stopPropagation(); if (!isMerged(shot)) onexpand?.(); }}>{isMerged(shot) ? `${kindName(shot)} ×${stack.size}` : stack.open ? "−" : `${shot.stack?.kind === "burst" ? "" : kindName(shot) + " "}${stack.text}`}</span>
     {/if}
   {/if}
   {#if pick}

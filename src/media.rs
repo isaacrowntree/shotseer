@@ -196,6 +196,8 @@ pub struct Item {
     /// The light the frame took in, in stops ([`Meta::exposure`]): a bracket that keeps the
     /// compensation at 0 and steps shutter and ISO (the A7 V's Shooting for HDR) steps this.
     pub exposure: Option<f64>,
+    /// One frame of a set the camera shot to be merged ([`Meta::multi_frame`]).
+    pub multi_frame: bool,
     /// Which camera body took it: make, model and serial number where the file has them (E-A7:
     /// each body's clock offset is kept by this name, `timeline`).
     pub body: Option<String>,
@@ -217,6 +219,7 @@ impl Item {
         let subsec_ms = meta.as_ref().and_then(|m| m.subsec_ms);
         let exposure_bias = meta.as_ref().and_then(|m| m.exposure_bias);
         let exposure = meta.as_ref().and_then(Meta::exposure);
+        let multi_frame = meta.as_ref().is_some_and(|m| m.multi_frame);
         let body = meta.as_ref().and_then(Meta::body);
         let export = match kind {
             Kind::Raw | Kind::Jpeg => meta.as_ref().is_some_and(Meta::is_export),
@@ -252,6 +255,7 @@ impl Item {
             subsec_ms,
             exposure_bias,
             exposure,
+            multi_frame,
             body,
         })
     }
@@ -301,6 +305,9 @@ pub struct Meta {
     /// Where it was taken: [latitude, longitude] in degrees (north and east positive), from the EXIF
     /// GPS block. A sidecar's location wins over it ([`crate::places::gps_of`]).
     pub gps: Option<[f64; 2]>,
+    /// One frame of a set the camera shot to be merged (Sony's maker-note tag 0x2025 non-zero: the
+    /// A7 V's Shooting for HDR and NR Shooting, 4, 8 or 16 RAWs at 30 fps; `merge`).
+    pub multi_frame: bool,
 }
 
 impl Meta {
@@ -431,6 +438,7 @@ pub fn read_meta(path: &Path) -> Option<Meta> {
         });
         m.serial = get(&exif, 0xA431).and_then(|e| t.ascii(&mut r, &e)).filter(|s| !s.trim().is_empty());
         m.offset_minutes = get(&exif, 0x9011).and_then(|e| t.ascii(&mut r, &e)).and_then(|s| parse_offset(&s));
+        m.multi_frame = get(&exif, 0x927C).is_some_and(|e| sony_multi_frame(&mut r, &t, &e));
     }
     if let Some(ptr) = get(&ifd0, 0x8825) {
         m.gps = read_gps_ifd(&mut r, &t, t.int(&ptr));
@@ -439,6 +447,20 @@ pub fn read_meta(path: &Path) -> Option<Meta> {
         m.taken = get(&ifd0, 0x0132).and_then(|e| t.ascii(&mut r, &e)).and_then(parse);
     }
     Some(m)
+}
+
+/// Sony's maker note (an IFD whose offsets are the file's, after a `SONY DSC \0\0\0` header on older
+/// bodies, straight away on newer ones such as the A7 V): tag 0x2025's first byte is 5 on every frame
+/// of the A7 V's Shooting for HDR and NR Shooting sets, 0 on other shots (seen on the owner's A7 V,
+/// firmware 1.00; undocumented, so any non-zero value counts).
+fn sony_multi_frame<R: Read + Seek>(r: &mut R, t: &Tiff, note: &Entry) -> bool {
+    let off = t.u32(note.val);
+    let mut head = [0u8; 12];
+    if note.count < 14 || r.seek(SeekFrom::Start(t.base + off as u64)).is_err() || r.read_exact(&mut head).is_err() {
+        return false;
+    }
+    let at = if head.starts_with(b"SONY DSC ") { off + 12 } else { off };
+    t.ifd(r, at).iter().find(|e| e.tag == 0x2025).is_some_and(|e| e.count == 4 && e.val[0] != 0)
 }
 
 /// The head of a file read by `craft-metadata` (see [`craft_meta`]); also the lens step's identity of such files.
@@ -481,6 +503,7 @@ fn craft_meta(path: &Path) -> Option<Meta> {
         offset_minutes: c.capture_time.as_ref().and_then(|d| d.offset_minutes).map(i32::from),
         serial: text(c.serial_number),
         gps: c.gps.and_then(|g| crate::places::valid([g.latitude, g.longitude])),
+        multi_frame: false,
     })
 }
 

@@ -699,26 +699,29 @@ impl Thumbs {
     /// (`rawdev`, ADR 0023), upright, cached by content and rung (and the develop's version) like
     /// every rung; a photo that isn't developed from raw gets its plain picture ([`Thumbs::get`]).
     /// The develop view's WebGL renders the edit on it, so it matches the export.
-    pub fn get_developed(&self, path: &Path, w: u32) -> Option<(Arc<Vec<u8>>, Source)> {
+    /// `merge`: a merged set's sliders (`rawdev::merge`, the address's `&mg=`); a frame of a set is
+    /// developed as the set merged, with its defaults when there are none.
+    pub fn get_developed(&self, path: &Path, w: u32, merge: Option<crate::rawdev::merge::Params>) -> Option<(Arc<Vec<u8>>, Source)> {
         if !crate::rawdev::develops(path) {
             return self.get(path, w);
         }
-        self.developed(path, w, false).or_else(|| self.get(path, w))
+        self.developed(path, w, false, merge).or_else(|| self.get(path, w))
     }
 
     /// The HDR gain plane of [`Thumbs::get_developed`]'s picture (ADR 0029): same rung, upright, an
     /// 8-bit grey PNG of `rawdev`'s codes ([`crate::rawdev::gain_of`]), cached beside it; None for a
     /// photo that isn't developed from raw (no HDR to show).
-    pub fn get_developed_gain(&self, path: &Path, w: u32) -> Option<(Arc<Vec<u8>>, Source)> {
+    pub fn get_developed_gain(&self, path: &Path, w: u32, merge: Option<crate::rawdev::merge::Params>) -> Option<(Arc<Vec<u8>>, Source)> {
         if !crate::rawdev::develops(path) {
             return None;
         }
-        self.developed(path, w, true)
+        self.developed(path, w, true, merge)
     }
 
     /// The develop (`gain` false: its picture, JPEG; true: its gain plane, PNG), from memory, disk, or
     /// developed now (both kept, so asking for the other one next costs nothing).
-    fn developed(&self, path: &Path, w: u32, gain: bool) -> Option<(Arc<Vec<u8>>, Source)> {
+    fn developed(&self, path: &Path, w: u32, gain: bool, merge: Option<crate::rawdev::merge::Params>) -> Option<(Arc<Vec<u8>>, Source)> {
+        let merge = merge.unwrap_or_default();
         let rung = rung_for(w);
         let px = match rung {
             Rung::Px(r) => r,
@@ -727,7 +730,10 @@ impl Thumbs {
         let fp = self.fps.key(path)?;
         let key = |g: bool| {
             let tag = if g { "g" } else { "" };
-            blake3::hash(format!("t5|d{}{tag}|{fp}|{px}", crate::rawdev::VERSION).as_bytes()).to_hex()[..32].to_string()
+            // A merged set's sliders change the picture (they key it only when moved: other photos'
+            // keys stay as they were).
+            let mg = if merge == Default::default() { String::new() } else { format!("|mg{}", merge.query()) };
+            blake3::hash(format!("t5|d{}{tag}|{fp}|{px}{mg}", crate::rawdev::VERSION).as_bytes()).to_hex()[..32].to_string()
         };
         let name = key(gain);
         if let Some(b) = self.mem.get(&name) {
@@ -742,7 +748,7 @@ impl Thumbs {
         }
         // It failed just now (remembered by `rawdev`): the caller serves the plain picture, nothing
         // is cached as developed.
-        let d = crate::develop::decode_for_render(path, px).filter(|d| d.developed)?;
+        let d = crate::develop::decode_base(path, px, crate::develop::Base::Merged(merge)).filter(|d| d.developed)?;
         let picture = preview::encode_jpeg(&preview::orient(d.image, d.orientation), 92)?;
         let plane = d.gain.and_then(|g| {
             let mut out = Vec::new();

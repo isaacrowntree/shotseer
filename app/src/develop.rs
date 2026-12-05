@@ -67,7 +67,7 @@ pub(crate) async fn develop_preview(path: String, edit: siftshot::develop::Edit,
                     c[c.len() - 1].1.clone()
                 }
                 None => {
-                    let base = edit.profile.base(siftshot::develop::Base::Best);
+                    let base = edit.base(siftshot::develop::Base::Best);
                     let d = siftshot::develop::decode_base(&local, max.clamp(400, 2400), base).ok_or("Couldn't read this photo")?;
                     if c.len() >= DEV_CACHE_PHOTOS {
                         c.remove(0);

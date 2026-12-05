@@ -374,6 +374,8 @@ fn noun(kind: StackKind) -> &'static str {
     match kind {
         StackKind::Burst => "burst",
         StackKind::Bracket => "bracket",
+        StackKind::Hdr => "HDR set",
+        StackKind::Nr => "NR set",
         StackKind::Manual | StackKind::Tool => "stack",
     }
 }
@@ -575,6 +577,9 @@ pub fn analyse_groups(signals: &[Option<Signals>], groups: &[Group], o: &Options
             for &j in g {
                 verdicts[j].reasons.push(match kind {
                     StackKind::Bracket => format!("one of a bracket of {}: kept together, no best frame", g.len()),
+                    StackKind::Hdr | StackKind::Nr => {
+                        format!("one of {} frames merged into one photo: kept together, no best frame", g.len())
+                    }
                     _ => "made by a tool from its stack's original: kept together, no best frame".into(),
                 });
             }

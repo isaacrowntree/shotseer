@@ -1,0 +1,741 @@
+//! Sets the camera shot to be merged (the A7 V's Shooting for HDR and NR Shooting: 4, 8 or 16 RAWs at
+//! 30 fps, marked in Sony's maker note, [`crate::media::Meta::multi_frame`]) developed as one photo.
+//!
+//! The frames are merged on their sensor data, before the develop: each one lined up on the reference
+//! frame (a shift per 64 px tile, in whole 2×2 quads so the colour pattern stays in step, found coarse to
+//! fine on a picture of the quads' brightness), then every sample averaged with its matches, each frame
+//! weighted by the light it took in, a frame's quad left out where it clipped or where it differs from the
+//! reference by more than its noise (something moved: a ghost). An NR set averages frames of one
+//! exposure (four frames: half the noise). An HDR set's frames are brought to the reference's exposure
+//! first, so the highlights come from the darker frames and the shadows from the brighter, then the range
+//! above the reference's white is rolled into it ([`Params::highlights`]) and the shadows lifted as asked
+//! ([`Params::shadows`]). The result is a [`Mosaic`] like any raw's, developed with the reference frame's
+//! camera match, so a merged set looks like the camera's picture of its reference, with more in it.
+//!
+//! The reference: an NR set's first frame; an HDR set's middle exposure (the A7 V shoots −2, 0, +2, 0 EV:
+//! a 0 EV frame). The stack's top (the edit's key) is its first frame either way.
+
+use super::sensor::{self, Mosaic};
+use crate::stacks::Kind;
+use rayon::prelude::*;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+/// A set to merge, its frames in shot order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Set {
+    pub kind: Kind,
+    pub frames: Vec<PathBuf>,
+    /// The frame the others are lined up on and brought to (its exposure, its camera match).
+    pub reference: usize,
+    /// Each frame's light against the reference's, in stops (an HDR set's −2, 0, +2, 0).
+    pub stops: Vec<f64>,
+}
+
+/// The merge's sliders (Edit's Merge section), −100…100, 0 Siftshot's default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Params {
+    /// Ghosting: how strictly a frame is left out where something moved (+ stricter, − more lenient).
+    pub ghost: i16,
+    /// NR: below 0 the other frames count for less (−100: the reference alone); above 0 the develop's
+    /// colour noise reduction reaches further.
+    pub smooth: i16,
+    /// HDR: how much of the range above the reference's white is rolled into the picture (+ more, −
+    /// less: −100 clips at the reference's white).
+    pub highlights: i16,
+    /// HDR: lift the shadows (up to a stop at black) or deepen them.
+    pub shadows: i16,
+}
+
+impl Params {
+    /// The edit's Merge sliders.
+    pub fn of(e: &crate::develop::Edit) -> Params {
+        let v = |x: f32| x.clamp(-100.0, 100.0).round() as i16;
+        Params { ghost: v(e.merge_ghost), smooth: v(e.merge_smooth), highlights: v(e.merge_highlights), shadows: v(e.merge_shadows) }
+    }
+
+    /// For a `thumb://` address (`&mg=`): the four values, comma separated.
+    pub fn query(&self) -> String {
+        format!("{},{},{},{}", self.ghost, self.smooth, self.highlights, self.shadows)
+    }
+
+    pub fn parse(s: &str) -> Option<Params> {
+        let v: Vec<i16> = s.split(',').map(|x| x.trim().parse::<i16>().ok().map(|v| v.clamp(-100, 100))).collect::<Option<_>>()?;
+        let [ghost, smooth, highlights, shadows] = v[..] else { return None };
+        Some(Params { ghost, smooth, highlights, shadows })
+    }
+
+    /// The develop's colour noise reduction radius for a set: the develop's own, reaching further with
+    /// Smoothness above 0 (an NR set's).
+    pub fn chroma(&self, base: usize) -> usize {
+        base + (self.smooth.max(0) as usize).div_ceil(50)
+    }
+}
+
+/// The frames a set's number may be away from a frame's: 16 frames a set.
+const NEAR: i64 = 16;
+
+/// The set `path` is a frame of: the frames beside it in its folder (by number, same name and extension)
+/// the camera marked too, of the same body, chained at most [`crate::stacks::BURST_GAP_MS`] apart, as
+/// the library's stacks find them. None for a photo that isn't one, or a set of one.
+pub fn set_of(path: &Path) -> Option<Set> {
+    let item = crate::media::Item::from_path(path).filter(|i| i.multi_frame)?;
+    let dir = path.parent()?;
+    let stem = path.file_stem()?.to_str()?;
+    let ext = path.extension()?.to_str()?;
+    let digits = stem.chars().rev().take_while(char::is_ascii_digit).count();
+    let (prefix, num) = stem.split_at(stem.len() - digits);
+    let n: i64 = num.parse().ok()?;
+    let ms = |i: &crate::media::Item| i.taken.and_utc().timestamp_millis() + i.subsec_ms.unwrap_or(0) as i64;
+    let mut near: Vec<(i64, crate::media::Item)> = ((n - NEAR).max(0)..=n + NEAR)
+        .filter_map(|k| {
+            let p = if k == n { path.to_path_buf() } else { dir.join(format!("{prefix}{k:0digits$}.{ext}")) };
+            let i = if k == n { item.clone() } else { crate::media::Item::from_path(&p)? };
+            (i.multi_frame && i.body == item.body).then(|| (ms(&i), i))
+        })
+        .collect();
+    near.sort_by_key(|(t, _)| *t);
+    let at = near.iter().position(|(_, i)| i.path == path)?;
+    let (mut lo, mut hi) = (at, at);
+    while lo > 0 && near[lo].0 - near[lo - 1].0 <= crate::stacks::BURST_GAP_MS {
+        lo -= 1;
+    }
+    while hi + 1 < near.len() && near[hi + 1].0 - near[hi].0 <= crate::stacks::BURST_GAP_MS {
+        hi += 1;
+    }
+    let run = &near[lo..=hi];
+    if run.len() < 2 {
+        return None;
+    }
+    let hdr = crate::stacks::is_bracket(run.iter().map(|(_, i)| (i.exposure_bias, i.exposure)));
+    let light: Vec<f64> = run.iter().map(|(_, i)| i.exposure.unwrap_or(0.0)).collect();
+    let reference = if hdr {
+        let mut order: Vec<usize> = (0..run.len()).collect();
+        order.sort_by(|&a, &b| light[a].total_cmp(&light[b]).then(a.cmp(&b)));
+        order[(run.len() - 1) / 2]
+    } else {
+        0
+    };
+    Some(Set {
+        kind: if hdr { Kind::Hdr } else { Kind::Nr },
+        frames: run.iter().map(|(_, i)| i.path.clone()).collect(),
+        reference,
+        stops: light.iter().map(|l| l - light[reference]).collect(),
+    })
+}
+
+/// A frame's sample, levelled: 0 at black, 1 at its white (not white balanced).
+fn level(m: &Mosaic, x: usize, y: usize) -> f32 {
+    let v = m.data[(m.oy + y) * m.stride + m.ox + x] as f32;
+    ((v - m.black[y & 1][x & 1]) / (m.white - m.black[y & 1][x & 1]).max(1.0)).max(0.0)
+}
+
+/// Where a frame's sample counts as clipped (levelled).
+const CLIP: f32 = 0.97;
+
+/// A frame's quads (2×2) as one brightness each, levelled and brought to the reference's exposure by
+/// `scale`, and whether any of its samples clipped.
+fn quads(m: &Mosaic, scale: f32) -> (Vec<f32>, Vec<bool>, usize, usize) {
+    let (qw, qh) = (m.w / 2, m.h / 2);
+    let mut q = vec![0f32; qw * qh];
+    let mut clipped = vec![false; qw * qh];
+    q.par_chunks_mut(qw).zip(clipped.par_chunks_mut(qw)).enumerate().for_each(|(qy, (row, crow))| {
+        for qx in 0..qw {
+            let s =
+                [level(m, 2 * qx, 2 * qy), level(m, 2 * qx + 1, 2 * qy), level(m, 2 * qx, 2 * qy + 1), level(m, 2 * qx + 1, 2 * qy + 1)];
+            row[qx] = s.iter().sum::<f32>() / 4.0 * scale;
+            crow[qx] = s.iter().any(|&v| v >= CLIP);
+        }
+    });
+    (q, clipped, qw, qh)
+}
+
+/// A picture `f` times smaller (box), for the coarse search.
+fn shrink(a: &[f32], w: usize, h: usize, f: usize) -> (Vec<f32>, usize, usize) {
+    let (sw, sh) = (w / f, h / f);
+    let out: Vec<f32> = (0..sw * sh)
+        .into_par_iter()
+        .map(|i| {
+            let (x, y) = (i % sw * f, i / sw * f);
+            let mut s = 0.0;
+            for yy in y..y + f {
+                s += a[yy * w + x..yy * w + x + f].iter().sum::<f32>();
+            }
+            s / (f * f) as f32
+        })
+        .collect();
+    (out, sw, sh)
+}
+
+/// Mean absolute difference of `b` moved by (dx, dy) against `a` over the window [x0, x1) × [y0, y1),
+/// where both are in the picture.
+#[allow(clippy::too_many_arguments)]
+fn cost(a: &[f32], b: &[f32], w: usize, h: usize, (x0, y0, x1, y1): (usize, usize, usize, usize), dx: isize, dy: isize) -> f32 {
+    let (mut s, mut n) = (0f32, 0u32);
+    for y in y0..y1 {
+        let yy = y as isize + dy;
+        if yy < 0 || yy >= h as isize {
+            continue;
+        }
+        for x in x0..x1 {
+            let xx = x as isize + dx;
+            if xx < 0 || xx >= w as isize {
+                continue;
+            }
+            s += (a[y * w + x] - b[yy as usize * w + xx as usize]).abs();
+            n += 1;
+        }
+    }
+    if n * 2 < ((x1 - x0) * (y1 - y0)) as u32 { f32::INFINITY } else { s / n as f32 }
+}
+
+/// The best move of `b` onto `a` in the window, ±`r` around `(px, py)`, a small cost for moving away
+/// from it (flat areas keep what the coarser level found).
+#[allow(clippy::too_many_arguments)]
+fn search(
+    a: &[f32],
+    b: &[f32],
+    w: usize,
+    h: usize,
+    win: (usize, usize, usize, usize),
+    (px, py): (isize, isize),
+    r: isize,
+) -> (isize, isize) {
+    let mut best = (f32::INFINITY, (px, py));
+    for dy in py - r..=py + r {
+        for dx in px - r..=px + r {
+            let c = cost(a, b, w, h, win, dx, dy) * (1.0 + 0.01 * ((dx - px).abs() + (dy - py).abs()) as f32);
+            if c < best.0 {
+                best = (c, (dx, dy));
+            }
+        }
+    }
+    best.1
+}
+
+/// Quads a tile is wide (64 px).
+const TILE: usize = 32;
+
+/// Each tile's move of a frame onto the reference, in quads, coarse to fine: the whole frame at 1/16
+/// (±6: ±96 px, more than a hand moves in a 30 fps set), then each tile at 1/4 (±2 around it) and in quads (±2), then the part of a quad by a parabola
+/// through the best cost and its neighbours (handheld frames move by fractions of a quad). `a`, `b`:
+/// the quads' brightness, square-rooted and held below the clip (noise even, clipped areas alike).
+type Moves = (Vec<(isize, isize)>, Vec<(f32, f32)>, usize, usize);
+
+fn align(a: &[f32], b: &[f32], w: usize, h: usize) -> Moves {
+    let (a4, w4, h4) = shrink(a, w, h, 4);
+    let (b4, _, _) = shrink(b, w, h, 4);
+    let (a16, w16, h16) = shrink(&a4, w4, h4, 4);
+    let (b16, _, _) = shrink(&b4, w4, h4, 4);
+    let g = search(&a16, &b16, w16, h16, (w16 / 8, h16 / 8, w16 * 7 / 8, h16 * 7 / 8), (0, 0), 6);
+    let (tw, th) = (w.div_ceil(TILE), h.div_ceil(TILE));
+    let shifts = (0..tw * th)
+        .into_par_iter()
+        .map(|t| {
+            let (tx, ty) = (t % tw * TILE, t / tw * TILE);
+            let t4 = (tx / 4, ty / 4, ((tx + TILE) / 4).min(w4), ((ty + TILE) / 4).min(h4));
+            let s4 = search(&a4, &b4, w4, h4, t4, (g.0 * 4, g.1 * 4), 2);
+            let t1 = (tx, ty, (tx + TILE).min(w), (ty + TILE).min(h));
+            let (dx, dy) = search(a, b, w, h, t1, (s4.0 * 4, s4.1 * 4), 2);
+            let c = |x: isize, y: isize| cost(a, b, w, h, t1, x, y);
+            let sub = |m: f32, c: f32, p: f32| {
+                let d = m + p - 2.0 * c;
+                if d > 0.0 && m.is_finite() && p.is_finite() { (0.5 * (m - p) / d).clamp(-0.5, 0.5) } else { 0.0 }
+            };
+            let c0 = c(dx, dy);
+            ((dx, dy), (sub(c(dx - 1, dy), c0, c(dx + 1, dy)), sub(c(dx, dy - 1), c0, c(dx, dy + 1))))
+        })
+        .collect::<Vec<_>>();
+    let (whole, part) = shifts.into_iter().unzip();
+    (whole, part, tw, th)
+}
+
+/// The merged set: levelled samples (1 = the reference's white) of the reference frame's crop, and the
+/// reference's mosaic (its pattern, white balance and size).
+struct Merged {
+    key: (Vec<PathBuf>, i16, i16),
+    values: Arc<Vec<f32>>,
+    /// Quads every frame clipped (only the reference's clipped value is left): white.
+    blown: Vec<bool>,
+    w: usize,
+    h: usize,
+    cfa: [[u8; 2]; 2],
+    wb: [f32; 3],
+}
+
+/// The last merge, so the Edit view's sliders and the export that follows don't merge again.
+static LAST: Mutex<Option<Arc<Merged>>> = Mutex::new(None);
+
+/// Merge a set's frames on their sensor data (see the module's notes): None when the reference can't
+/// be read (the develop falls back to the reference's own picture). Frames of another size or pattern
+/// are left out.
+fn merged(set: &Set, p: Params) -> Option<Arc<Merged>> {
+    let key = (set.frames.clone(), p.ghost, p.smooth.min(0));
+    if let Some(m) = LAST.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|m| m.key == key) {
+        return Some(m.clone());
+    }
+    let t = std::time::Instant::now();
+    let m = Arc::new(combine(set, p, key, &|i| sensor::read(&set.frames[i]))?);
+    tracing::info!("merged {} frames ({:?}) in {:.1} s", set.frames.len(), set.kind, t.elapsed().as_secs_f32());
+    *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some(m.clone());
+    Some(m)
+}
+
+/// [`merged`]'s work, each frame's mosaic from `read` (its index in the set).
+fn combine(set: &Set, p: Params, key: (Vec<PathBuf>, i16, i16), read: &(dyn Fn(usize) -> Option<Mosaic> + Sync)) -> Option<Merged> {
+    let r = read(set.reference).filter(|m| !m.rgb)?;
+    let (w, h) = (r.w & !1, r.h & !1);
+    let (rq, rclip, qw, qh) = quads(&r, 1.0);
+    // Square roots, held below the clip of whichever frame clips first: even noise, clipped areas alike.
+    let rooted = |q: &[f32], limit: f32| -> Vec<f32> { q.par_iter().map(|v| v.min(limit).sqrt()).collect() };
+    // The reference counts fully; another frame by the light it took in (more light, less noise), less
+    // with Smoothness below 0.
+    let others = 1.0 + p.smooth.min(0) as f32 / 100.0;
+    let mut num: Vec<f32> = vec![0.0; w * h];
+    let mut den: Vec<f32> = vec![0.0; w * h];
+    // A frame's sample at (sx, sy) moved by (fx, fy) quads (−½…½): its colour's own grid (every
+    // second sample) interpolated, so the pattern stays in step.
+    let at = |m: &Mosaic, sx: isize, sy: isize, fx: f32, fy: f32| -> Option<f32> {
+        let (x0, ax) = if fx >= 0.0 { (sx, fx) } else { (sx - 2, 1.0 + fx) };
+        let (y0, ay) = if fy >= 0.0 { (sy, fy) } else { (sy - 2, 1.0 + fy) };
+        if x0 < 0 || y0 < 0 || x0 as usize + 2 >= w || y0 as usize + 2 >= h {
+            return None;
+        }
+        let (x0, y0) = (x0 as usize, y0 as usize);
+        let top = level(m, x0, y0) * (1.0 - ax) + level(m, x0 + 2, y0) * ax;
+        let bottom = level(m, x0, y0 + 2) * (1.0 - ax) + level(m, x0 + 2, y0 + 2) * ax;
+        Some(top * (1.0 - ay) + bottom * ay)
+    };
+    type Weight<'a> = &'a (dyn Fn(usize, usize) -> Option<(f32, isize, isize, f32, f32)> + Sync);
+    let add = |num: &mut [f32], den: &mut [f32], m: &Mosaic, scale: f32, weight: Weight| {
+        num.par_chunks_mut(w).zip(den.par_chunks_mut(w)).enumerate().for_each(|(y, (nr, dr))| {
+            for x in 0..w {
+                if let Some((wt, sx, sy, fx, fy)) = weight(x, y)
+                    && wt > 0.0
+                    && let Some(v) = at(m, sx, sy, fx, fy)
+                {
+                    nr[x] += wt * v * scale;
+                    dr[x] += wt;
+                }
+            }
+        });
+    };
+    // The reference: a clipped quad counts for almost nothing, so another frame's light wins there.
+    add(&mut num, &mut den, &r, 1.0, &|x, y| {
+        let q = (y / 2).min(qh - 1) * qw + (x / 2).min(qw - 1);
+        Some((if rclip[q] { 1e-4 } else { 1.0 }, x as isize, y as isize, 0.0, 0.0))
+    });
+    let k = 2.5 * 2f32.powf(-(p.ghost as f32) / 50.0);
+    for (i, f) in set.frames.iter().enumerate() {
+        if i == set.reference || others <= 0.0 {
+            continue;
+        }
+        let Some(m) = read(i).filter(|m| !m.rgb && (m.w & !1, m.h & !1) == (w, h) && m.cfa == r.cfa) else {
+            tracing::warn!("merge: {} isn't a frame of the same size and pattern: left out", f.display());
+            continue;
+        };
+        // Levelled values times `scale` are in the reference's units.
+        let scale = 2f32.powf(-set.stops[i] as f32);
+        let (fq, fclip, _, _) = quads(&m, scale);
+        let limit = CLIP * scale.min(1.0);
+        let (a, b) = (rooted(&rq, limit), rooted(&fq, limit));
+        let (shifts, parts, tw, _) = align(&a, &b, qw, qh);
+        let shift = |qx: usize, qy: usize| shifts[(qy / TILE) * tw + qx / TILE];
+        // How far each quad is from the reference, smoothed over 3×3 quads, against the noise of the
+        // pair at that brightness (the median over the frame, by eight brightness bands: most of it held
+        // still).
+        let diff: Vec<f32> = (0..qw * qh)
+            .into_par_iter()
+            .map(|q| {
+                let (qx, qy) = (q % qw, q / qw);
+                let (dx, dy) = shift(qx, qy);
+                let (sx, sy) = (qx as isize + dx, qy as isize + dy);
+                if sx < 0 || sy < 0 || sx >= qw as isize || sy >= qh as isize {
+                    return f32::INFINITY;
+                }
+                (a[q] - b[sy as usize * qw + sx as usize]).abs()
+            })
+            .collect();
+        let smooth: Vec<f32> = (0..qw * qh)
+            .into_par_iter()
+            .map(|q| {
+                let (qx, qy) = (q % qw, q / qw);
+                let mut s = 0.0;
+                for yy in qy.saturating_sub(1)..=(qy + 1).min(qh - 1) {
+                    for xx in qx.saturating_sub(1)..=(qx + 1).min(qw - 1) {
+                        s += diff[yy * qw + xx];
+                    }
+                }
+                s / 9.0
+            })
+            .collect();
+        let band = |q: usize| ((a[q] / limit.sqrt()).clamp(0.0, 0.999) * 8.0) as usize;
+        let mut bands: Vec<Vec<f32>> = vec![vec![]; 8];
+        for q in (0..qw * qh).step_by(7) {
+            if smooth[q].is_finite() && !rclip[q] {
+                bands[band(q)].push(smooth[q]);
+            }
+        }
+        let all_median = median(bands.iter().flatten().copied().collect()).unwrap_or(0.01);
+        let noise: Vec<f32> =
+            bands.into_iter().map(|b| if b.len() >= 64 { median(b).unwrap_or(all_median) } else { all_median }.max(1e-4)).collect();
+        let weight: Vec<f32> = (0..qw * qh)
+            .into_par_iter()
+            .map(|q| {
+                let (qx, qy) = (q % qw, q / qw);
+                let (dx, dy) = shift(qx, qy);
+                let (sx, sy) = ((qx as isize + dx) as usize, (qy as isize + dy) as usize);
+                if !smooth[q].is_finite() || fclip[sy * qw + sx] {
+                    return 0.0;
+                }
+                // Where the reference clipped there's nothing to compare: the frame's light is taken.
+                let still = if rclip[q] { 1.0 } else { (2.0 - smooth[q] / (k * noise[band(q)])).clamp(0.0, 1.0) };
+                still * others / scale
+            })
+            .collect();
+        // A quad next to a ghost is left out too (its edge moved).
+        let weight: Vec<f32> = (0..qw * qh)
+            .into_par_iter()
+            .map(|q| {
+                let (qx, qy) = (q % qw, q / qw);
+                let mut m = weight[q];
+                for yy in qy.saturating_sub(1)..=(qy + 1).min(qh - 1) {
+                    for xx in qx.saturating_sub(1)..=(qx + 1).min(qw - 1) {
+                        m = m.min(weight[yy * qw + xx].max(weight[q] * 0.5));
+                    }
+                }
+                m
+            })
+            .collect();
+        add(&mut num, &mut den, &m, scale, &|x, y| {
+            let (qx, qy) = ((x / 2).min(qw - 1), (y / 2).min(qh - 1));
+            let (dx, dy) = shift(qx, qy);
+            let (fx, fy) = parts[(qy / TILE) * tw + qx / TILE];
+            Some((weight[qy * qw + qx], x as isize + 2 * dx, y as isize + 2 * dy, fx, fy))
+        });
+        tracing::debug!("merge: {} lined up ({:+.1} stops)", f.display(), set.stops[i]);
+    }
+    let values: Vec<f32> = num.par_iter().zip(&den).map(|(n, d)| if *d > 0.0 { n / d } else { 0.0 }).collect();
+    let blown: Vec<bool> = (0..qw * qh)
+        .into_par_iter()
+        .map(|q| (0..4).map(|k| den[(2 * (q / qw) + k / 2) * w + 2 * (q % qw) + k % 2]).sum::<f32>() < 1e-3)
+        .collect();
+    Some(Merged { key, values: Arc::new(values), blown, w, h, cfa: r.cfa, wb: r.wb })
+}
+
+fn median(mut v: Vec<f32>) -> Option<f32> {
+    if v.is_empty() {
+        return None;
+    }
+    let mid = v.len() / 2;
+    Some(*v.select_nth_unstable_by(mid, f32::total_cmp).1)
+}
+
+/// The merged set as a mosaic for the develop: an HDR set's range above the reference's white rolled
+/// into it and its shadows lifted, per quad (one gain for its four samples, so colours keep their hue).
+pub fn mosaic(set: &Set, p: Params) -> Option<Mosaic> {
+    Some(mosaic_of(set, &*merged(set, p)?, p))
+}
+
+fn mosaic_of(set: &Set, m: &Merged, p: Params) -> Mosaic {
+    let (w, h) = (m.w, m.h);
+    let wb = |x: usize, y: usize| m.wb[m.cfa[y & 1][x & 1] as usize];
+    let v = &m.values;
+    // The brightest the merge holds, white balanced (a quad's largest sample).
+    let quad_max = |x: usize, y: usize| (0..4).map(|k| v[(y + k / 2) * w + x + k % 2] * wb(x + k % 2, y + k / 2)).fold(0.0, f32::max);
+    let hdr = set.kind == Kind::Hdr;
+    let top = if hdr {
+        let maxes: Vec<f32> = (0..h / 2)
+            .into_par_iter()
+            .map(|qy| (0..w / 2).filter(|&qx| !m.blown[qy * (w / 2) + qx]).map(|qx| quad_max(2 * qx, 2 * qy)).fold(0.0, f32::max))
+            .collect();
+        // A few hot pixels don't set the range: the 99.99th percentile of rows' brightest.
+        let mut s = maxes;
+        s.sort_by(f32::total_cmp);
+        s[(s.len() as f32 * 0.995) as usize].max(1.0)
+    } else {
+        1.0
+    };
+    // Highlights: where the roll-off starts (0 → 0.5 of the white; +100 → 0.25; −100 → none: clipped).
+    let knee = if p.highlights <= -100 { 1.0 } else { (0.5 * 2f32.powf(-(p.highlights as f32) / 100.0)).min(0.999) };
+    let roll = |y: f32| -> f32 {
+        if top <= 1.0 || y <= knee || knee >= 1.0 {
+            return y.min(1.0);
+        }
+        let t = (y - knee) / (top - knee);
+        let a = 3.0;
+        knee + (1.0 - knee) * (1.0 - (-a * t).exp()) / (1.0 - (-a).exp())
+    };
+    let lift = p.shadows as f32 / 100.0;
+    let mut data = vec![0u16; w * h];
+    data.par_chunks_mut(2 * w).enumerate().for_each(|(qy, rows)| {
+        let y = 2 * qy;
+        for qx in 0..w / 2 {
+            let x = 2 * qx;
+            // The quad's colour, white balanced: its red, its greens' mean, its blue.
+            let (mut c, mut n) = ([0f32; 3], [0f32; 3]);
+            for k in 0..4 {
+                let (xx, yy) = (x + k % 2, y + k / 2);
+                let ch = m.cfa[yy & 1][xx & 1] as usize;
+                c[ch] += v[yy * w + xx] * m.wb[ch];
+                n[ch] += 1.0;
+            }
+            let c = [0, 1, 2].map(|i| if n[i] > 0.0 { c[i] / n[i] } else { 0.0 });
+            let blown = hdr && m.blown[qy * (w / 2) + qx];
+            let mx = c[0].max(c[1]).max(c[2]);
+            let luma = (c[0] + 2.0 * c[1] + c[2]) / 4.0;
+            let mut out = c;
+            if blown {
+                // No frame caught it: white, as the develop shows a clipped sensor.
+                out = [1.0; 3];
+            } else if hdr && mx > knee && top > 1.0 && knee < 1.0 {
+                // Rolled into the picture, and the colour faded towards neutral as it is (the camera's
+                // shoulder does the same: light the reference clipped comes in near white, not as a
+                // colour the camera never showed).
+                let g = roll(mx) / mx;
+                let fade = 1.0 - ((mx - knee) / (top - knee)).clamp(0.0, 1.0).sqrt();
+                out = c.map(|v| (luma + (v - luma) * fade) * g);
+            } else if hdr {
+                out = c.map(|v| v.min(1.0));
+            }
+            if hdr && lift != 0.0 && !blown {
+                let l = (out[0] + 2.0 * out[1] + out[2]) / 4.0;
+                let s = (1.0 - l.max(0.0) / 0.18).clamp(0.0, 1.0);
+                let g = 2f32.powf(lift * s * s);
+                out = out.map(|v| v * g);
+            }
+            for k in 0..4 {
+                let (xx, yy) = (x + k % 2, y + k / 2);
+                let ch = m.cfa[yy & 1][xx & 1] as usize;
+                let level = if blown {
+                    1.0 / m.wb[ch]
+                } else if c[ch] > 0.0 {
+                    v[yy * w + xx] * out[ch] / c[ch]
+                } else {
+                    v[yy * w + xx]
+                };
+                rows[(yy - y) * w + xx] = (level * 65535.0).round().clamp(0.0, 65535.0) as u16;
+            }
+        }
+    });
+    Mosaic { data, stride: w, ox: 0, oy: 0, w, h, black: [[0.0; 2]; 2], white: 65535.0, cfa: m.cfa, wb: m.wb, rgb: false }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A smooth scene with detail, `w`×`h` levelled (0…1, may pass 1 for an HDR scene), shifted by
+    /// (dx, dy) px.
+    fn scene(x: f32, y: f32) -> f32 {
+        // Value noise (nothing repeats) at two scales, and a bright light.
+        let cell = |x: f32, y: f32, s: f32, seed: u32| {
+            let (cx, cy) = ((x / s).floor(), (y / s).floor());
+            let (fx, fy) = (x / s - cx, y / s - cy);
+            let v = |i: f32, j: f32| (noise(((cx + i) as i64 * 7919 + (cy + j) as i64 * 104729).unsigned_abs() as usize, seed) + 1.0) / 2.0;
+            let top = v(0.0, 0.0) * (1.0 - fx) + v(1.0, 0.0) * fx;
+            let bottom = v(0.0, 1.0) * (1.0 - fx) + v(1.0, 1.0) * fx;
+            top * (1.0 - fy) + bottom * fy
+        };
+        0.05 + 0.3 * cell(x, y, 23.0, 5) + 0.15 * cell(x, y, 7.0, 9) + if (x - 300.0).hypot(y - 200.0) < 30.0 { 2.5 } else { 0.0 }
+    }
+
+    fn noise(i: usize, seed: u32) -> f32 {
+        let mut s = (i as u32).wrapping_mul(2654435761) ^ seed.wrapping_mul(97);
+        s ^= s >> 13;
+        s = s.wrapping_mul(1274126177);
+        ((s >> 8) as f32 / (1 << 24) as f32 - 0.5) * 2.0
+    }
+
+    fn frame(w: usize, h: usize, dx: f32, dy: f32, gain: f32, sigma: f32, seed: u32) -> Mosaic {
+        let (black, white) = (512.0f32, 16383.0f32);
+        let data = (0..w * h)
+            .map(|i| {
+                let (x, y) = ((i % w) as f32 - dx, (i / w) as f32 - dy);
+                let v = (scene(x, y) * gain + sigma * noise(i, seed)).clamp(0.0, 1.0);
+                (black + v * (white - black)).round() as u16
+            })
+            .collect();
+        Mosaic { data, stride: w, ox: 0, oy: 0, w, h, black: [[black; 2]; 2], white, cfa: [[0, 1], [1, 2]], wb: [1.0; 3], rgb: false }
+    }
+
+    #[test]
+    fn lines_up_moved_frames() {
+        let (w, h) = (1024, 768);
+        let a = frame(w, h, 0.0, 0.0, 0.3, 0.0, 1);
+        let b = frame(w, h, 6.0, -4.0, 0.3, 0.0, 2);
+        let (qa, _, qw, qh) = quads(&a, 1.0);
+        let (qb, _, _, _) = quads(&b, 1.0);
+        let r = |q: &[f32]| q.iter().map(|v| v.sqrt()).collect::<Vec<_>>();
+        let (s, _, _, _) = align(&r(&qa), &r(&qb), qw, qh);
+        let right = s.iter().filter(|&&d| d == (3, -2)).count();
+        assert!(right * 10 >= s.len() * 9, "most tiles find the move (3, −2) quads: {right} of {}: {:?}", s.len(), &s[..8]);
+    }
+
+    /// Four frames of one scene, each moved a little and noisy: the merge has about half the noise of one.
+    #[test]
+    fn nr_halves_the_noise() {
+        let (w, h) = (512, 384);
+        let moves = [(0.0, 0.0), (4.0, 2.0), (-2.0, 6.0), (6.0, -4.0)];
+        let set =
+            Set { kind: Kind::Nr, frames: (0..4).map(|i| PathBuf::from(format!("f{i}"))).collect(), reference: 0, stops: vec![0.0; 4] };
+        let read = |i: usize| Some(frame(w, h, moves[i].0, moves[i].1, 0.5, 0.04, i as u32 + 1));
+        let m = combine(&set, Params::default(), (vec![], 0, 0), &read).unwrap();
+        let one = Params { smooth: -100, ..Default::default() };
+        let alone = combine(&set, one, (vec![], 0, 0), &read).unwrap();
+        // The error against the clean scene, away from the edges and the light.
+        let err = |v: &[f32]| {
+            let mut s = 0f64;
+            let mut n = 0;
+            for y in 40..h - 40 {
+                for x in 40..w - 40 {
+                    if (x as f32 - 300.0).hypot(y as f32 - 200.0) > 40.0 {
+                        let d = v[y * w + x] - (scene(x as f32, y as f32) * 0.5).min(1.0);
+                        s += (d * d) as f64;
+                        n += 1;
+                    }
+                }
+            }
+            (s / n as f64).sqrt()
+        };
+        let (a, b) = (err(&alone.values), err(&m.values));
+        assert!(b < a * 0.65, "merged {b:.4} against one frame's {a:.4}");
+    }
+
+    /// An exposure-stepped set: what the reference clipped comes from the darker frame, at its level.
+    #[test]
+    fn hdr_takes_the_light_the_reference_clipped() {
+        let (w, h) = (512, 384);
+        let set = Set {
+            kind: Kind::Hdr,
+            frames: (0..3).map(|i| PathBuf::from(format!("f{i}"))).collect(),
+            reference: 1,
+            stops: vec![-2.0, 0.0, 2.0],
+        };
+        let gains = [0.25f32, 1.0, 4.0];
+        let read = |i: usize| Some(frame(w, h, 0.0, 0.0, 0.5 * gains[i], 0.0, i as u32 + 1));
+        let m = combine(&set, Params::default(), (vec![], 0, 0), &read).unwrap();
+        // The light: 2.5 × 0.5 above the reference's white, caught by the darker frame.
+        let light = m.values[200 * w + 300];
+        assert!((light - (scene(300.0, 200.0) * 0.5)).abs() < 0.05, "the light at its level: {light}");
+        assert!(!m.blown[100 * (w / 2) + 150], "caught, not blown");
+        // Elsewhere the scene as it is.
+        let shade = m.values[50 * w + 50];
+        assert!((shade - scene(50.0, 50.0) * 0.5).abs() < 0.01, "the shade: {shade}");
+        let toned = mosaic_of(&set, &m, Params::default());
+        let lit = toned.data[200 * w + 300] as f32 / 65535.0;
+        assert!(lit < 1.0 && lit > 0.8, "rolled into the picture: {lit}");
+    }
+
+    #[test]
+    fn params_round_trip() {
+        let p = Params { ghost: 20, smooth: -40, highlights: 100, shadows: -7 };
+        assert_eq!(Params::parse(&p.query()), Some(p));
+        assert_eq!(Params::parse("1,2,3"), None);
+        assert_eq!(Params::parse("999,0,0,0").unwrap().ghost, 100);
+    }
+
+    #[test]
+    fn roll_and_median() {
+        assert_eq!(median(vec![3.0, 1.0, 2.0]), Some(2.0));
+        assert_eq!(median(vec![]), None);
+    }
+
+    /// The owner's set (`SIFTSHOT_MERGE_PROBE=<frame>`): the merged colour of a region, white balanced.
+    #[test]
+    #[ignore]
+    fn probe() {
+        let Ok(f) = std::env::var("SIFTSHOT_MERGE_PROBE") else { return };
+        let set = set_of(Path::new(&f)).unwrap();
+        eprintln!("{:?} ref {} stops {:?}", set.kind, set.reference, set.stops);
+        let m = mosaic(&set, Params::default()).unwrap();
+        let mm = merged(&set, Params::default()).unwrap();
+        for (name, (x0, y0, x1, y1)) in [("window", (0.78, 0.05, 0.85, 0.25)), ("screen", (0.4, 0.4, 0.5, 0.5))] {
+            let mut s = [[0f64; 3]; 2];
+            let mut n = [0f64; 3];
+            for y in (m.h as f32 * y0) as usize..(m.h as f32 * y1) as usize {
+                for x in (m.w as f32 * x0) as usize..(m.w as f32 * x1) as usize {
+                    let c = m.cfa[y & 1][x & 1] as usize;
+                    s[0][c] += m.data[y * m.w + x] as f64 / 65535.0 * m.wb[c] as f64;
+                    s[1][c] += mm.values[y * m.w + x] as f64 * m.wb[c] as f64;
+                    n[c] += 1.0;
+                }
+            }
+            eprintln!(
+                "{name}: toned {:?} merged {:?}",
+                (0..3).map(|c| s[0][c] / n[c]).collect::<Vec<_>>(),
+                (0..3).map(|c| s[1][c] / n[c]).collect::<Vec<_>>()
+            );
+        }
+        {
+            let y = (m.h / 10) & !1;
+            let r0 = sensor::read(&set.frames[set.reference]).unwrap();
+            for xi in (55..96).step_by(2) {
+                let x = (m.w * xi / 100) & !1;
+                let q = |d: &dyn Fn(usize, usize) -> f32| {
+                    (0..4).map(|k| d(x + k % 2, y + k / 2) * m.wb[m.cfa[(y + k / 2) & 1][(x + k % 2) & 1] as usize]).collect::<Vec<_>>()
+                };
+                eprintln!(
+                    "x {xi}%: ref {:?} merged {:?} toned {:?}",
+                    q(&|x, y| level(&r0, x, y)).iter().map(|v| (v * 100.0).round() / 100.0).collect::<Vec<_>>(),
+                    q(&|x, y| mm.values[y * m.w + x]).iter().map(|v| (v * 100.0).round() / 100.0).collect::<Vec<_>>(),
+                    q(&|x, y| m.data[y * m.w + x] as f32 / 65535.0).iter().map(|v| (v * 100.0).round() / 100.0).collect::<Vec<_>>()
+                );
+            }
+        }
+        if let Ok(out) = std::env::var("SIFTSHOT_MERGE_DUMP") {
+            // Quads as pixels, white balanced, a plain gamma: the merge before the develop.
+            let (qw, qh) = (m.w / 2, m.h / 2);
+            let img = image::RgbImage::from_fn(qw as u32, qh as u32, |qx, qy| {
+                let mut c = [0f32; 3];
+                let mut n = [0f32; 3];
+                for k in 0..4 {
+                    let (x, y) = (2 * qx as usize + k % 2, 2 * qy as usize + k / 2);
+                    let ch = m.cfa[y & 1][x & 1] as usize;
+                    c[ch] += m.data[y * m.w + x] as f32 / 65535.0 * m.wb[ch];
+                    n[ch] += 1.0;
+                }
+                image::Rgb([0, 1, 2].map(|i| ((c[i] / n[i]).clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0) as u8))
+            });
+            image::imageops::resize(&img, 1200, (1200 * qh / qw) as u32, image::imageops::FilterType::Triangle).save(out).unwrap();
+        }
+        for (i, f) in set.frames.iter().enumerate() {
+            let r = sensor::read(f).unwrap();
+            let mut s = [0f64; 3];
+            let mut n = [0f64; 3];
+            for y in (r.h as f32 * 0.05) as usize..(r.h as f32 * 0.25) as usize {
+                for x in (r.w as f32 * 0.78) as usize..(r.w as f32 * 0.85) as usize {
+                    let c = r.cfa[y & 1][x & 1] as usize;
+                    s[c] += level(&r, x, y) as f64 * 2f64.powf(-set.stops[i]) * r.wb[c] as f64;
+                    n[c] += 1.0;
+                }
+            }
+            eprintln!(
+                "frame {i} window {:?} wb {:?} white {} black {:?}",
+                (0..3).map(|c| s[c] / n[c]).collect::<Vec<_>>(),
+                r.wb,
+                r.white,
+                r.black
+            );
+        }
+    }
+
+    /// The owner's set (`SIFTSHOT_MERGE_CROPS=<frame>,<out.png>,<x>,<y>`): 100% crops of the reference
+    /// alone (Smoothness −100) beside the merge, `x`, `y` as shares of the frame.
+    #[test]
+    #[ignore]
+    fn crops() {
+        let Ok(a) = std::env::var("SIFTSHOT_MERGE_CROPS") else { return };
+        let a: Vec<&str> = a.split(',').collect();
+        let set = set_of(Path::new(a[0])).unwrap();
+        let (fx, fy): (f32, f32) = (a[2].parse().unwrap(), a[3].parse().unwrap());
+        let one = super::super::develop_merged(&set, Params { smooth: -100, ..Default::default() }, 16384).unwrap().0;
+        let all = super::super::develop_merged(&set, Params::default(), 16384).unwrap().0;
+        let (cw, ch) = (700u32, 500u32);
+        let (x, y) = ((one.width() as f32 * fx) as u32, (one.height() as f32 * fy) as u32);
+        let mut out = image::RgbImage::new(cw * 2 + 10, ch);
+        image::imageops::replace(&mut out, &image::imageops::crop_imm(&one, x, y, cw, ch).to_image(), 0, 0);
+        image::imageops::replace(&mut out, &image::imageops::crop_imm(&all, x, y, cw, ch).to_image(), cw as i64 + 10, 0);
+        out.save(a[1]).unwrap();
+    }
+}

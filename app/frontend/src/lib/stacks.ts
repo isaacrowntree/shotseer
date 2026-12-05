@@ -9,6 +9,10 @@ import type { Cull, Shot } from "./types";
 
 export const stackId = (s: Shot) => (s.stack && s.stack.size > 1 ? s.stack.id : null);
 
+/** A set the camera shot to be merged (an HDR or NR set, `rawdev::merge`): one photo, never opened
+ *  into its frames; its top frame stands for it and carries its edit. */
+export const isMerged = (s: Shot) => s.stack?.kind === "hdr" || s.stack?.kind === "nr";
+
 /** The frames of each stack in `shots`, in the order shown. */
 export function membersOf(shots: Shot[]): Map<string, Shot[]> {
   const m = new Map<string, Shot[]>();
@@ -25,6 +29,8 @@ export function membersOf(shots: Shot[]): Map<string, Shot[]> {
 export function kindName(s: Shot): string {
   switch (s.stack?.kind) {
     case "bracket": return "Bracket";
+    case "hdr": return "HDR";
+    case "nr": return "NR";
     case "manual": return "Stack";
     case "tool": return "Edits";
     default: return "Burst";
@@ -60,6 +66,8 @@ export class Representatives {
     const kept = k ? members.find((s) => s.thumb === k) : undefined;
     if (kept) return kept;
     // Your stack shows the top you chose; a tool's stack its original; a burst the analysis' best if known.
+    // A merged set: always its top (the frame its edit is kept on).
+    if (members[0] && isMerged(members[0])) return members.find((s) => s.stack?.top) ?? members[0];
     const ranked = members[0]?.stack?.kind === "burst";
     const best = ranked ? members.find((s) => cull[s.id]?.best && cull[s.id]?.suggested) ?? members.find((s) => cull[s.id]?.best) : undefined;
     const r = best ?? members.find((s) => s.stack?.top) ?? members[0];

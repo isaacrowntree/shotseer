@@ -98,6 +98,11 @@ pub const SLIDERS: &[Slider] = &[
     slider("vignette_round", "Roundness", "Vignette", 100.0, 1.0, 0, ""),
     slider("vignette_feather", "Feather", "Vignette", 100.0, 1.0, 0, ""),
     range("vignette_highlights", "Highlights", "Vignette", 0.0, 100.0, 1.0, ""),
+    // A merged set's (rawdev::merge): shown only for one, with its kind's (HDR, NR).
+    slider("merge_highlights", "Highlights", "Merge", 100.0, 1.0, 0, ""),
+    slider("merge_shadows", "Shadows", "Merge", 100.0, 1.0, 0, ""),
+    slider("merge_smooth", "Smoothness", "Merge", 100.0, 1.0, 0, ""),
+    slider("merge_ghost", "Ghosting", "Merge", 100.0, 1.0, 0, ""),
 ];
 
 /// The develop maths' tunable constants for one process version. A saved edit keeps the version it
@@ -421,6 +426,21 @@ pub struct Edit {
     #[serde(default, skip_serializing_if = "is_zero")]
     #[specta(optional)]
     pub vignette_highlights: f32,
+    /// A merged set's sliders (`rawdev::merge::Params`, −100…100, 0 Siftshot's default): an HDR set's
+    /// Highlights (how much of its range is rolled in) and Shadows, an NR set's Smoothness, and how
+    /// strictly either leaves out what moved (Ghosting). They act on the merge, before the develop.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[specta(optional)]
+    pub merge_highlights: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[specta(optional)]
+    pub merge_shadows: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[specta(optional)]
+    pub merge_smooth: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[specta(optional)]
+    pub merge_ghost: f32,
     /// The base rendering the tools start from (stream UICLUB, ADR 0028): a raw developed from its
     /// sensor data and matched to the camera (the default), or the camera's own JPEG.
     #[serde(skip_serializing_if = "Profile::is_matched")]
@@ -497,6 +517,10 @@ impl Default for Edit {
             vignette_round: 0.0,
             vignette_feather: 0.0,
             vignette_highlights: 0.0,
+            merge_highlights: 0.0,
+            merge_shadows: 0.0,
+            merge_smooth: 0.0,
+            merge_ghost: 0.0,
             profile: Profile::Matched,
         }
     }
@@ -545,6 +569,10 @@ impl Edit {
             "vignette_round" => self.vignette_round,
             "vignette_feather" => self.vignette_feather,
             "vignette_highlights" => self.vignette_highlights,
+            "merge_highlights" => self.merge_highlights,
+            "merge_shadows" => self.merge_shadows,
+            "merge_smooth" => self.merge_smooth,
+            "merge_ghost" => self.merge_ghost,
             _ => return None,
         })
     }
@@ -575,6 +603,10 @@ impl Edit {
             "vignette_round" => &mut self.vignette_round,
             "vignette_feather" => &mut self.vignette_feather,
             "vignette_highlights" => &mut self.vignette_highlights,
+            "merge_highlights" => &mut self.merge_highlights,
+            "merge_shadows" => &mut self.merge_shadows,
+            "merge_smooth" => &mut self.merge_smooth,
+            "merge_ghost" => &mut self.merge_ghost,
             _ => return None,
         })
     }
@@ -582,6 +614,15 @@ impl Edit {
     /// Every value in its range ([`SLIDERS`]), NaN/∞ → neutral, the crop inside the frame (or none),
     /// a known process version. Applied wherever edits come in (loaded, saved, received over sync),
     /// so a damaged or hostile edits.json can't ask the renderer for a 5 TB image.
+    /// The pixels a render of this edit starts from when `base` is asked for: the camera's picture
+    /// for the Camera JPEG profile, else `base` with the edit's Merge sliders (a merged set's).
+    pub fn base(&self, base: Base) -> Base {
+        match self.profile.base(base) {
+            Base::Best => Base::Merged(crate::rawdev::merge::Params::of(self)),
+            b => b,
+        }
+    }
+
     pub fn sanitize(&self) -> Edit {
         let mut e = self.clone();
         for s in SLIDERS {
@@ -1056,6 +1097,19 @@ pub enum Base {
     Best,
     /// The camera's picture (a RAW's JPEG twin or embedded JPEG): fast, for edited thumbnails.
     Camera,
+    /// [`Base::Best`] with a merged set's sliders (`rawdev::merge`; Best uses their defaults).
+    Merged(crate::rawdev::merge::Params),
+}
+
+impl Base {
+    /// Developed from the sensor data when it can be (Best, Merged).
+    pub fn developed(self) -> bool {
+        self != Base::Camera
+    }
+
+    fn merge(self) -> crate::rawdev::merge::Params {
+        if let Base::Merged(p) = self { p } else { Default::default() }
+    }
 }
 
 /// The file whose pixels develop renders for a photo: a raw developed from its sensor data is
@@ -1083,7 +1137,7 @@ pub fn pixels_of(path: &Path) -> std::borrow::Cow<'_, Path> {
 /// [`pixels_of`] for a chosen [`Base`].
 pub fn pixels_for(path: &Path, base: Base) -> std::borrow::Cow<'_, Path> {
     use std::borrow::Cow;
-    if base == Base::Best && crate::rawdev::develops(path) {
+    if base.developed() && crate::rawdev::develops(path) {
         return Cow::Borrowed(path);
     }
     let Some(twin) = crate::publish::gather::jpeg_twin(path) else { return Cow::Borrowed(path) };
@@ -1112,7 +1166,7 @@ pub fn render(path: &Path, e: &Edit, max: u32) -> Option<RgbImage> {
 
 /// [`render`] from a chosen [`Base`].
 pub fn render_from(path: &Path, e: &Edit, max: u32, base: Base) -> Option<RgbImage> {
-    let d = decode_base(path, max, e.profile.base(base))?;
+    let d = decode_base(path, max, e.base(base))?;
     Some(render_decoded(path, d, e))
 }
 
@@ -1131,7 +1185,16 @@ pub fn decode_base(path: &Path, max: u32, base: Base) -> Option<Decoded> {
     {
         return Some(Decoded { image: h.image, orientation: 1, developed: false, gain: h.gain });
     }
-    if base == Base::Best
+    // A frame of a set the camera shot to be merged: the set merged (`rawdev::merge`).
+    if base.developed()
+        && crate::rawdev::develops(path)
+        && let Some(set) = crate::rawdev::merge::set_of(path)
+        && let Some((image, gain)) = crate::rawdev::develop_merged(&set, base.merge(), max)
+    {
+        let orientation = crate::media::read_meta(path).map(|m| m.orientation).unwrap_or(1);
+        return Some(Decoded { image, orientation, developed: true, gain: Some(gain) });
+    }
+    if base.developed()
         && let Some((image, gain)) = crate::rawdev::develop_planes(path, max)
     {
         let orientation = crate::media::read_meta(path).map(|m| m.orientation).unwrap_or(1);
@@ -1199,7 +1262,7 @@ pub fn render_sized_from(path: &Path, e: &Edit, size: &export::Size, base: Base)
 
 fn render_sized_as(path: &Path, e: &Edit, size: &export::Size, base: Base, q: Quantise) -> Option<RgbImage> {
     let g = e.sanitize();
-    let d = decode_base(path, decode_size(&g, size), g.profile.base(base))?;
+    let d = decode_base(path, decode_size(&g, size), g.base(base))?;
     Some(render_decoded_to(path, d, &g, Some((size, q)), false).0)
 }
 
@@ -1207,7 +1270,7 @@ fn render_sized_as(path: &Path, e: &Edit, size: &export::Size, base: Base, q: Qu
 /// isn't developed from its raw (the camera's picture holds nothing above white).
 pub fn render_sized_hdr(path: &Path, e: &Edit, size: &export::Size) -> Option<Hdr> {
     let g = e.sanitize();
-    let d = decode_base(path, decode_size(&g, size), g.profile.base(Base::Best))?;
+    let d = decode_base(path, decode_size(&g, size), g.base(Base::Best))?;
     let (image, gain) = render_decoded_to(path, d, &g, Some((size, Quantise::Dither)), true);
     Some(Hdr { image, gain })
 }

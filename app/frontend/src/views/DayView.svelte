@@ -22,7 +22,7 @@
   import { offerRejects, trashRejects as trashRejectsIn } from "../lib/rejects.svelte"; // rejects to the Trash from anywhere
   import { stampOf } from "../lib/editstamps.svelte";
   import type { Cull, LibDay, Segment, Shot, Stream } from "../lib/types";
-  import { Representatives, compareSet, membersOf, openCompare, stackId, summary } from "../lib/stacks"; // stream E
+  import { Representatives, compareSet, isMerged, membersOf, openCompare, stackId, summary } from "../lib/stacks"; // stream E
   import { undo } from "../lib/undo";
   import { announce, usualKind } from "../lib/announce"; // stream F
   import Coverage from "../components/Coverage.svelte"; // stream E: E-A2
@@ -199,7 +199,9 @@
   const frames = $derived((dustOnly ? unfiltered.filter(dustHere) : unfiltered).filter((s) => people.matches(s)));
   /** stream E: the frames of each stack (whole day, any filter). */
   const stacks = $derived(membersOf(shots ?? []));
-  const isOpen = (id: string) => allOpen || expanded.has(id);
+  /** Merged sets (HDR, NR) are one photo: never opened into their frames. */
+  const merged = $derived(new Set([...stacks].filter(([, m]) => m[0] && isMerged(m[0])).map(([id]) => id)));
+  const isOpen = (id: string) => !merged.has(id) && (allOpen || expanded.has(id));
   /** The shot shown for a closed stack: its representative if the filter lets it through, else its first frame that does. */
   const visible = $derived.by(() => {
     const shownFor = new Map<string, string>();
@@ -259,12 +261,13 @@
       if (m && f && stackId(f) === id) { const r = reps.of(id, m, cull); tick().then(() => { if (ordered.some((x) => x.thumb === r.thumb)) { sel.only(r); sel.syncDom(true); } }); }
     }
   }
-  /** stream E: a closed bracket's tile marks all its frames (J3-04); other stacks mark the frame shown. */
+  /** stream E: a closed bracket's tile marks all its frames (J3-04), as a merged set's does (one photo);
+   *  other stacks mark the frame shown. */
   function withBrackets(list: Shot[]): Shot[] {
     const out: Shot[] = [];
     for (const s of list) {
       const id = stackId(s);
-      if (id && s.stack?.kind === "bracket" && !isOpen(id)) out.push(...(stacks.get(id) ?? [s]));
+      if (id && (s.stack?.kind === "bracket" || isMerged(s)) && !isOpen(id)) out.push(...(stacks.get(id) ?? [s]));
       else out.push(s);
     }
     return [...new Map(out.map((x) => [x.thumb, x])).values()];

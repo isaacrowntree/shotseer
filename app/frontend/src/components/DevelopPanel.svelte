@@ -18,8 +18,10 @@
     origin = null,
     spotTool = false, spotsShown = true, brush = 0.012, handCount = 0, spotSelected = false, onspottool, onspotsshown, ondeletespot,
     suggestion = null, showSuggestion = false, onsuggestion, onapplysuggestion, ondismisssuggestion, subjectTool = false, subjectCount = 0, onsubjecttool,
-    looks = null, top,
+    looks = null, top, merge = null,
   }: {
+    /** A set the camera shot to be merged (`rawdev::merge`): its kind and how many frames; its sliders show. */
+    merge?: { kind: "hdr" | "nr"; frames: number } | null;
     /** What sits first in the panel, above everything (the histogram, as Lightroom's). */
     top?: Snippet;
     edit: Edit; disabled?: boolean; cropping: boolean; aspect: string; portrait: boolean; custom: [number, number]; ruler: boolean;
@@ -58,6 +60,10 @@
     vignette_round: "The vignette's shape: 0 follows the photo's frame, right is a circle, left a rounded rectangle",
     vignette_feather: "How soft the vignette's edge is: left harder, right softer",
     vignette_highlights: "Let bright areas show through a darkening vignette (Lightroom's Highlights)",
+    merge_highlights: "How much of the light the darker frames caught is brought into the picture: right more, left less (far left clips as the middle frame did)",
+    merge_shadows: "Lift the shadows the brighter frames cleaned up (right), or deepen them (left)",
+    merge_smooth: "Left: the other frames count for less (far left, the first frame alone); right: smooths colour noise further",
+    merge_ghost: "Where something moved between frames: right leaves it out more strictly (no double edges), left keeps more frames (less noise)",
   };
   const angle = SLIDERS.find((s) => s.id === "angle")!;
   const val = (k: Key) => (edit[k] as number) ?? 0;
@@ -193,6 +199,14 @@
     <p class="note" id="develop-subject-count">{countSentence(subjectCount, "None marked: suggestions use the faces found.", "1 subject marked.", (n) => `${n} subjects marked.`)}</p>
     {#if subjectTool}<p class="muted">Click a subject to mark it, or drag to size the mark; drag a mark to move it. Tab moves between marks; arrows move one, <kbd>{kbd("spot-smaller")}</kbd> <kbd>{kbd("spot-bigger")}</kbd> size it, <kbd>{kbd("spot-delete")}</kbd> removes it.</p>{/if}
   </section>
+  {#if merge}
+    <!-- A merged set (HDR, NR): its frames merged on their sensor data before every other tool. -->
+    <section id="develop-merge" data-merge={merge.kind}>
+      <h3>{merge.kind === "hdr" ? "HDR merge" : "NR merge"}</h3>
+      <p class="note">{merge.kind === "hdr" ? `One photo from the ${merge.frames} exposures the camera shot: highlights from the darker frames, shadows from the brighter.` : `One photo from the ${merge.frames} frames the camera shot: averaged for less noise, what moved taken from one frame.`}</p>
+      {#each SLIDERS.filter((s) => (merge.kind === "hdr" ? ["merge_highlights", "merge_shadows", "merge_ghost"] : ["merge_smooth", "merge_ghost"]).includes(s.id)) as s (s.id)}{@render slider(s)}{/each}
+    </section>
+  {/if}
   {#each GROUPS as g (g)}
     <section>
       <h3>{g}</h3>

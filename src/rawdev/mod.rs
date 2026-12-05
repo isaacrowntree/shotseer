@@ -30,6 +30,7 @@
 
 pub mod demosaic;
 pub mod fit;
+pub mod merge;
 pub mod sensor;
 
 use image::{GrayImage, RgbImage};
@@ -147,6 +148,29 @@ pub fn develop_planes(path: &Path, max: u32) -> Option<(RgbImage, GrayImage)> {
             None
         }
     }
+}
+
+/// A set the camera shot to be merged, developed as one photo (`merge`): its frames merged on their
+/// sensor data, developed with the reference frame's camera match (fitted on the reference alone, so
+/// the merge's roll-off isn't taken for the camera's). None (the caller develops the frame itself)
+/// when the merge or the reference's fit can't be made.
+pub fn develop_merged(set: &merge::Set, p: merge::Params, max: u32) -> Option<(RgbImage, GrayImage)> {
+    let reference = &set.frames[set.reference];
+    if !develops(reference) {
+        return None;
+    }
+    let iso = crate::media::read_meta(reference).and_then(|m| m.iso).unwrap_or(100);
+    let chroma = p.chroma(nr_for(iso).2);
+    let model = match cached_model(reference, Route::CraftRaw) {
+        Some(m) => m,
+        None => {
+            from_sensor(reference, FIT_LONG, chroma)?;
+            cached_model(reference, Route::CraftRaw)?
+        }
+    };
+    let m = timed("the merge", || merge::mosaic(set, p))?;
+    let (image, plane) = develop_mosaic(reference, &m, &model, max, chroma, false);
+    Some((image, plane))
 }
 
 /// Noise reduction for a photo's ISO: gentle (chroma first), a little more as ISO rises.
@@ -676,8 +700,15 @@ fn from_sensor(path: &Path, max: u32, chroma: usize) -> Option<(RgbImage, GrayIm
             })?
         }
     };
+    let (image, plane) = develop_mosaic(path, &m, &model, max, chroma, true);
+    Some((image, plane, model))
+}
+
+/// A mosaic developed through `model` (the camera match of `path`, whose vignetting is divided out),
+/// at most `max` px; `keep`: a half-size develop goes to the disk cache under `path`.
+fn develop_mosaic(path: &Path, m: &sensor::Mosaic, model: &fit::Model, max: u32, chroma: usize, keep: bool) -> (RgbImage, GrayImage) {
     let half = half_serves(max, m.w.max(m.h));
-    let dev = demosaic::Developer::new(&m, if half { demosaic::Mode::Half } else { demosaic::Mode::Full }, chroma);
+    let dev = demosaic::Developer::new(m, if half { demosaic::Mode::Half } else { demosaic::Mode::Full }, chroma);
     let vig = Vignette::of(path, dev.width as f32 / dev.height as f32);
     let mut out = RgbImage::new(dev.width, dev.height);
     let mut plane = GrayImage::new(dev.width, dev.height);
@@ -690,17 +721,17 @@ fn from_sensor(path: &Path, max: u32, chroma: usize) -> Option<(RgbImage, GrayIm
             let t = std::time::Instant::now();
             let rows = dev.rows(y, y1);
             let t2 = std::time::Instant::now();
-            write_rows(&mut out, &mut plane, y, &rows, &model, &hdr, vig.as_ref());
+            write_rows(&mut out, &mut plane, y, &rows, model, &hdr, vig.as_ref());
             t_rows += (t2 - t).as_secs_f64();
             t_apply += t2.elapsed().as_secs_f64();
             y = y1;
         }
         tracing::debug!("rawdev: demosaic and noise reduction {:.0} ms, camera match applied {:.0} ms", t_rows * 1e3, t_apply * 1e3);
     });
-    if half {
+    if half && keep {
         half_cache::put(path, chroma, vig.as_ref(), &out, &plane);
     }
-    Some((crate::preview::fit(out, max), crate::preview::fit(plane, max), model))
+    (crate::preview::fit(out, max), crate::preview::fit(plane, max))
 }
 
 /// Half-size develops kept on disk (`<cache>/siftshot/rawdev/v<VERSION>/half`), so the Edit view's

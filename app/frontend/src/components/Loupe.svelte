@@ -50,7 +50,7 @@
   });
   import { clampCrop, turn } from "../lib/gpu/geometry";
   import { createDevelop, type Develop } from "../lib/gpu/develop";
-  import { compareSet, kindName, openCompare, stackId, verdictChips } from "../lib/stacks"; // stream E
+  import { compareSet, isMerged, kindName, openCompare, stackId, verdictChips } from "../lib/stacks"; // stream E
   import { editZoomable, filmWindow, pannable } from "../lib/cull.svelte"; // stream E2: J3-13, filmstrip window
   import { LEVELS, MAX_K, contained, estimateFull, fillK, fitK, fractionAt, kOf, levelAt, levelLabel, percent, scrollFor, stepLevel, type Level, type Size } from "../lib/zoom"; // stream DESKUI
   import CullToggles from "./CullToggles.svelte"; // stream E2: Auto-advance, Show latest
@@ -270,10 +270,15 @@
   // ---- Profiles (stream UICLUB, ADR 0028): the GPU source is the picture the edit's profile starts
   // from: the raw developed and matched to the camera (`&d=1`, ADR 0023), or the camera's JPEG.
   let glProfile: Profile = "matched";
-  const sourceUrl = (s: Shot, w: number, p: Profile) => (p === "camera_jpeg" ? thumbUrl(s.view, w) : developedUrl(s.view, w));
+  // A merged set (HDR, NR): the source is the merge with the edit's Merge sliders (`&mg=`), loaded again
+  // when they settle.
+  let glMerge = "0,0,0,0";
+  const mergeOf = (e: Edit) => [e.merge_ghost, e.merge_smooth, e.merge_highlights, e.merge_shadows].map((v) => Math.round(v ?? 0)).join(",");
+  const sourceUrl = (s: Shot, w: number, p: Profile) => (p === "camera_jpeg" ? thumbUrl(s.view, w) : developedUrl(s.view, w, isMerged(s) ? glMerge : undefined));
   function loadGlSource(s: Shot, p: Profile) {
     const im = new Image();
     im.crossOrigin = "anonymous";
+    glMerge = untrack(() => (editFor === s ? mergeOf(edit) : "0,0,0,0"));
     im.src = sourceUrl(s, 2560, p); // as exports start (ADR 0023)
     glProfile = p;
     glFullFor = null; glFullAsked = null;
@@ -297,7 +302,7 @@
     if (p !== "matched" || gpuKind !== "webgpu") return;
     const g = new Image();
     g.crossOrigin = "anonymous";
-    g.src = gainUrl(s.view, 2560);
+    g.src = gainUrl(s.view, 2560, isMerged(s) ? glMerge : undefined);
     g.onload = () => {
       if (shot !== s || !gl || glProfile !== p || glFullFor === s) return;
       gl.setGain(g);
@@ -328,6 +333,15 @@
   $effect(() => {
     const p = edit.profile ?? "matched";
     untrack(() => { if (gl && !glFailed && developing && editable && editFor === shot && p !== glProfile) loadGlSource(shot, p); });
+  });
+  // A merged set's Merge sliders: the source merged again once they've rested a moment.
+  let mergeTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    const mg = mergeOf(edit);
+    clearTimeout(mergeTimer);
+    mergeTimer = setTimeout(() => untrack(() => {
+      if (gl && !glFailed && developing && editable && editFor === shot && isMerged(shot) && mg !== glMerge) loadGlSource(shot, glProfile);
+    }), 300);
   });
   $effect(() => {
     const s = shot;
@@ -1177,6 +1191,7 @@
     const id = stackId(shot);
     if (!id) return "";
     const m = v.list.filter((s) => stackId(s) === id);
+    if (isMerged(shot)) return ` · ${kindName(shot)} merged from ${m.length > 1 ? m.length : shot.stack?.size} frames`;
     return m.length > 1 ? ` · ${kindName(shot)}: frame ${m.findIndex((s) => s.thumb === shot.thumb) + 1} of ${m.length}` : "";
   });
   const chips = $derived(verdictChips(app.dayCull[shot.id]));
@@ -1809,7 +1824,7 @@
   {/snippet}
   {#if histSide}<aside class="side" id="histogram-panel" aria-label="Histogram">{@render histogram()}</aside>{/if}
   {#if developing && editable && app.panels}
-    <DevelopPanel top={histShown ? histogram : undefined} {edit} disabled={!editLoaded} {cropping} {aspect} {portrait} {custom} onchange={(e, c) => { lookApplied = null; changed(e, c); }} looks={editLoaded ? looksHooks : null} oncrop={toggleCrop} onaspect={setAspect}
+    <DevelopPanel top={histShown ? histogram : undefined} {edit} merge={isMerged(shot) ? { kind: shot.stack?.kind === "hdr" ? "hdr" : "nr", frames: shot.stack?.size ?? 0 } : null} disabled={!editLoaded} {cropping} {aspect} {portrait} {custom} onchange={(e, c) => { lookApplied = null; changed(e, c); }} looks={editLoaded ? looksHooks : null} oncrop={toggleCrop} onaspect={setAspect}
       onswap={swapCrop} onrotate={rotate} oncustom={setCustom} {ruler} onruler={toggleRuler} onreset={resetEdit} onexport={exportThis}
       onauto={autoStraighten} {autoBusy} lensNote={lensRep ? (!lensRep.identified ? "Manual lens: not corrected." : lensRep.lens ? `${lensRep.lens}: ${lensRep.note}` : lensRep.note) : null}
       {before} onbefore={() => { before = !before; if (!before) queueRender(); }} {history} onhistory={goToStep}

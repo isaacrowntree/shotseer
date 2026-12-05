@@ -32,6 +32,12 @@ pub enum Kind {
     Burst,
     /// Exposure-stepped frames: no best frame, no "softer than the rest" (J3-04).
     Bracket,
+    /// A set the camera shot to be merged, exposure stepped (the A7 V's Shooting for HDR): one photo,
+    /// the frames merged for range (`merge`).
+    Hdr,
+    /// A set the camera shot to be merged at one exposure (the A7 V's NR Shooting): one photo, the
+    /// frames merged for less noise (`merge`).
+    Nr,
     /// Your own stack.
     Manual,
     /// A photo and what tools made from it.
@@ -42,6 +48,11 @@ impl Kind {
     /// Does the cull choose a best frame and compare sharpness inside it?
     pub fn ranked(self) -> bool {
         matches!(self, Kind::Burst | Kind::Manual)
+    }
+
+    /// Is it one photo merged from its frames (shown and edited as one)?
+    pub fn merged(self) -> bool {
+        matches!(self, Kind::Hdr | Kind::Nr)
     }
 }
 
@@ -155,6 +166,8 @@ pub struct Moment {
     pub ev: Option<f64>,
     /// The light it took in, in stops ([`crate::media::Meta::exposure`]).
     pub light: Option<f64>,
+    /// One frame of a set the camera shot to be merged ([`crate::media::Meta::multi_frame`]).
+    pub multi_frame: bool,
     pub body: Option<String>,
     /// The shot's other files (a RAW's JPEG twin): a tool run on the JPEG names it as the original.
     pub others: Vec<String>,
@@ -169,6 +182,7 @@ impl Moment {
             ms: crate::timeline::corrected(item, o),
             ev: item.exposure_bias,
             light: item.exposure,
+            multi_frame: item.multi_frame,
             body: item.body.clone(),
             others: files.iter().filter(|f| f.path != item.path).filter_map(|f| rel(&f.path)).collect(),
         }
@@ -226,7 +240,10 @@ pub fn assign(
     let mut runs: Vec<Vec<usize>> = vec![];
     for &i in &free {
         let joins = runs.last().and_then(|r| r.last()).is_some_and(|&j| {
-            (across_bodies || moments[j].body == moments[i].body) && (moments[i].ms - moments[j].ms).abs() <= BURST_GAP_MS
+            (across_bodies || moments[j].body == moments[i].body)
+                && (moments[i].ms - moments[j].ms).abs() <= BURST_GAP_MS
+                // A set shot to be merged is its own stack, never part of a burst around it.
+                && moments[j].multi_frame == moments[i].multi_frame
         });
         if joins {
             if let Some(r) = runs.last_mut() {
@@ -239,7 +256,13 @@ pub fn assign(
     for r in runs.into_iter().filter(|r| r.len() > 1) {
         let id = format!("auto:{}", moments[r[0]].rel.clone().unwrap_or_else(|| r[0].to_string()));
         let bracket = is_bracket(r.iter().map(|&i| (moments[i].ev, moments[i].light)));
-        kinds.insert(id.clone(), if bracket { Kind::Bracket } else { Kind::Burst });
+        let kind = match (moments[r[0]].multi_frame, bracket) {
+            (true, true) => Kind::Hdr,
+            (true, false) => Kind::Nr,
+            (false, true) => Kind::Bracket,
+            (false, false) => Kind::Burst,
+        };
+        kinds.insert(id.clone(), kind);
         tops.insert(id.clone(), r[0]);
         for i in r {
             group[i] = Some(id.clone());
@@ -314,7 +337,7 @@ mod tests {
     use super::*;
 
     fn m(rel: &str, ms: i64) -> Moment {
-        Moment { rel: Some(rel.into()), ms, ev: None, light: None, body: Some("A".into()), others: vec![] }
+        Moment { rel: Some(rel.into()), ms, ev: None, light: None, multi_frame: false, body: Some("A".into()), others: vec![] }
     }
 
     fn kinds(refs: &[Option<StackRef>]) -> Vec<Option<(Kind, u32)>> {
@@ -361,6 +384,17 @@ mod tests {
             x.light = Some(l);
         }
         assert_eq!(kinds(&assign(&drift, &BTreeMap::new(), &HashMap::new(), false).1), [Some((Kind::Burst, 3)); 3]);
+        // Marked by the camera as a set to merge: HDR when the light steps, NR when it doesn't; a
+        // shot just after is not part of it.
+        for x in hdr.iter_mut().chain(drift.iter_mut()) {
+            x.multi_frame = true;
+        }
+        assert_eq!(kinds(&assign(&hdr, &BTreeMap::new(), &HashMap::new(), false).1), [Some((Kind::Hdr, 4)); 4]);
+        drift.push(m("after", 400));
+        assert_eq!(
+            kinds(&assign(&drift, &BTreeMap::new(), &HashMap::new(), false).1),
+            [Some((Kind::Nr, 3)), Some((Kind::Nr, 3)), Some((Kind::Nr, 3)), None]
+        );
     }
 
     #[test]

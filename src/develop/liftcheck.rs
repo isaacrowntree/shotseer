@@ -355,7 +355,7 @@ pub fn renders(file: &Path, edit: &Edit, px: u32) -> Option<(RgbImage, RgbImage,
     // Decoded so the cropped output is at least `px`, then brought to `px` (the constants are shares
     // of the long edge; a tight crop would otherwise scan a small picture).
     let size = super::export::Size::LongEdge { px };
-    let d = super::decode_base(file, super::decode_size(&e, &size), e.profile.base(Base::Best))?;
+    let d = super::decode_base(file, super::decode_size(&e, &size), e.base(Base::Best))?;
     let fit = |img: RgbImage| {
         let (w, h) = img.dimensions();
         let (nw, nh) = size.fit(w, h);

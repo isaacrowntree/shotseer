@@ -10,9 +10,9 @@ export const thumbUrl = (path: string, w = 480, p?: "view" | "pre" | "edit", r =
 
 /** ADR 0023: the Edit view's source picture: a raw developed from its sensor data (the export's
  *  starting point), else the plain picture. */
-export const developedUrl = (path: string, w = 2560) => `${thumbUrl(path, w)}&d=1`;
+export const developedUrl = (path: string, w = 2560, merge?: string) => `${thumbUrl(path, w)}&d=1${merge && merge !== "0,0,0,0" ? `&mg=${merge}` : ""}`;
 /** ADR 0029: the raw develop's HDR gain plane at the same rung (grey PNG, rawdev's codes; 404 for none). */
-export const gainUrl = (path: string, w = 2560) => `${developedUrl(path, w)}&g=1`;
+export const gainUrl = (path: string, w = 2560, merge?: string) => `${developedUrl(path, w, merge)}&g=1`;
 
 /** ADR 0022: a map tile through the app's `tile://` cache (404 while Settings › Map tiles is off). */
 export const tileUrl = (z: number, x: number, y: number) => convertFileSrc(`${z}/${x}/${y}`, "tile");
