@@ -348,6 +348,7 @@ impl Session {
     /// Quit the app and start it again with the same environment, running `between` while it's not
     /// running (to reset files it reads at start). WebDriver routes (Linux, Windows): closing the session
     /// ends the app, a new session starts it.
+    #[cfg_attr(not(target_os = "macos"), allow(irrefutable_let_patterns))] // one Driver off a Mac
     pub async fn relaunch(&mut self, between: impl FnOnce()) {
         let Driver::WebDriver(d) = &self.driver else { panic!("relaunch: WebDriver routes only") };
         d.close().await;
@@ -389,6 +390,7 @@ impl Session {
     }
 
     /// Print the summary; fail if a step marked as a known bug passed (the mark must go with the fix).
+    #[cfg_attr(not(target_os = "macos"), allow(irrefutable_let_patterns))] // one Driver off a Mac
     pub async fn finish(self) {
         let errs = self.js("return window.__shotseerErrors").await;
         if let Driver::WebDriver(d) = &self.driver {

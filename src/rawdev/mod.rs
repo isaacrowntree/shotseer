@@ -270,7 +270,8 @@ fn cache_root() -> PathBuf {
 }
 
 /// The photo's camera match: from the cache, else fitted (`small` makes the scene-linear copy to fit
-/// on: pixels, width, height) and kept.
+/// on: pixels, width, height) and kept. Only the Core Image route (a Mac) asks.
+#[cfg(target_os = "macos")]
 fn camera_match(path: &Path, route: Route, small: impl FnOnce() -> Option<(Vec<f32>, usize, usize)>) -> Option<fit::Model> {
     if let Some(m) = cached_model(path, route) {
         return Some(m);

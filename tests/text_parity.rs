@@ -152,7 +152,9 @@ fn text_vectors_match_pytorch_on_every_route() {
     }
 }
 
-/// A deterministic photo-like input (gradients + texture), normalised like `ml::prepare`.
+/// A deterministic photo-like input (gradients + texture), normalised like `ml::prepare`. For the
+/// MLX ⇄ ONNX check, which needs a Mac.
+#[cfg(target_os = "macos")]
 fn picture(seed: u32) -> Vec<f32> {
     let plane = 512 * 512;
     let mut d = vec![0f32; 3 * plane];

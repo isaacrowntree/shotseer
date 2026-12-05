@@ -30,6 +30,7 @@ impl Node {
             _ => None,
         }
     }
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))] // read by MLX (mlx_net), a Mac's route
     pub fn int(&self, k: &str) -> Option<i64> {
         match self.attrs.get(k) {
             Some(Attr::Int(v)) => Some(*v),
