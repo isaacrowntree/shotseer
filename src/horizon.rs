@@ -749,12 +749,17 @@ fn band_horizon(img: &RgbImage, person: Option<&Mask>) -> BandRead {
             hidden += 1;
             continue;
         };
-        if pl.iter().any(|v| v.is_nan() || *v > 0.96) {
+        let mid = (yp - y0 as f32) as isize;
+        // Hidden: a person's matte, or blown on both sides of the line (the sun's glare sitting on
+        // it). A white sky blown above a darker sea is the horizon itself, the hazy case this route
+        // is for, so one clipped side isn't enough.
+        let cut = mid.clamp(0, pl.len() as isize) as usize;
+        let blown = |s: &[f32]| !s.is_empty() && s.iter().sum::<f32>() / s.len() as f32 > 0.96;
+        if pl.iter().any(|v| v.is_nan()) || (blown(&pl[..cut]) && blown(&pl[cut..])) {
             hidden += 1;
             continue;
         }
         let proj: Vec<f32> = (0..pl.len()).map(|i| ul * step(&pl, i, STEP) + uc * step(&pc, i, STEP)).collect();
-        let mid = (yp - y0 as f32) as isize;
         let mut best: Option<(usize, f32)> = None;
         for i in (mid - 3).max(1)..=(mid + 3).min(proj.len() as isize - 2) {
             let v = proj[i as usize];
@@ -813,7 +818,8 @@ fn band_horizon(img: &RgbImage, person: Option<&Mask>) -> BandRead {
     // The stretch it was seen along. (Counting hidden columns beyond it as seen let photo booths and
     // crowds through on the owner's frames.)
     let extent = (hi - lo) / w as f32;
-    // Seen in at least ten strips, across a good part of the width, and straight.
+    // Seen in more than eight strips (fully trusted from fourteen), across a good part of the
+    // width, and straight.
     let mut conf = ((cover - 0.25) / 0.3).clamp(0.0, 1.0) * ((1.6 - rms) / 0.8).clamp(0.0, 1.0) * ((n0 as f32 - 8.0) / 6.0).clamp(0.0, 1.0);
     let mut why = format!(
         "sea horizon {tilt:+.2}° in {n0}/{STRIPS} strips, seen in {:.0}% of the columns where it isn't hidden ({:.0}% hidden; from {:.0}% to {:.0}%), {rms:.2} px off the line",
@@ -841,11 +847,12 @@ fn band_horizon(img: &RgbImage, person: Option<&Mask>) -> BandRead {
     BandRead { read: Some((tilt, conf)), line, why }
 }
 
-/// The column at `x` (5 px wide) from 8 px above `y` to 8 px below, and its first row; None at the
-/// frame's edge.
+/// The column at `x` (5 px wide) from 8 px above `y` to 8 px below, kept inside the frame, and its
+/// first row; None where too little of it is in the frame.
 fn column(p: &[f32], w: usize, h: usize, x: usize, y: f32) -> Option<(Vec<f32>, usize)> {
-    let y0 = (y as isize - 3 - STEP as isize - 1).max(0) as usize;
-    let y1 = ((y as isize + 4 + STEP as isize + 1) as usize).min(h);
+    let (yi, h_) = (y as isize, h as isize);
+    let y0 = (yi - 3 - STEP as isize - 1).clamp(0, h_) as usize;
+    let y1 = (yi + 4 + STEP as isize + 1).clamp(0, h_) as usize;
     if y1 <= y0 + 2 * STEP + 2 {
         return None;
     }
@@ -1133,6 +1140,51 @@ mod tests {
             let a = d.level.angle.unwrap_or_else(|| panic!("tilt {t}: {}", d.why));
             assert!((a + t).abs() <= 0.15, "tilt {t}: got {a} ({})", d.why);
         }
+    }
+
+    /// A hazy sky blown to pure white over a darker sea: the clipped side is the sky, not glare, so
+    /// the band route still follows the edge column by column.
+    #[test]
+    fn a_blown_white_sky_over_the_sea() {
+        for (i, t) in [-3.0f32, -0.7, 1.2, 4.0].into_iter().enumerate() {
+            let mut rng = (i as u64 + 21).wrapping_mul(0x9E3779B97F4A7C15) | 1;
+            let mut noise = move || {
+                rng ^= rng << 13;
+                rng ^= rng >> 7;
+                rng ^= rng << 17;
+                (rng % 1000) as f32 / 1000.0 - 0.5
+            };
+            let tn = t.to_radians().tan();
+            let img = RgbImage::from_fn(1200, 800, |x, y| {
+                let hy = 800.0 * 0.45 + (x as f32 + 0.5 - 600.0) * tn;
+                if (y as f32 + 0.5) < hy {
+                    return Rgb([255, 255, 255]);
+                }
+                let n = 14.0 * noise();
+                Rgb([150.0 + n, 160.0 + n, 170.0 + n].map(|v| v.clamp(0.0, 255.0) as u8))
+            });
+            let band = band_horizon(&img, None);
+            let (a, c) = band.read.unwrap_or_else(|| panic!("tilt {t}: {}", band.why));
+            assert!((a - t).abs() <= 0.15 && c >= ACT_FROM, "tilt {t}: {}", band.why);
+            let d = diagnose(&img, None);
+            let a = d.level.angle.unwrap_or_else(|| panic!("tilt {t}: {}", d.why));
+            assert!((a + t).abs() <= 0.15, "tilt {t}: got {a} ({})", d.why);
+        }
+    }
+
+    /// A horizon at the bottom edge, or tilted off the frame there, is read without panicking.
+    #[test]
+    fn a_horizon_at_the_bottom_edge() {
+        for (t, at) in [(0.0f32, 0.985), (2.0, 0.97), (-4.0, 0.99), (6.0, 0.95)] {
+            let (img, _) = beach(t, 1200, 800, at, 9);
+            let _ = band_horizon(&img, None);
+            let _ = diagnose(&img, None);
+        }
+        // The line's ends above the top and below the bottom of the frame: the column is clamped.
+        let p = vec![0.5f32; 100 * 50];
+        assert!(column(&p, 100, 50, 10, -30.0).is_none());
+        assert!(column(&p, 100, 50, 10, 80.0).is_none());
+        assert!(column(&p, 100, 50, 10, 45.0).is_some_and(|(c, y0)| y0 + c.len() <= 50));
     }
 
     /// Regularly repeating horizontal edges (tiles, a brick wall) aren't a sky over the sea.
