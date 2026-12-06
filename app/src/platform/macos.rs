@@ -92,6 +92,12 @@ pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
         .separator()
         .item(&item("find", "Find…", "Cmd+F")?)
         .build()?;
+    // Stream DUST (ADR 0007): sensor dust, findable from the menu bar too (in Edit: Shift+Q, A; keys.ts).
+    // No key equivalents here: a plain letter as one would be taken from text fields.
+    let photo = SubmenuBuilder::new(app, "Photo")
+        .item(&plain("find-dust", "Find Dust Spots")?)
+        .item(&plain("dust-visualize", "Visualize Spots")?)
+        .build()?;
     let view = SubmenuBuilder::new(app, "View")
         .item(&item("view-photos", "Photos", "Cmd+1")?)
         .item(&item("view-videos", "Videos", "Cmd+2")?)
@@ -123,7 +129,7 @@ pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
     // Tell macOS which menus these are: it lists open windows in Window, and adds menu search to Help.
     window.set_as_windows_menu_for_nsapp()?;
     help.set_as_help_menu_for_nsapp()?;
-    let menu = MenuBuilder::new(app).items(&[&shotseer, &file, &edit, &view, &go, &window, &help]).build()?;
+    let menu = MenuBuilder::new(app).items(&[&shotseer, &file, &edit, &photo, &view, &go, &window, &help]).build()?;
     app.set_menu(menu)?;
     app.on_menu_event(|app, e| {
         let id = e.id().as_ref();
@@ -158,6 +164,8 @@ pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
             "find",
             "collections",
             "trash-rejects",
+            "find-dust",
+            "dust-visualize",
         ];
         if UI.contains(&id) {
             show_main(app);

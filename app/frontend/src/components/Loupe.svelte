@@ -417,6 +417,7 @@
   let orient = $state(1);
   let lensCorr = $state<LensCorrection | null>(null);
   const handCount = $derived((edit.spots ?? []).filter((x) => !x.auto).length);
+  const dustCount = $derived((edit.spots ?? []).filter((x) => x.auto).length);
   // The selection follows the spots (an undo can take the selected one away).
   $effect(() => { const sp = edit.spots ?? []; if (spotSel >= sp.length || (spotSel >= 0 && sp[spotSel].auto)) spotSel = -1; });
   /** How the view draws the photo, to map the pointer to the sensor (lib/gldust.ts). */
@@ -1413,6 +1414,9 @@
     redo: () => { commitCrop(); flushSave(); undoAt = performance.now(); return false; },
     // stream DUST2 (J5-11): the Spot tool's keys (Lightroom's Q, H, [ ], Delete).
     "spot-tool": () => { toggleSpotTool(); },
+    // stream DUST (ADR 0007): automatic dust and Visualize spots (Lightroom's A); also Photo › Find Dust Spots.
+    "find-dust": () => { if (!developing || !editable || !editLoaded) return false; if (!dustBusy) removeDust(); },
+    "dust-visualize": () => { if (!developing || !editable || glFailed) return false; toggleDustViz(); },
     // ADR 0029: the HDR preview on and off (only where it can be shown).
     hdr: () => { if (!developing || !hdrReady) return false; toggleHdr(); },
     // stream AIEDIT: subjects and the suggested edit.
@@ -1594,16 +1598,16 @@
   // rarest first), when they don't fit; Grid, the name, Edit and the zoom always stay ----
   let bar = $state<HTMLElement>(), titleEl = $state<HTMLElement>();
   let moreOpen = $state(false), moreBtn = $state<HTMLButtonElement>(), morePop = $state<HTMLElement>();
-  type Slot = "dust-remove" | "dust-visualize" | "hdr" | "save-frame" | "export" | "tools" | "advance" | "filmstrip";
+  type Slot = "hdr" | "save-frame" | "export" | "tools" | "advance" | "filmstrip";
   /** The secondary buttons there are now, in the row's order. */
   const slots = $derived<Slot[]>([
-    ...(developing && editable ? ["dust-remove", ...(glFailed ? [] : ["dust-visualize"]), ...(hdrReady ? ["hdr"] : [])] as Slot[] : []),
+    ...(developing && editable && hdrReady ? ["hdr"] as Slot[] : []),
     ...(shot.kind === "video" ? ["save-frame"] as Slot[] : []),
     ...(editable ? ["export"] as Slot[] : []),
     "tools", ...(markable ? ["advance"] as Slot[] : []), "filmstrip",
   ]);
   /** Which fold first. */
-  const FOLD: Slot[] = ["dust-visualize", "dust-remove", "hdr", "filmstrip", "advance", "export", "save-frame", "tools"];
+  const FOLD: Slot[] = ["hdr", "filmstrip", "advance", "export", "save-frame", "tools"];
   let foldN = $state(0);
   const folded = $derived(new Set(FOLD.filter((x) => slots.includes(x)).slice(0, foldN)));
   /** Each button's width when it was last in the row (to know when it fits again). */
@@ -1720,9 +1724,7 @@
   <!-- Safelight: one row, the photo first. Grid, the name, Edit and the zoom stay; the rest folds into
        More when the row is short (More always holds Find similar, the photo's day and its folder). -->
   {#snippet slot(id: Slot)}
-    {#if id === "dust-remove"}<button class="btn ghost" id="dust-remove" type="button" disabled={dustBusy || !editLoaded} onclick={removeDust}>{dustBusy ? "Removing dust…" : "Remove dust"}</button>
-    {:else if id === "dust-visualize"}<button class="btn ghost" id="dust-visualize" type="button" aria-pressed={dustViz} onclick={toggleDustViz}>Visualize spots</button>
-    {:else if id === "hdr"}<button class="btn ghost" id="develop-hdr" type="button" aria-pressed={hdrOn} onclick={toggleHdr} title="Show the photo's light above white, as far as this screen reaches (HDR exports keep it)">HDR <kbd>{kbd("hdr")}</kbd></button>
+    {#if id === "hdr"}<button class="btn ghost" id="develop-hdr" type="button" aria-pressed={hdrOn} onclick={toggleHdr} title="Show the photo's light above white, as far as this screen reaches (HDR exports keep it)">HDR <kbd>{kbd("hdr")}</kbd></button>
     {:else if id === "save-frame"}<button class="btn ghost" id="viewer-save-frame" type="button" disabled={savingFrame} onclick={saveFrame} title="The frame on screen as a JPEG beside the clip, with the clip's time and camera">{savingFrame ? "Saving frame…" : "Save frame"}</button>
     {:else if id === "export"}<button class="btn ghost" id="viewer-export" type="button" disabled={exporting} onclick={exportThis}>Export… <kbd>{kbd("export")}</kbd></button>
     {:else if id === "tools"}<button class="btn ghost" id="tools-toggle" type="button" aria-pressed={toolsOpen && !(developing && editable)} onclick={toggleTools}>Tools</button>
@@ -1834,6 +1836,7 @@
       pasteCount={pasteTargets.length} canPaste={!!copied?.tools.length} {sizeNote} {origin}
       {spotTool} {spotsShown} {brush} {handCount} spotSelected={spotSel >= 0} onspottool={toggleSpotTool} onspotsshown={() => (spotsShown = !spotsShown)}
       ondeletespot={() => { deleteSpot(); }}
+      {dustCount} {dustBusy} {dustViz} canVisualize={!glFailed} ondust={() => { removeDust(); }} ondustviz={toggleDustViz}
       {suggestion} {showSuggestion} onsuggestion={() => { toggleSuggestion(); }} onapplysuggestion={() => { applySuggestion(); }} ondismisssuggestion={() => { dismissSuggestion(); }}
       {subjectTool} subjectCount={subjects.length} onsubjecttool={toggleSubjectTool} />
   {/if}

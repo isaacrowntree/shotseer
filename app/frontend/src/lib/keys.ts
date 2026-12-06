@@ -118,6 +118,8 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "spot-overlay", scope: "develop", label: "Spot tool: hide or show the spots' circles", hint: "hide spots", combos: [{ key: "h" }] },
   { id: "spot-smaller", scope: "develop", label: "Spot tool: smaller spot (the selected one, else the next one placed; or the scroll wheel). Subjects: the selected mark smaller", hint: "smaller", combos: [{ key: "[" }] },
   { id: "spot-bigger", scope: "develop", label: "Spot tool: bigger spot (the selected one, else the next one placed; or the scroll wheel). Subjects: the selected mark bigger", hint: "bigger", combos: [{ key: "]" }] },
+  { id: "find-dust", scope: "develop", label: "Find dust spots: sensor dust on this photo found and healed (one undo step; also Photo › Find Dust Spots)", hint: "find dust", combos: [{ key: "q", shift: true }] },
+  { id: "dust-visualize", scope: "develop", label: "Visualize spots: a high-contrast view in which dust stands out (again: back to the photo)", hint: "visualize", combos: [{ key: "a" }] },
   { id: "spot-delete", scope: "develop", label: "Spot tool: remove the selected spot; Subjects: the selected mark (never a photo)", hint: "remove spot", combos: [{ key: "delete" }, { key: "backspace" }] },
 
   // ---- grid ----
