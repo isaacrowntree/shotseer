@@ -314,14 +314,26 @@ impl Grade {
         c
     }
 
-    /// Display space (0…1 after contrast): purple saturation/value and skin value, hue kept.
+    /// Display space (0…1 after contrast), at output pixel centre (`x`, `y`): purple saturation/value
+    /// and skin value, hue kept; then skin saturation and hue on the people the person matte outlines,
+    /// evenly over each whole person (`matte::resolve` places it for the skin sliders too): colour
+    /// can't tell sunlit skin from a cabana roof or a sunset (all on skin's line), and the lift's
+    /// ellipses left a reclining woman's legs orange while her torso lost it (the owner's golden-hour
+    /// frames). Without a matte, by colour: [`skin_locus`].
     #[inline]
-    pub fn display(&self, mut c: [f32; 3]) -> [f32; 3] {
+    pub fn display(&self, mut c: [f32; 3], x: f32, y: f32) -> [f32; 3] {
         if self.psat != 0.0 || self.plum != 0.0 || self.slum != 0.0 {
             c = hsv_adjust(c.map(|v| v.clamp(0.0, 1.0)), self.psat, self.plum, self.slum);
         }
         if self.ssat != 0.0 || self.shue != 0.0 {
-            c = skin_tone(c.map(|v| v.clamp(0.0, 1.0)), self.ssat, self.shue);
+            let c0 = c.map(|v| v.clamp(0.0, 1.0));
+            let on = match self.mask.as_ref().and_then(|m| m.matte.as_ref()) {
+                Some(m) => m.person(x, y, self.w, self.h),
+                None => skin_locus(c0),
+            };
+            if on > 0.0 {
+                c = skin_tone(c0, self.ssat, self.shue, on);
+            }
         }
         c
     }
@@ -367,10 +379,29 @@ pub fn skin_tone_weight(h: f32, s: f32, v: f32) -> f32 {
     band(h, 18.0, 30.0) * ((s - 0.2) / 0.2).clamp(0.0, 1.0) * ((v - 0.15) / 0.2).clamp(0.0, 1.0)
 }
 
+/// How near a display colour (0…1) sits to skin's line in BT.601 YCbCr: 1 on it, fading to 0 at twice
+/// its width. Skin of every tone lies along one narrow line there (darker skin: Cb up, Cr down
+/// together; more saturated skin further along it), while warm surfaces that share skin's hue sit off
+/// it to one side: a sunset's sky −8…−17, dry sand −9, wood −4 (measured), while skin spreads to the
+/// other side as it reddens (the group of four's faces +3…+12 under golden light). From
+/// color-grade-ai's `metrics::skin_score` (centre and axis; generous towards flushed and warm-lit skin,
+/// tight towards khaki and amber), with full weight from −4 to +14 and none past −7.5 or +20: a cut-off
+/// inside a face's own spread treated half of it and left the redder half, which read blotchy red.
+/// Without its limit along the line, which leaves out the over-orange skin these sliders are for.
+/// Mirrored in develop::gpu's shaders (`skinLocus`).
+pub fn skin_locus(c: [f32; 3]) -> f32 {
+    let [r, g, b] = c.map(|v| v * 255.0);
+    let cb = 128.0 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+    let cr = 128.0 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+    let across = (cb - 112.0 + cr - 149.0) / std::f32::consts::SQRT_2;
+    if across >= 0.0 { ((20.0 - across) / 6.0).clamp(0.0, 1.0) } else { ((7.5 + across) / 3.5).clamp(0.0, 1.0) }
+}
+
 /// Skin saturation and hue on a display colour (0…1): saturation scaled by `1 + ssat·w` and hue turned
-/// by `shue·SKIN_HUE_DEG·w` degrees, value kept, `w` the colour's [`skin_tone_weight`]. Mirrored in
-/// develop::gpu's shaders (`skinTone`).
-pub fn skin_tone(c: [f32; 3], ssat: f32, shue: f32) -> [f32; 3] {
+/// by `shue·SKIN_HUE_DEG·w` degrees, value kept, `w` the colour's [`skin_tone_weight`] times `on`:
+/// where the pixel is a person (the matte) or else on skin's line ([`skin_locus`]), see
+/// [`Grade::display`]. Mirrored in develop::gpu's shaders (`skinTone`).
+pub fn skin_tone(c: [f32; 3], ssat: f32, shue: f32, on: f32) -> [f32; 3] {
     let mx = c[0].max(c[1]).max(c[2]);
     let mn = c[0].min(c[1]).min(c[2]);
     let d = mx - mn + 1e-9;
@@ -382,7 +413,7 @@ pub fn skin_tone(c: [f32; 3], ssat: f32, shue: f32) -> [f32; 3] {
         (c[0] - c[1]) / d + 4.0
     } * 60.0;
     let s = if mx > 0.0 { (mx - mn) / (mx + 1e-9) } else { 0.0 };
-    let w = skin_tone_weight(h, s, mx);
+    let w = skin_tone_weight(h, s, mx) * on;
     if w <= 0.0 {
         return c;
     }
@@ -422,21 +453,43 @@ mod tests {
         (h, (mx - mn) / mx.max(1e-9), mx)
     }
 
+    /// The skin sliders move skin, never the warm surfaces around it (the owner: "the orange of the
+    /// surroundings is now also dried up").
+    #[test]
+    fn skin_locus_keeps_the_sunset() {
+        // Skin of every shade, over-orange included, against the warm surfaces of a golden-hour frame.
+        for c in [[0.82, 0.52, 0.30], [0.9, 0.55, 0.3], [0.6, 0.4, 0.3], [0.92, 0.75, 0.65]] {
+            assert!(skin_locus(c) > 0.9, "{c:?} is skin: {}", skin_locus(c));
+        }
+        for c in [[0.95, 0.65, 0.35], [0.98, 0.75, 0.45], [1.0, 0.85, 0.55], [0.80, 0.70, 0.55], [0.95, 0.6, 0.1]] {
+            assert_eq!(skin_locus(c), 0.0, "{c:?} is a sunset, sand or amber");
+        }
+        assert_eq!(
+            skin_tone([0.95, 0.65, 0.35], -0.6, -0.6, skin_locus([0.95, 0.65, 0.35])),
+            [0.95, 0.65, 0.35],
+            "the sunset keeps its orange"
+        );
+        // A face's own spread (+3…+12, the group of four) all gets the same weight: no blotches.
+        for c in [[0.62, 0.36, 0.28], [0.70, 0.38, 0.30], [0.66, 0.42, 0.33]] {
+            assert_eq!(skin_locus(c), 1.0, "{c:?} is red-lit skin");
+        }
+    }
+
     /// Skin saturation and hue (golden hour, 2026-12-06): zero changes nothing; orange skin loses
     /// saturation and turns towards red with its value kept; blue sky, grey, white and dark warm
     /// shadows are left alone; the weight fades out towards yellow and with little saturation.
     #[test]
     fn skin_tone_moves_skin_only() {
         let orange = [0.82, 0.52, 0.30]; // golden-hour skin: hue ≈ 25°, saturation ≈ 0.63
-        assert_eq!(skin_tone(orange, 0.0, 0.0), orange);
+        assert_eq!(skin_tone(orange, 0.0, 0.0, skin_locus(orange)), orange);
         let (h0, s0, v0) = hsv(orange);
-        let (h1, s1, v1) = hsv(skin_tone(orange, -0.5, 0.0));
+        let (h1, s1, v1) = hsv(skin_tone(orange, -0.5, 0.0, skin_locus(orange)));
         assert!((h1 - h0).abs() < 0.1 && (v1 - v0).abs() < 1e-5 && s1 < s0 * 0.7, "{h0} {s0} → {h1} {s1}");
-        let (h2, s2, v2) = hsv(skin_tone(orange, 0.0, -0.6));
+        let (h2, s2, v2) = hsv(skin_tone(orange, 0.0, -0.6, skin_locus(orange)));
         let w = skin_tone_weight(h0, s0, v0);
         assert!((h2 - (h0 - 0.6 * SKIN_HUE_DEG * w)).abs() < 0.05 && (s2 - s0).abs() < 1e-4 && (v2 - v0).abs() < 1e-5, "{h0} → {h2}");
         for c in [[0.35, 0.55, 0.85], [0.5, 0.5, 0.5], [0.98, 0.97, 0.96], [0.12, 0.07, 0.04]] {
-            assert_eq!(skin_tone(c, -0.6, -0.6), c, "{c:?} isn't skin");
+            assert_eq!(skin_tone(c, -0.6, -0.6, skin_locus(c)), c, "{c:?} isn't skin");
         }
         // The weight: full on skin's hues once saturated and lit, less towards yellow, none at 50°.
         let near = |a: f32, b: f32| (a - b).abs() < 1e-5;

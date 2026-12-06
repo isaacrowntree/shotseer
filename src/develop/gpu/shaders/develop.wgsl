@@ -102,10 +102,24 @@ fn hsvAdjust(c: vec3<f32>) -> vec3<f32> {
   return v2 - (v2 * s2 / vs) * (mx - c);
 }
 // develop::grade::skin_tone: skin saturation and hue (grade::skin_tone_weight), the value kept.
-fn skinTone(c: vec3<f32>) -> vec3<f32> {
+// develop::grade::skin_locus: 1 from −4 to +14 across skin's line in BT.601 YCbCr, 0 past −7.5 or +20.
+fn skinLocus(c: vec3<f32>) -> f32 {
+  let k = c * 255.0;
+  let cb = 128.0 - 0.168736 * k.r - 0.331264 * k.g + 0.5 * k.b;
+  let cr = 128.0 + 0.5 * k.r - 0.418688 * k.g - 0.081312 * k.b;
+  let across = (cb - 112.0 + cr - 149.0) / 1.4142135;
+  if (across >= 0.0) { return clamp((20.0 - across) / 6.0, 0.0, 1.0); }
+  return clamp((7.5 + across) / 3.5, 0.0, 1.0);
+}
+// On the people the matte outlines, evenly over each (skinP), else by colour on skin's locus
+// (grade::Grade::display).
+fn skinTone(c: vec3<f32>, px: vec2<f32>) -> vec3<f32> {
+  var on = 0.0;
+  if (u.skinP == 1) { on = matteAt(px).x; } else { on = skinLocus(c); }
+  if (on <= 0.0) { return c; }
   let mx = max(c.r, max(c.g, c.b));
   let hs = hueSat(c);
-  let w = band(hs.x, 18.0, 30.0) * clamp((hs.y - 0.2) / 0.2, 0.0, 1.0) * clamp((mx - 0.15) / 0.2, 0.0, 1.0);
+  let w = band(hs.x, 18.0, 30.0) * clamp((hs.y - 0.2) / 0.2, 0.0, 1.0) * clamp((mx - 0.15) / 0.2, 0.0, 1.0) * on;
   if (w <= 0.0) { return c; }
   let s2 = clamp(hs.y * (1.0 + u.ssat * w), 0.0, 1.0);
   let h2 = fmod(hs.x + u.shue * 15.0 * w, 360.0) / 60.0;
@@ -264,7 +278,7 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
   var c = base;
   if (u.popA != 0.0 || u.sheenA != 0.0) { c = presence(c, px); }
   if (u.grade == 1 && (u.psat != 0.0 || u.plum != 0.0 || u.slum != 0.0)) { c = hsvAdjust(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0))); }
-  if (u.grade == 1 && (u.ssat != 0.0 || u.shue != 0.0)) { c = skinTone(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0))); }
+  if (u.grade == 1 && (u.ssat != 0.0 || u.shue != 0.0)) { c = skinTone(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), px); }
   // Vibrance boosts muted colours more; saturation boosts all.
   let y = dot(c, LUM);
   let mx = max(c.r, max(c.g, c.b));

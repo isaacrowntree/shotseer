@@ -521,11 +521,13 @@ pub fn for_edit(file: &Path, people: &[super::people::PersonRole]) -> Option<Arc
     Some(sel)
 }
 
-/// The edit as the renderers read it: a `people` mask gets the photo's matte placed in this
-/// output (none to be had: its ellipses alone).
+/// The edit as the renderers read it: a `people` mask, or a mask with the skin sliders (which follow
+/// the people: `grade::Grade::display`), gets the photo's matte placed in this output (none to be
+/// had: its ellipses alone, the skin by colour). Only a `people` mask lifts by it.
 pub fn resolve(file: &Path, e: &super::Edit, upright_aspect: f32) -> super::Edit {
+    let skin = e.skin_sat != 0.0 || e.skin_hue != 0.0;
     match &e.mask {
-        Some(m) if m.subject == super::grade::SubjectShape::People && m.matte.is_none() => match for_edit(file, &m.people) {
+        Some(m) if (m.subject == super::grade::SubjectShape::People || skin) && m.matte.is_none() => match for_edit(file, &m.people) {
             Some(matte) => {
                 let placed = Placed {
                     matte,

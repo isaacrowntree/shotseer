@@ -43,6 +43,8 @@ struct U {
   halo: f32,
   // 1: a mask that follows the people (develop::matte), its matte in matteTex.
   people: i32,
+  // 1: the skin sliders follow the people (grade::Grade::display), the matte in matteTex.
+  skinP: i32,
   // 1: onto WebGL's canvas (its row 0 is the bottom); 0: into a texture or onto WebGPU's canvas.
   flip: i32,
   popSz: vec2<i32>,

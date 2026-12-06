@@ -132,7 +132,7 @@ export class Develop {
     this.spots(e);
     const m = markVecs(this.viz ? this.marks : [], this.w, this.h);
     const u: Uniforms = { ...pl.develop, mode: 0, flip: 0, hdr: 0, nSpots: this.spotCount, viz: this.viz ? 1 : 0, nMarks: m.count, marks: m.data, lens: this.lensLut ?? [] };
-    const tex: Record<string, Tex> = { src: this.src, spotTex: this.spotTex!, matteTex: pl.develop.people[0] ? this.matte! : g.blank, gainTex: this.gain ?? g.blank, skinTex: this.skin ?? g.blank };
+    const tex: Record<string, Tex> = { src: this.src, spotTex: this.spotTex!, matteTex: pl.develop.people[0] || pl.develop.skinP[0] ? this.matte! : g.blank, gainTex: this.gain ?? g.blank, skinTex: this.skin ?? g.blank };
     // Process 3's Pop and Sheen: each output pixel's luminance, each level's grid of it, blurred.
     if (pl.presence.length && !this.viz) {
       const luma = (this.luma = g.target(this.luma, ow, oh));

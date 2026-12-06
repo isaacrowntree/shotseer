@@ -1151,7 +1151,7 @@ fn tone_hdr_full(img: &mut RgbImage, e: &Edit, p: &Process, q: Quantise, plane: 
             }
             // Process 2: purple/magenta and skin, hue kept (HSV), as the prototype grade.
             if let Some(gr) = &gp {
-                c = gr.display(c);
+                c = gr.display(c, fx, fy);
             }
             // Vibrance boosts muted colours more; saturation boosts all.
             let y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];

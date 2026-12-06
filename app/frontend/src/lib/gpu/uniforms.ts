@@ -160,6 +160,7 @@ export function plan(edit: Edit, src: Source): Plan {
   Object.assign(v, {
     grade: [graded ? 1 : 0], nEll: [Math.min(mask?.ellipses.length ?? 0, 8)], ell, ellx, nFace: [Math.min(faces.length, 8)], face, facex,
     maskEv: [mask?.ev ?? 0], people: [mask?.subject === "people" && src.matte ? 1 : 0],
+    skinP: [mask && src.matte && (e.skin_sat || e.skin_hue) ? 1 : 0],
     blacks: [(e.blacks ?? 0) / 100], rolloff: [(e.rolloff ?? 0) / 100], knee: [p.knee], floorL: [p.floor],
     psat: [(e.purple_sat ?? 0) / 100], plum: [(e.purple_lum ?? 0) / 100], slum: [(e.skin_lum ?? 0) / 100],
     ssat: [(e.skin_sat ?? 0) / 100], shue: [(e.skin_hue ?? 0) / 100],

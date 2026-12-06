@@ -910,7 +910,7 @@ pub fn skin_of(img: &image::RgbImage, faces: &[FaceBox]) -> Option<Skin> {
                     hs += r.sin();
                     hc += r.cos();
                     sat += s as f64;
-                    wt += super::grade::skin_tone_weight(hh, s, mx) as f64;
+                    wt += (super::grade::skin_tone_weight(hh, s, mx) * super::grade::skin_locus(c)) as f64;
                     n += 1;
                 }
             }
@@ -925,21 +925,30 @@ pub fn skin_of(img: &image::RgbImage, faces: &[FaceBox]) -> Option<Skin> {
 }
 
 /// Where natural skin sits after the golden look: saturation of sun-kissed but not orange skin (the
-/// owner's "too orange" group of four measured 0.65–0.71; skin the light left alone on those frames
-/// 0.38–0.50), and the band of HSV hue that reads as skin rather than orange (yellow) or pink (red),
-/// round the vectorscope's skin line (123°, about 17° of hue in sRGB): 10…20°.
-pub const SKIN_SAT: f32 = 0.45;
-pub const SKIN_HUE: [f32; 2] = [10.0, 20.0];
+/// owner's "too orange" group of four measured 0.65–0.71; brought to 0.45 they read grey, the owner
+/// said: golden-hour skin stays warm; 0.55 still read desaturated on a tanned woman), and the band of HSV hue that reads as skin rather than orange
+/// (yellow) or pink (red), round the vectorscope's skin line (123°, about 17° of hue in sRGB): [`SKIN_HUE`].
+/// Retouchers take orange saturation down in small steps (±5…10, rarely past −20) and lift orange
+/// luminance instead, since a large cut turns skin grey: so the cut is held to [`SKIN_SAT_MAX_CUT`].
+pub const SKIN_SAT: f32 = 0.62;
+/// The most Skin saturation the golden look takes off (slider units).
+pub const SKIN_SAT_MAX_CUT: f32 = 15.0;
+/// The hue band was 10…20°; skin at 13–14° then read red once the look cooled the cast (the group of
+/// four), so it's centred on color-grade-ai's skin target (`metrics::TARGET_SKIN_HUE`, 20°, whose
+/// `red_skin_fix` turns red-orange skin about 8° towards peach): 16…22°.
+pub const SKIN_HUE: [f32; 2] = [16.0, 22.0];
 
 /// Skin saturation and hue for the look from the skin measured on its render: saturation brought down
-/// to [`SKIN_SAT`] (never raised), hue turned back into [`SKIN_HUE`] (2° inside it) when outside, both
-/// through the weight those pixels get; saturation held to −60…0, hue to −100…+40.
+/// towards [`SKIN_SAT`] (never raised, at most [`SKIN_SAT_MAX_CUT`] off), hue turned back into
+/// [`SKIN_HUE`] (2° inside it) when outside, both through the weight those pixels get; hue held to
+/// −100…+40.
 pub fn skin_fix(mut look: Look, why: &str, sk: Skin) -> (Look, String) {
     let w = sk.weight.max(0.25);
     let mut said = vec![];
     if sk.sat > SKIN_SAT {
-        look.skin_sat = ((SKIN_SAT / sk.sat - 1.0) / w * 100.0).clamp(-60.0, 0.0).round();
-        said.push(format!("skin saturation {:.2} → {SKIN_SAT}", sk.sat));
+        look.skin_sat = ((SKIN_SAT / sk.sat - 1.0) / w * 100.0).clamp(-SKIN_SAT_MAX_CUT, 0.0).round();
+        let to = sk.sat * (1.0 + look.skin_sat / 100.0 * w);
+        said.push(format!("skin saturation {:.2} → {to:.2}", sk.sat));
     }
     let to = if sk.hue > SKIN_HUE[1] && sk.hue < 180.0 {
         Some(SKIN_HUE[1] - 2.0)
@@ -1320,17 +1329,22 @@ mod tests {
     }
 
     /// Skin brought to natural from what the render measured: the owner's "too orange" group of four
-    /// (DSC01913: saturation 0.74 under the look, hue 14° on the skin line) loses saturation only; the
+    /// (DSC01913: saturation 0.74 under the look, hue 14°) loses a little saturation and turns towards peach; the
     /// sun-glared skin of DSC01887 (27°, towards yellow) turns back to red too; skin already natural is
     /// left alone, and pale skin never gains saturation.
     #[test]
     fn skin_fix_brings_skin_to_the_line() {
         let (four, why) = skin_fix(Look::default(), "golden", Skin { hue: 13.7, sat: 0.74, weight: 0.8, n: 30_000 });
-        assert!(four.skin_sat < -40.0 && four.skin_sat >= -60.0 && four.skin_hue == 0.0, "{four:?}");
+        // A small cut, never a grey face: at most SKIN_SAT_MAX_CUT off, landing at or above SKIN_SAT.
+        assert!(four.skin_sat < -10.0 && four.skin_sat >= -SKIN_SAT_MAX_CUT, "{four:?}");
+        // 14° read red once the cast was cooled: turned towards peach (color-grade-ai's red_skin_fix).
+        assert!(four.skin_hue > 0.0 && four.skin_hue <= 40.0, "{four:?}");
         assert!(why.contains("skin saturation 0.74"), "{why}");
-        let w = 0.8;
-        assert!(((1.0 + four.skin_sat / 100.0 * w) * 0.74 - SKIN_SAT).abs() < 0.01, "lands on SKIN_SAT through the weight");
-        let (glare, _) = skin_fix(Look::default(), "", Skin { hue: 27.0, sat: 0.62, weight: 0.6, n: 10_000 });
+        let after = (1.0 + four.skin_sat / 100.0 * 0.8) * 0.74;
+        assert!(after > 0.62 && after < 0.68, "still warm skin: {after}");
+        let (slight, _) = skin_fix(Look::default(), "", Skin { hue: 14.0, sat: 0.66, weight: 0.8, n: 10_000 });
+        assert!(slight.skin_sat > -10.0 && slight.skin_sat < 0.0, "a little over, a little off: {slight:?}");
+        let (glare, _) = skin_fix(Look::default(), "", Skin { hue: 27.0, sat: 0.68, weight: 0.6, n: 10_000 });
         assert!(glare.skin_sat < 0.0 && glare.skin_hue < 0.0, "{glare:?}");
         let (red, _) = skin_fix(Look::default(), "", Skin { hue: 4.0, sat: 0.4, weight: 0.8, n: 10_000 });
         assert!(red.skin_hue > 0.0 && red.skin_sat == 0.0, "{red:?}");
