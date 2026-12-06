@@ -315,11 +315,12 @@ fn main() {
             limits: (2.0, 2.0, 12.0),
         },
         Case {
-            name: "n-skin-tone",
+            name: "p-skin-tone",
             orientation: 1,
             edit: Edit { skin_sat: -45.0, skin_hue: -40.0, skin_lum: 8.0, contrast: 10.0, blacks: -25.0, ..Default::default() },
             lens: false,
             matte: false,
+            skin: false,
             limits: (2.0, 2.0, 12.0),
         },
         Case {

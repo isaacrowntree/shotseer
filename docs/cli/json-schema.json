@@ -2816,8 +2816,19 @@
             "format": "float",
             "type": "number"
           },
+          "skin_hue": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
           "skin_lum": {
             "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "skin_sat": {
+            "default": 0.0,
+            "description": "Skin saturation and hue (Lightroom's Orange saturation and hue), −100…100.",
             "format": "float",
             "type": "number"
           },
@@ -3567,7 +3578,7 @@
             "$ref": "#/$defs/LookGroup"
           },
           "id": {
-            "description": "\"club\", \"club-soft\", \"natural\", or \"yours:<name>\".",
+            "description": "\"club\", \"club-soft\", \"golden-hour\", \"golden-into-sun\", \"golden-sun-behind\", \"natural\", or \"yours:<name>\".",
             "type": "string"
           },
           "name": {
@@ -3651,7 +3662,7 @@
             "$ref": "#/$defs/LookGroup"
           },
           "id": {
-            "description": "\"club\", \"club-soft\", \"natural\", or \"yours:<name>\".",
+            "description": "\"club\", \"club-soft\", \"golden-hour\", \"golden-into-sun\", \"golden-sun-behind\", \"natural\", or \"yours:<name>\".",
             "type": "string"
           },
           "name": {
@@ -3735,7 +3746,7 @@
             "$ref": "#/$defs/LookGroup"
           },
           "id": {
-            "description": "\"club\", \"club-soft\", \"natural\", or \"yours:<name>\".",
+            "description": "\"club\", \"club-soft\", \"golden-hour\", \"golden-into-sun\", \"golden-sun-behind\", \"natural\", or \"yours:<name>\".",
             "type": "string"
           },
           "name": {
@@ -3810,7 +3821,7 @@
             "$ref": "#/$defs/LookGroup"
           },
           "id": {
-            "description": "\"club\", \"club-soft\", \"natural\", or \"yours:<name>\".",
+            "description": "\"club\", \"club-soft\", \"golden-hour\", \"golden-into-sun\", \"golden-sun-behind\", \"natural\", or \"yours:<name>\".",
             "type": "string"
           },
           "name": {
@@ -3894,7 +3905,7 @@
             "$ref": "#/$defs/LookGroup"
           },
           "id": {
-            "description": "\"club\", \"club-soft\", \"natural\", or \"yours:<name>\".",
+            "description": "\"club\", \"club-soft\", \"golden-hour\", \"golden-into-sun\", \"golden-sun-behind\", \"natural\", or \"yours:<name>\".",
             "type": "string"
           },
           "name": {
@@ -8757,8 +8768,19 @@
             "format": "float",
             "type": "number"
           },
+          "skin_hue": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
           "skin_lum": {
             "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "skin_sat": {
+            "default": 0.0,
+            "description": "Skin saturation and hue (Lightroom's Orange saturation and hue), −100…100.",
             "format": "float",
             "type": "number"
           },
@@ -9193,8 +9215,19 @@
             "format": "float",
             "type": "number"
           },
+          "skin_hue": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
           "skin_lum": {
             "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "skin_sat": {
+            "default": 0.0,
+            "description": "Skin saturation and hue (Lightroom's Orange saturation and hue), −100…100.",
             "format": "float",
             "type": "number"
           },
