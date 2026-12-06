@@ -445,10 +445,8 @@ pub fn read_meta(path: &Path) -> Option<Meta> {
         });
         m.serial = get(&exif, 0xA431).and_then(|e| t.ascii(&mut r, &e)).filter(|s| !s.trim().is_empty());
         m.offset_minutes = get(&exif, 0x9011).and_then(|e| t.ascii(&mut r, &e)).and_then(|s| parse_offset(&s));
-        if m.model.as_deref().is_some_and(merge_body) {
-            m.sequence = get(&exif, 0x927C).and_then(|e| sony_set_frame(&mut r, &t, &e));
-            m.multi_frame = m.sequence.is_some();
-        }
+        m.sequence = get(&exif, 0x927C).and_then(|e| sony_set_frame(&mut r, &t, &e));
+        m.multi_frame = m.sequence.is_some();
     }
     if let Some(ptr) = get(&ifd0, 0x8825) {
         m.gps = read_gps_ifd(&mut r, &t, t.int(&ptr));
@@ -460,13 +458,14 @@ pub fn read_meta(path: &Path) -> Option<Meta> {
 }
 
 /// Sony's maker note (an IFD whose offsets are the file's, after a `SONY DSC \0\0\0` header on older
-/// bodies, straight away on newer ones such as the A7 V): a frame of the A7 V's Shooting for HDR and NR
-/// Shooting sets is shot in Continuous release mode (0xb049 = 2) with its place in the sequence
-/// (0xb04a ≥ 1), and the sequence's length in the enciphered block 0x9400 (byte 0x1e, ExifTool's
-/// `SequenceLength`) is the set's: 4 on every set the owner's A7 V shot, where a plain burst says 0
-/// (continuous) and a single shot 1. Tag 0x2025 is no sign either way: the owner's sets carry 0, 5 and
-/// 7 there, and so do single shots (a rule on it merged two shots a second apart and missed sets).
-/// The frame's place in its set when it is one.
+/// bodies, straight away on newer ones such as the A7 V): a frame of a set shot to be merged (the
+/// A7 V's Shooting for HDR and NR Shooting, and any body with them) is shot in Continuous release mode
+/// (0xb049 = 2) with its place in the sequence (0xb04a ≥ 1), and the sequence's length in the
+/// enciphered block 0x9400 ([`sony_sequence_length`]) is the set's: 4 on every set the owner's A7 V
+/// shot, where a plain burst says 0 (continuous) and a single shot 1 (ExifTool's Sony tables). A frame
+/// of a pixel-shift group (0x202f) is never one. Tag 0x2025 is no sign either way: the owner's sets
+/// carry 0, 5 and 7 there, and so do single shots (a rule on it merged two shots a second apart and
+/// missed sets). The frame's place in its set when it is one.
 fn sony_set_frame<R: Read + Seek>(r: &mut R, t: &Tiff, note: &Entry) -> Option<u16> {
     let off = t.u32(note.val);
     let mut head = [0u8; 12];
@@ -478,29 +477,47 @@ fn sony_set_frame<R: Read + Seek>(r: &mut R, t: &Tiff, note: &Entry) -> Option<u
     let tag = |id: u16| ifd.iter().find(|e| e.tag == id);
     let continuous = tag(0xb049).is_some_and(|e| t.int(e) == 2);
     let place = tag(0xb04a).map(|e| t.int(e)).filter(|n| (1..0xffff).contains(n))?;
+    if tag(0x202f).is_some_and(|e| sony_pixel_shift(r, t, e)) {
+        return None;
+    }
     let length = tag(0x9400).and_then(|e| sony_sequence_length(r, t, e));
     (continuous && length.is_some_and(|n| (2..=64).contains(&n))).then_some(place as u16)
 }
 
-/// The bodies whose maker note is read for merge sets: those with Shooting for HDR / NR Shooting whose
-/// 0x9400 block carries the sequence's length at 0x1e. Older Sony bodies keep another byte there (the
-/// A7 II and A6000 era's 0x9400a layout), where an ordinary burst could read as a set.
-fn merge_body(model: &str) -> bool {
-    const BODIES: &[&str] = &["ILCE-7M5"];
-    BODIES.contains(&model.trim().trim_end_matches('\0'))
-}
-
-/// Byte 0x1e of Sony's block 0x9400, deciphered (Sony's substitution: a byte `b` below 249 is stored as
-/// `b³ mod 249`, others as they are).
+/// The sequence's length in Sony's block 0x9400, deciphered (Sony's substitution: a byte `b` below
+/// 249 is stored as `b³ mod 249`, others as they are). The block has three layouts, told apart as
+/// ExifTool tells them, by its first byte as stored: 0x07/0x09/0x0a (Tag9400a: the 2011–2012 DSC, NEX
+/// and SLT bodies), length at 34; 0x0c (Tag9400b: NEX-3N, ILCE-3000/3500, SLT-A58, RX100 II…) at 30;
+/// 0x23 and later (Tag9400c: every ILCE from the A7 and A6000 on, A7 V 0x41, A7R VI 0x43) at 22, the
+/// shots in the sequence (30 is the files it made). A first byte newer than ExifTool's list is taken
+/// as Tag9400c, as every body since 2013 has been; anything else (the DSC-H90's 0xd0, the double
+/// cipher of 0x04/0x5e/0xe7) has no length here.
 fn sony_sequence_length<R: Read + Seek>(r: &mut R, t: &Tiff, e: &Entry) -> Option<u8> {
-    const AT: u64 = 0x1e;
-    if e.count <= AT as u32 {
+    let mut b = [0u8; 35];
+    if (e.count as usize) < b.len() {
         return None;
     }
-    let mut b = [0u8];
-    r.seek(SeekFrom::Start(t.base + t.u32(e.val) as u64 + AT)).ok()?;
+    r.seek(SeekFrom::Start(t.base + t.u32(e.val) as u64)).ok()?;
     r.read_exact(&mut b).ok()?;
-    Some(sony_decipher(b[0]))
+    let at = match b[0] {
+        0x07 | 0x09 | 0x0a => 34,
+        0x0c => 30,
+        0x23..=0x7f => 22,
+        _ => return None,
+    };
+    Some(sony_decipher(b[at]))
+}
+
+/// A frame of a pixel-shift group: 0x202f's first four bytes (the group's id) set; all zero is "n/a".
+fn sony_pixel_shift<R: Read + Seek>(r: &mut R, t: &Tiff, e: &Entry) -> bool {
+    if e.count < 4 {
+        return false;
+    }
+    if e.count == 4 {
+        return e.val != [0; 4];
+    }
+    let mut b = [0u8; 4];
+    r.seek(SeekFrom::Start(t.base + t.u32(e.val) as u64)).is_ok() && r.read_exact(&mut b).is_ok() && b != [0; 4]
 }
 
 fn sony_decipher(c: u8) -> u8 {
@@ -923,10 +940,14 @@ mod sony_set_tests {
     /// holding 0x2025 (four bytes), 0xb049 (release mode), 0xb04a (sequence number) and 0x9400 (48 bytes,
     /// enciphered, the sequence length at 0x1e).
     fn sony_tiff(tag_2025: [u8; 4], release: u16, sequence: u16, length: u8) -> Vec<u8> {
-        sony_tiff_of("ILCE-7M5", tag_2025, release, sequence, length)
+        sony_tiff_of(0x41, [0; 4], tag_2025, release, sequence, length)
     }
 
-    fn sony_tiff_of(model: &str, tag_2025: [u8; 4], release: u16, sequence: u16, length: u8) -> Vec<u8> {
+    /// `first`: the 0x9400 block's first byte as stored (its layout: 0x41 is the A7 V's Tag9400c); the
+    /// length goes where that layout keeps it, and a decoy 4 in the other layouts' places.
+    /// `shift`: 0x202f's pixel-shift group id (zero: none).
+    fn sony_tiff_of(first: u8, shift: [u8; 4], tag_2025: [u8; 4], release: u16, sequence: u16, length: u8) -> Vec<u8> {
+        let model = "ILCE-7M5";
         let entry = |tag: u16, ty: u16, count: u32, val: [u8; 4]| {
             let mut e = vec![];
             e.extend(tag.to_le_bytes());
@@ -945,16 +966,27 @@ mod sony_set_tests {
             b
         };
         // Layout: header (8), IFD0 at 8 (2 entries: 30 bytes), Exif IFD at 38 (1 entry), maker note at 56
-        // (4 entries: 54 bytes), the 0x9400 block after it, then the model's name.
+        // (5 entries: 66 bytes), the 0x9400 block after it, then the model's name.
         let (exif_at, note_at) = (38u32, 56u32);
-        let block_at = note_at + 54;
+        let block_at = note_at + 66;
         let model_at = block_at + 48;
         let mut name = model.as_bytes().to_vec();
         name.push(0);
         let mut block = vec![0u8; 48];
-        block[0x1e] = ((length as u32).pow(3) % 249) as u8;
+        let cipher = |v: u8| ((v as u32).pow(3) % 249) as u8;
+        let at = match first {
+            0x07 | 0x09 | 0x0a => 34,
+            0x0c => 30,
+            _ => 22,
+        };
+        for k in [22, 30, 34] {
+            block[k] = cipher(4);
+        }
+        block[at] = cipher(length);
+        block[0] = first;
         let note = ifd(vec![
             entry(0x2025, 1, 4, tag_2025),
+            entry(0x202f, 7, 4, shift),
             entry(0x9400, 7, block.len() as u32, block_at.to_le_bytes()),
             entry(0xb049, 3, 1, short(release)),
             entry(0xb04a, 3, 1, short(sequence)),
@@ -1025,11 +1057,17 @@ mod sony_set_tests {
         assert!(!multi(sony_tiff([5, 0, 0, 0], 0, 1, 4)), "not continuous");
     }
 
-    /// Older bodies keep another byte where the A7 V keeps the set's length: their bursts never read as sets.
+    /// The sequence's length is read where the block's layout keeps it (ExifTool's Tag9400a/b/c, told
+    /// apart by the first byte): a plain burst (0, continuous) is never a set, whatever the other
+    /// layouts' places hold.
     #[test]
-    fn only_bodies_that_shoot_sets_are_read_for_them() {
-        assert!(!multi(sony_tiff_of("ILCE-7M2", [0, 0, 0, 0], 2, 2, 4)), "an A7 II burst");
-        assert!(!multi(sony_tiff_of("ILCE-6000", [0, 0, 0, 0], 2, 2, 4)), "an A6000 burst");
+    fn the_length_is_read_where_each_layout_keeps_it() {
+        for first in [0x0a, 0x0c, 0x23, 0x24, 0x31, 0x41, 0x43, 0x50] {
+            assert!(multi(sony_tiff_of(first, [0; 4], [0, 0, 0, 0], 2, 2, 4)), "a set, layout {first:#x}");
+            assert!(!multi(sony_tiff_of(first, [0; 4], [0, 0, 0, 0], 2, 2, 0)), "a plain burst, layout {first:#x}");
+        }
+        assert!(!multi(sony_tiff_of(0xd0, [0; 4], [0, 0, 0, 0], 2, 2, 4)), "a layout nobody decodes");
+        assert!(!multi(sony_tiff_of(0x41, [7, 0, 0, 0], [0, 0, 0, 0], 2, 2, 4)), "a pixel-shift group");
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("DSC00002.ARW");
         std::fs::write(&p, sony_tiff([0, 0, 0, 0], 2, 3, 4)).unwrap();
