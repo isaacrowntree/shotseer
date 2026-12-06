@@ -7,8 +7,18 @@ use clap_complete::Shell;
 use std::fmt::Write as _;
 use std::path::Path;
 
+/// Runs `f` on a thread with a 16 MB stack: building the whole clap tree overflows the 1 MB a test
+/// thread gets on Windows.
+pub(crate) fn on_a_big_stack(f: impl FnOnce() + Send + 'static) {
+    std::thread::Builder::new().stack_size(16 << 20).spawn(f).unwrap().join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+}
+
 #[test]
 fn cli_docs() {
+    on_a_big_stack(write_cli_docs);
+}
+
+fn write_cli_docs() {
     let mut cmd = crate::command();
     cmd.build();
     let man = Path::new("docs/cli/man");

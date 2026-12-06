@@ -342,6 +342,10 @@ fn md(entries: &[Entry]) -> String {
 
 #[test]
 fn cli_docs_json() {
+    super::docs::on_a_big_stack(write_cli_docs_json);
+}
+
+fn write_cli_docs_json() {
     let entries = entries();
     let mut found = vec![];
     leaves(&crate::command(), "", &mut found);
