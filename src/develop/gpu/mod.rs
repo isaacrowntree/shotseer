@@ -275,7 +275,7 @@ pub fn uniforms(e: &Edit, src: &Source) -> Plan {
     put("facex", &facex);
     put("maskEv", &[mask.map_or(0.0, |m| m.ev)]);
     put("people", &[(mask.is_some_and(|m| m.subject == SubjectShape::People) && src.matte) as i32 as f32]);
-    put("skinP", &[(mask.is_some() && src.matte && (e.skin_sat != 0.0 || e.skin_hue != 0.0)) as i32 as f32]);
+    put("skinP", &[(mask.is_some() && src.matte && e.uses_skin_tone()) as i32 as f32]);
     put("blacks", &[e.blacks / 100.0]);
     put("rolloff", &[e.rolloff / 100.0]);
     put("knee", &[p.knee]);

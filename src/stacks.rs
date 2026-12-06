@@ -168,6 +168,8 @@ pub struct Moment {
     pub light: Option<f64>,
     /// One frame of a set the camera shot to be merged ([`crate::media::Meta::multi_frame`]).
     pub multi_frame: bool,
+    /// Its place in the set ([`crate::media::Meta::sequence`]).
+    pub sequence: Option<u16>,
     pub body: Option<String>,
     /// The shot's other files (a RAW's JPEG twin): a tool run on the JPEG names it as the original.
     pub others: Vec<String>,
@@ -183,6 +185,7 @@ impl Moment {
             ev: item.exposure_bias,
             light: item.exposure,
             multi_frame: item.multi_frame,
+            sequence: item.sequence,
             body: item.body.clone(),
             others: files.iter().filter(|f| f.path != item.path).filter_map(|f| rel(&f.path)).collect(),
         }
@@ -244,6 +247,8 @@ pub fn assign(
                 && (moments[i].ms - moments[j].ms).abs() <= BURST_GAP_MS
                 // A set shot to be merged is its own stack, never part of a burst around it.
                 && moments[j].multi_frame == moments[i].multi_frame
+                // Two sets shot within a second: the next starts again at 1.
+                && !(moments[i].multi_frame && moments[i].sequence.zip(moments[j].sequence).is_some_and(|(a, b)| a <= b))
         });
         if joins {
             if let Some(r) = runs.last_mut() {
@@ -337,7 +342,16 @@ mod tests {
     use super::*;
 
     fn m(rel: &str, ms: i64) -> Moment {
-        Moment { rel: Some(rel.into()), ms, ev: None, light: None, multi_frame: false, body: Some("A".into()), others: vec![] }
+        Moment {
+            rel: Some(rel.into()),
+            ms,
+            ev: None,
+            light: None,
+            multi_frame: false,
+            sequence: None,
+            body: Some("A".into()),
+            others: vec![],
+        }
     }
 
     fn kinds(refs: &[Option<StackRef>]) -> Vec<Option<(Kind, u32)>> {
@@ -395,6 +409,17 @@ mod tests {
             kinds(&assign(&drift, &BTreeMap::new(), &HashMap::new(), false).1),
             [Some((Kind::Nr, 3)), Some((Kind::Nr, 3)), Some((Kind::Nr, 3)), None]
         );
+        // Two four-frame sets within a second: each its own stack, parted where the count starts again.
+        let mut two: Vec<Moment> = (0..8).map(|i| m(&format!("s{i}"), i as i64 * 33)).collect();
+        for (i, x) in two.iter_mut().enumerate() {
+            x.multi_frame = true;
+            x.sequence = Some(i as u16 % 4 + 1);
+            x.ev = Some(0.0);
+            x.light = Some(0.0);
+        }
+        assert_eq!(kinds(&assign(&two, &BTreeMap::new(), &HashMap::new(), false).1), [Some((Kind::Nr, 4)); 8]);
+        let refs = assign(&two, &BTreeMap::new(), &HashMap::new(), false).1;
+        assert_ne!(refs[0].as_ref().unwrap().id, refs[4].as_ref().unwrap().id, "two stacks");
     }
 
     #[test]

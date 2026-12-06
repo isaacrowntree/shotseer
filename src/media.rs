@@ -198,6 +198,8 @@ pub struct Item {
     pub exposure: Option<f64>,
     /// One frame of a set the camera shot to be merged ([`Meta::multi_frame`]).
     pub multi_frame: bool,
+    /// Its place in the set ([`Meta::sequence`]).
+    pub sequence: Option<u16>,
     /// Which camera body took it: make, model and serial number where the file has them (E-A7:
     /// each body's clock offset is kept by this name, `timeline`).
     pub body: Option<String>,
@@ -220,6 +222,7 @@ impl Item {
         let exposure_bias = meta.as_ref().and_then(|m| m.exposure_bias);
         let exposure = meta.as_ref().and_then(Meta::exposure);
         let multi_frame = meta.as_ref().is_some_and(|m| m.multi_frame);
+        let sequence = meta.as_ref().and_then(|m| m.sequence);
         let body = meta.as_ref().and_then(Meta::body);
         let export = match kind {
             Kind::Raw | Kind::Jpeg => meta.as_ref().is_some_and(Meta::is_export),
@@ -256,6 +259,7 @@ impl Item {
             exposure_bias,
             exposure,
             multi_frame,
+            sequence,
             body,
         })
     }
@@ -305,9 +309,12 @@ pub struct Meta {
     /// Where it was taken: [latitude, longitude] in degrees (north and east positive), from the EXIF
     /// GPS block. A sidecar's location wins over it ([`crate::places::gps_of`]).
     pub gps: Option<[f64; 2]>,
-    /// One frame of a set the camera shot to be merged (Sony's maker-note tag 0x2025 non-zero: the
-    /// A7 V's Shooting for HDR and NR Shooting, 4, 8 or 16 RAWs at 30 fps; `merge`).
+    /// One frame of a set the camera shot to be merged (the A7 V's Shooting for HDR and NR Shooting,
+    /// 4, 8 or 16 RAWs at 30 fps; `merge`): read from Sony's maker note, [`sony_set_frame`].
     pub multi_frame: bool,
+    /// A set frame's place in its set, from 1 (Sony's 0xb04a): two sets shot within a second of each
+    /// other part where it starts again.
+    pub sequence: Option<u16>,
 }
 
 impl Meta {
@@ -438,7 +445,10 @@ pub fn read_meta(path: &Path) -> Option<Meta> {
         });
         m.serial = get(&exif, 0xA431).and_then(|e| t.ascii(&mut r, &e)).filter(|s| !s.trim().is_empty());
         m.offset_minutes = get(&exif, 0x9011).and_then(|e| t.ascii(&mut r, &e)).and_then(|s| parse_offset(&s));
-        m.multi_frame = get(&exif, 0x927C).is_some_and(|e| sony_multi_frame(&mut r, &t, &e));
+        if m.model.as_deref().is_some_and(merge_body) {
+            m.sequence = get(&exif, 0x927C).and_then(|e| sony_set_frame(&mut r, &t, &e));
+            m.multi_frame = m.sequence.is_some();
+        }
     }
     if let Some(ptr) = get(&ifd0, 0x8825) {
         m.gps = read_gps_ifd(&mut r, &t, t.int(&ptr));
@@ -456,19 +466,28 @@ pub fn read_meta(path: &Path) -> Option<Meta> {
 /// `SequenceLength`) is the set's: 4 on every set the owner's A7 V shot, where a plain burst says 0
 /// (continuous) and a single shot 1. Tag 0x2025 is no sign either way: the owner's sets carry 0, 5 and
 /// 7 there, and so do single shots (a rule on it merged two shots a second apart and missed sets).
-fn sony_multi_frame<R: Read + Seek>(r: &mut R, t: &Tiff, note: &Entry) -> bool {
+/// The frame's place in its set when it is one.
+fn sony_set_frame<R: Read + Seek>(r: &mut R, t: &Tiff, note: &Entry) -> Option<u16> {
     let off = t.u32(note.val);
     let mut head = [0u8; 12];
     if note.count < 14 || r.seek(SeekFrom::Start(t.base + off as u64)).is_err() || r.read_exact(&mut head).is_err() {
-        return false;
+        return None;
     }
     let at = if head.starts_with(b"SONY DSC ") { off + 12 } else { off };
     let ifd = t.ifd(r, at);
     let tag = |id: u16| ifd.iter().find(|e| e.tag == id);
     let continuous = tag(0xb049).is_some_and(|e| t.int(e) == 2);
-    let in_sequence = tag(0xb04a).is_some_and(|e| (1..0xffff).contains(&t.int(e)));
+    let place = tag(0xb04a).map(|e| t.int(e)).filter(|n| (1..0xffff).contains(n))?;
     let length = tag(0x9400).and_then(|e| sony_sequence_length(r, t, e));
-    continuous && in_sequence && length.is_some_and(|n| (2..=64).contains(&n))
+    (continuous && length.is_some_and(|n| (2..=64).contains(&n))).then_some(place as u16)
+}
+
+/// The bodies whose maker note is read for merge sets: those with Shooting for HDR / NR Shooting whose
+/// 0x9400 block carries the sequence's length at 0x1e. Older Sony bodies keep another byte there (the
+/// A7 II and A6000 era's 0x9400a layout), where an ordinary burst could read as a set.
+fn merge_body(model: &str) -> bool {
+    const BODIES: &[&str] = &["ILCE-7M5"];
+    BODIES.contains(&model.trim().trim_end_matches('\0'))
 }
 
 /// Byte 0x1e of Sony's block 0x9400, deciphered (Sony's substitution: a byte `b` below 249 is stored as
@@ -532,6 +551,7 @@ fn craft_meta(path: &Path) -> Option<Meta> {
         serial: text(c.serial_number),
         gps: c.gps.and_then(|g| crate::places::valid([g.latitude, g.longitude])),
         multi_frame: false,
+        sequence: None,
     })
 }
 
@@ -903,6 +923,10 @@ mod sony_set_tests {
     /// holding 0x2025 (four bytes), 0xb049 (release mode), 0xb04a (sequence number) and 0x9400 (48 bytes,
     /// enciphered, the sequence length at 0x1e).
     fn sony_tiff(tag_2025: [u8; 4], release: u16, sequence: u16, length: u8) -> Vec<u8> {
+        sony_tiff_of("ILCE-7M5", tag_2025, release, sequence, length)
+    }
+
+    fn sony_tiff_of(model: &str, tag_2025: [u8; 4], release: u16, sequence: u16, length: u8) -> Vec<u8> {
         let entry = |tag: u16, ty: u16, count: u32, val: [u8; 4]| {
             let mut e = vec![];
             e.extend(tag.to_le_bytes());
@@ -920,10 +944,13 @@ mod sony_set_tests {
             b.extend(0u32.to_le_bytes());
             b
         };
-        // Layout: header (8), IFD0 at 8 (1 entry: 18 bytes), Exif IFD at 26 (1 entry), maker note at 44
-        // (4 entries: 54 bytes), the 0x9400 block after it.
-        let (exif_at, note_at) = (26u32, 44u32);
+        // Layout: header (8), IFD0 at 8 (2 entries: 30 bytes), Exif IFD at 38 (1 entry), maker note at 56
+        // (4 entries: 54 bytes), the 0x9400 block after it, then the model's name.
+        let (exif_at, note_at) = (38u32, 56u32);
         let block_at = note_at + 54;
+        let model_at = block_at + 48;
+        let mut name = model.as_bytes().to_vec();
+        name.push(0);
         let mut block = vec![0u8; 48];
         block[0x1e] = ((length as u32).pow(3) % 249) as u8;
         let note = ifd(vec![
@@ -934,12 +961,13 @@ mod sony_set_tests {
         ]);
         let mut b = b"II*\0".to_vec();
         b.extend(8u32.to_le_bytes());
-        b.extend(ifd(vec![entry(0x8769, 4, 1, exif_at.to_le_bytes())]));
+        b.extend(ifd(vec![entry(0x0110, 2, name.len() as u32, model_at.to_le_bytes()), entry(0x8769, 4, 1, exif_at.to_le_bytes())]));
         b.extend(ifd(vec![entry(0x927C, 7, note.len() as u32 + 48, note_at.to_le_bytes())]));
         assert_eq!(b.len() as u32, note_at);
         b.extend(note);
         assert_eq!(b.len() as u32, block_at);
         b.extend(block);
+        b.extend(name);
         b
     }
 
@@ -995,5 +1023,16 @@ mod sony_set_tests {
         assert!(!multi(sony_tiff([5, 0, 0, 0], 2, 1, 0)), "a plain continuous burst");
         assert!(!multi(sony_tiff([5, 0, 0, 0], 2, 0, 4)), "no place in a sequence");
         assert!(!multi(sony_tiff([5, 0, 0, 0], 0, 1, 4)), "not continuous");
+    }
+
+    /// Older bodies keep another byte where the A7 V keeps the set's length: their bursts never read as sets.
+    #[test]
+    fn only_bodies_that_shoot_sets_are_read_for_them() {
+        assert!(!multi(sony_tiff_of("ILCE-7M2", [0, 0, 0, 0], 2, 2, 4)), "an A7 II burst");
+        assert!(!multi(sony_tiff_of("ILCE-6000", [0, 0, 0, 0], 2, 2, 4)), "an A6000 burst");
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("DSC00002.ARW");
+        std::fs::write(&p, sony_tiff([0, 0, 0, 0], 2, 3, 4)).unwrap();
+        assert_eq!(read_meta(&p).unwrap().sequence, Some(3), "its place in the set");
     }
 }

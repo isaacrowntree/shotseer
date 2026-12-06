@@ -139,7 +139,9 @@
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   function onerror() {
     const wait = retryDelay(retry);
-    if (wait === null) { loaded = true; return; }
+    // Given up: the broken picture shows, and a slow try now and then finds a file that became drawable
+    // (a library drive plugged back in, a raw develop that failed once).
+    if (wait === null) { loaded = true; clearTimeout(retryTimer); retryTimer = setTimeout(() => retry++, 30_000); return; }
     clearTimeout(retryTimer);
     retryTimer = setTimeout(() => retry++, wait);
   }

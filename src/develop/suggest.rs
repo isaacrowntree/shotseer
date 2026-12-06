@@ -665,7 +665,11 @@ pub fn auto_styled(
                 // Skin measured on the look's own render, then brought to the skin line (`skin_fix`).
                 // The lift stays the soft ellipses: against a bright sunset sky the people's outline
                 // drew a grey halo round hair and shoulders.
-                return Some(match see_with(file, &look.onto(&s.edit), faces, 640).and_then(|r| skin_of(&r.image, &r.faces)) {
+                // Weighed as the render will treat skin: over the person matte where one is placed
+                // (the skin sliders place it, `matte::resolve`), else by colour.
+                let edit = look.onto(&s.edit);
+                let matte = edit.mask.is_some() && super::matte::for_photo(file).is_some();
+                return Some(match see_with(file, &edit, faces, 640).and_then(|r| skin_of(&r.image, &r.faces, matte)) {
                     Some(sk) => skin_fix(look, &why, sk),
                     None => (look, why),
                 });
@@ -892,7 +896,7 @@ pub struct Skin {
 /// The skin in `faces` (boxes in `img`'s frame): the middle of each box (cheeks and nose, not hair or
 /// the background), pixels of skin's hues (red to yellow) with some saturation, neither black nor white.
 /// None with fewer than 50 such pixels.
-pub fn skin_of(img: &image::RgbImage, faces: &[FaceBox]) -> Option<Skin> {
+pub fn skin_of(img: &image::RgbImage, faces: &[FaceBox], matte: bool) -> Option<Skin> {
     let (w, h) = (img.width() as f32, img.height() as f32);
     let (mut hs, mut hc, mut sat, mut wt, mut n) = (0f64, 0f64, 0f64, 0f64, 0usize);
     for f in faces {
@@ -910,7 +914,8 @@ pub fn skin_of(img: &image::RgbImage, faces: &[FaceBox]) -> Option<Skin> {
                     hs += r.sin();
                     hc += r.cos();
                     sat += s as f64;
-                    wt += (super::grade::skin_tone_weight(hh, s, mx) * super::grade::skin_locus(c)) as f64;
+                    let on = if matte { 1.0 } else { super::grade::skin_locus(c) };
+                    wt += (super::grade::skin_tone_weight(hh, s, mx) * on) as f64;
                     n += 1;
                 }
             }
@@ -1368,9 +1373,14 @@ mod tests {
             }
         });
         let face = FaceBox { x: 0.15, y: 0.05, w: 0.3, h: 0.8, score: 0.9 };
-        let sk = skin_of(&img, &[face]).unwrap();
+        let sk = skin_of(&img, &[face], false).unwrap();
         assert!((sk.hue - 23.0).abs() < 1.0 && (sk.sat - 0.548).abs() < 0.01 && sk.weight > 0.8, "{sk:?}");
-        assert!(skin_of(&img, &[FaceBox { x: 0.8, y: 0.5, w: 0.1, h: 0.1, score: 0.9 }]).is_none(), "sky only");
+        assert!(skin_of(&img, &[FaceBox { x: 0.8, y: 0.5, w: 0.1, h: 0.1, score: 0.9 }], false).is_none(), "sky only");
+        // Red-lit skin off skin's line: by colour it barely counts, under the matte it counts whole.
+        let red = image::RgbImage::from_pixel(100, 100, image::Rgb([220, 90, 70]));
+        let all = FaceBox { x: 0.0, y: 0.0, w: 1.0, h: 1.0, score: 0.9 };
+        let (by_colour, by_matte) = (skin_of(&red, &[all], false).unwrap(), skin_of(&red, &[all], true).unwrap());
+        assert!(by_matte.weight > by_colour.weight, "{by_colour:?} {by_matte:?}");
     }
 
     /// The owner's grading of a real night (2026-11-30): in a dark room the exposure follows the median

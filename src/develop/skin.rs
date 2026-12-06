@@ -454,6 +454,18 @@ fn key(file: &Path, source: &str) -> Option<String> {
 
 static MEMORY: Mutex<Option<HashMap<String, Option<Arc<SkinMap>>>>> = Mutex::new(None);
 
+/// The face engine, loaded once and kept: the ONNX route loads three models, which every render
+/// (even one whose map is cached) would otherwise load again. Not loading isn't kept, so face models
+/// installed later are found.
+fn engine() -> Option<Arc<crate::faces::Engine>> {
+    static ENGINE: Mutex<Option<Arc<crate::faces::Engine>>> = Mutex::new(None);
+    let mut e = ENGINE.lock().unwrap_or_else(|p| p.into_inner());
+    if e.is_none() {
+        *e = crate::faces::Engine::load().map(Arc::new);
+    }
+    e.clone()
+}
+
 /// The picture the map is made from: the camera's, upright, at most this long.
 const LOOK_PX: u32 = 2048;
 
@@ -466,7 +478,7 @@ pub fn for_photo(file: &Path) -> Option<Arc<SkinMap>> {
         let face = std::env::var("SHOTSEER_TEST_SKIN_FACE").ok().and_then(|v| v.parse().ok()).unwrap_or(0.2);
         return Some(Arc::new(SkinMap::from_rgb(&img, face)));
     }
-    let engine = crate::faces::Engine::load()?;
+    let engine = engine()?;
     let source = Landmarks(&engine);
     let k = key(&file, &source.id())?;
     {

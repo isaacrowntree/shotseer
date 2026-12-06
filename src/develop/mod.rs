@@ -741,8 +741,9 @@ impl Edit {
         e.quarter = self.quarter % 4;
         e.spots = self.spots.iter().filter_map(crate::dust::Spot::sanitize).take(crate::dust::remove::MAX_SPOTS).collect();
         e.process = self.process.clamp(1, PROCESS);
-        // A mask that darkens nothing still says where Pop and Sheen act.
-        e.mask = self.mask.as_ref().and_then(|m| m.sanitize_keep(e.uses_presence()));
+        // A mask that darkens nothing still says where Pop and Sheen act, and carries the person
+        // matte the skin sliders follow.
+        e.mask = self.mask.as_ref().and_then(|m| m.sanitize_keep(e.keeps_flat_mask()));
         // A grading tool needs process 2, Pop or Sheen process 3, Mist process 4; each version renders
         // the earlier ones' tools the same, so moving up changes nothing the edit already showed.
         if e.uses_grade() && e.process < GRADE_PROCESS {
@@ -783,6 +784,17 @@ impl Edit {
     /// Pop or Sheen set (process 3).
     pub fn uses_presence(&self) -> bool {
         self.pop != 0.0 || self.sheen != 0.0
+    }
+
+    /// Skin saturation or hue set: they follow the person matte the mask carries.
+    pub fn uses_skin_tone(&self) -> bool {
+        self.skin_sat != 0.0 || self.skin_hue != 0.0
+    }
+
+    /// A mask that darkens nothing still matters: Pop and Sheen act inside it, and the skin sliders
+    /// follow its person matte (the Edit view's GPU keeps it too, so both draw the same).
+    pub fn keeps_flat_mask(&self) -> bool {
+        self.uses_presence() || self.uses_skin_tone()
     }
 
     /// The geometry half of the edit (straighten and crop): the owner's, never an agent's.

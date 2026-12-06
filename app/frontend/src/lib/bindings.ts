@@ -3335,10 +3335,15 @@ export type Meta_Deserialize = {
 	 */
 	gps?: [number, number] | null,
 	/**
-	 *  One frame of a set the camera shot to be merged (Sony's maker-note tag 0x2025 non-zero: the
-	 *  A7 V's Shooting for HDR and NR Shooting, 4, 8 or 16 RAWs at 30 fps; `merge`).
+	 *  One frame of a set the camera shot to be merged (the A7 V's Shooting for HDR and NR Shooting,
+	 *  4, 8 or 16 RAWs at 30 fps; `merge`): read from Sony's maker note, [`sony_set_frame`].
 	 */
 	multi_frame: boolean,
+	/**
+	 *  A set frame's place in its set, from 1 (Sony's 0xb04a): two sets shot within a second of each
+	 *  other part where it starts again.
+	 */
+	sequence?: number | null,
 };
 
 /**  Camera metadata shown in the viewer (all optional; RAW and JPEG both carry it). */
@@ -3375,10 +3380,15 @@ export type Meta_Serialize = {
 	 */
 	gps: [number, number] | null,
 	/**
-	 *  One frame of a set the camera shot to be merged (Sony's maker-note tag 0x2025 non-zero: the
-	 *  A7 V's Shooting for HDR and NR Shooting, 4, 8 or 16 RAWs at 30 fps; `merge`).
+	 *  One frame of a set the camera shot to be merged (the A7 V's Shooting for HDR and NR Shooting,
+	 *  4, 8 or 16 RAWs at 30 fps; `merge`): read from Sony's maker note, [`sony_set_frame`].
 	 */
 	multi_frame: boolean,
+	/**
+	 *  A set frame's place in its set, from 1 (Sony's 0xb04a): two sets shot within a second of each
+	 *  other part where it starts again.
+	 */
+	sequence: number | null,
 };
 
 /**  What the certificate on disk is for and until when. */

@@ -1436,7 +1436,11 @@
     // stream DUST2 (J5-11): the Spot tool's keys (Lightroom's Q, H, [ ], Delete).
     "spot-tool": () => { toggleSpotTool(); },
     // stream DUST (ADR 0007): automatic dust and Visualize spots (Lightroom's A); also Photo › Find Dust Spots.
-    "find-dust": () => { if (!developing || !editable || !editLoaded) return false; if (!dustBusy) removeDust(); },
+    "find-dust": () => {
+      if (!developing || !editable) return false;
+      if (!editLoaded) { say.note("The edit is still loading: find dust spots in a moment."); return; }
+      if (!dustBusy) removeDust();
+    },
     "dust-visualize": () => { if (!developing || !editable || glFailed) return false; toggleDustViz(); },
     // ADR 0029: the HDR preview on and off (only where it can be shown).
     hdr: () => { if (!developing || !hdrReady) return false; toggleHdr(); },

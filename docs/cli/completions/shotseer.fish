@@ -720,12 +720,12 @@ complete -c shotseer -n "__fish_shotseer_using_subcommand look" -l check -d 'Che
 complete -c shotseer -n "__fish_shotseer_using_subcommand look" -l json -d 'Print the result as JSON (docs/cli/json.md); messages go to stderr'
 complete -c shotseer -n "__fish_shotseer_using_subcommand look" -s h -l help -d 'Print help'
 complete -c shotseer -n "__fish_shotseer_using_subcommand suggest-edit" -l params -d 'The look as JSON: only the fields you change, in the develop sliders\' units, e.g. \'{"exposure":1.1,"blacks":-40,"rolloff":60,"purple_sat":-25,"skin_lum":12,"mask":{"ellipses":[{"cx":0.55,"cy":0.47,"rx":0.26,"ry":0.32}],"ev":1.4},"pop":20,"mist":40}\'. Face keep-outs as "keepouts" (the whole list, in the cropped frame, like the JSON\'s "keepouts"); who a people mask lifts as "people" ([{"at":[x,y],"role":"subject|partner|crowd"}])' -r
-complete -c shotseer -n "__fish_shotseer_using_subcommand suggest-edit" -l style -d 'The look --auto makes: natural (corrects, the colour tamed) or club (lean into the darkness, the people lifted and popped, a black mist\'s glow, a warm halation round the lights, colour as shot: premium club photos) or club-soft (the club look held back) or golden-hour (sunset through a Black Pro-Mist: no added mist, contrast and blacks given back, skin brought to the skin line; into the sun or sun behind you, told per frame) or golden-backlit / golden-frontlit (the same, the light chosen). With a people lift the check also runs the lift check (hard edges, holes, split skin: "check.lift")' -r -f -a "natural\t''
+complete -c shotseer -n "__fish_shotseer_using_subcommand suggest-edit" -l style -d 'The look --auto makes: natural (corrects, the colour tamed) or club (lean into the darkness, the people lifted and popped, a black mist\'s glow, a warm halation round the lights, colour as shot: premium club photos) or club-soft (the club look held back) or golden-hour (sunset through a Black Pro-Mist: no added mist, contrast and blacks given back, skin brought to the skin line; into the sun or sun behind you, told per frame) or golden-into-sun / golden-sun-behind (the same, the light chosen; the names of the Looks). With a people lift the check also runs the lift check (hard edges, holes, split skin: "check.lift")' -r -f -a "natural\t''
 club\t''
 club-soft\t''
 golden-hour\t''
-golden-backlit\t''
-golden-frontlit\t''"
+golden-into-sun\t''
+golden-sun-behind\t''"
 complete -c shotseer -n "__fish_shotseer_using_subcommand suggest-edit" -l reason -d 'Why, in a few words (shown to the owner). --auto gives its own when left out' -r
 complete -c shotseer -n "__fish_shotseer_using_subcommand suggest-edit" -l auto -d 'Compute it from the faces (or marked subjects) and the frame\'s stats; --params then refines it'
 complete -c shotseer -n "__fish_shotseer_using_subcommand suggest-edit" -l no-check -d 'Skip the face keep-out check (Pop and Sheen on and off over the faces and people found), the lift check and its fix'

@@ -525,7 +525,7 @@ pub fn for_edit(file: &Path, people: &[super::people::PersonRole]) -> Option<Arc
 /// the people: `grade::Grade::display`), gets the photo's matte placed in this output (none to be
 /// had: its ellipses alone, the skin by colour). Only a `people` mask lifts by it.
 pub fn resolve(file: &Path, e: &super::Edit, upright_aspect: f32) -> super::Edit {
-    let skin = e.skin_sat != 0.0 || e.skin_hue != 0.0;
+    let skin = e.uses_skin_tone();
     match &e.mask {
         Some(m) if (m.subject == super::grade::SubjectShape::People || skin) && m.matte.is_none() => match for_edit(file, &m.people) {
             Some(matte) => {

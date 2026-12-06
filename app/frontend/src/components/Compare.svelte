@@ -88,14 +88,15 @@
   const ready = new SvelteSet<string>();
   const asked = new Set<string>();
   function pic(s: Shot, w: number): string {
+    // Compare's pictures are the loupe's kind: its lane, never the grid's (a 1280 px picture would count as a tile).
     const st = stampOf(s);
-    if (!st) return thumbUrl(s.view, w);
-    const url = thumbUrl(s.view, w, undefined, 0, st);
+    if (!st) return thumbUrl(s.view, w, "view");
+    const url = thumbUrl(s.view, w, "view", 0, st);
     if (ready.has(url)) return url;
     if (!asked.has(url)) { asked.add(url); preload(url).then((ok) => { if (ok) ready.add(url); }); }
-    return thumbUrl(s.view, w);
+    return thumbUrl(s.view, w, "view");
   }
-  const edited = (s: Shot, w: number) => { const st = stampOf(s); return !!st && ready.has(thumbUrl(s.view, w, undefined, 0, st)); };
+  const edited = (s: Shot, w: number) => { const st = stampOf(s); return !!st && ready.has(thumbUrl(s.view, w, "view", 0, st)); };
 
   /** E-A7: the Select and the Candidate show the same moment from two cameras: the Candidate's camera
    *  clock is lined up with the Select's (bursts and the day's order follow), one undo step. */

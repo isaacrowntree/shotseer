@@ -272,7 +272,7 @@ pub struct Grade {
 impl Grade {
     pub fn new(e: &Edit, p: &Process, w: u32, h: u32) -> Grade {
         Grade {
-            mask: e.mask.as_ref().and_then(Mask::sanitize),
+            mask: e.mask.as_ref().and_then(|m| m.sanitize_keep(e.keeps_flat_mask())),
             w: w.max(1) as f32,
             h: h.max(1) as f32,
             blacks: e.blacks / 100.0,
@@ -451,6 +451,24 @@ mod tests {
             (c[0] - c[1]) / d + 4.0
         } * 60.0;
         (h, (mx - mn) / mx.max(1e-9), mx)
+    }
+
+    /// A lift at 0 EV still carries the person matte the skin sliders follow: exports keep it as the
+    /// Edit view's GPU does (`skinP`), so both treat skin over the whole person, not by colour.
+    #[test]
+    fn a_flat_mask_is_kept_for_the_skin_sliders() {
+        let mask = Mask {
+            ellipses: vec![Ellipse { cx: 0.5, cy: 0.5, rx: 0.2, ry: 0.3, feather: 0.6, angle: 0.0 }],
+            ev: 0.0,
+            ..Default::default()
+        };
+        let mut e = Edit { mask: Some(mask), ..Default::default() };
+        let p = process(PROCESS);
+        assert!(Grade::new(&e, p, 100, 100).mask.is_none(), "nothing uses it");
+        assert!(e.sanitize().mask.is_none());
+        e.skin_sat = -12.0;
+        assert!(Grade::new(&e, p, 100, 100).mask.is_some());
+        assert!(e.sanitize().mask.is_some());
     }
 
     /// The skin sliders move skin, never the warm surfaces around it (the owner: "the orange of the

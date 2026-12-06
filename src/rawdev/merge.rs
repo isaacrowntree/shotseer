@@ -86,8 +86,8 @@ const NEAR: i64 = 16;
 pub const VERSION: u32 = 5;
 
 /// The set `path` is a frame of: the frames beside it in its folder (by number, same name and extension)
-/// the camera marked too, of the same body, chained at most [`crate::stacks::BURST_GAP_MS`] apart, as
-/// the library's stacks find them. None for a photo that isn't one, or a set of one.
+/// the camera marked too, of the same body, chained at most [`crate::stacks::BURST_GAP_MS`] apart while
+/// their place in the set counts up, as the library's stacks find them. None for a photo that isn't one, or a set of one.
 pub fn set_of(path: &Path) -> Option<Set> {
     let item = crate::media::Item::from_path(path).filter(|i| i.multi_frame)?;
     let dir = path.parent()?;
@@ -106,11 +106,15 @@ pub fn set_of(path: &Path) -> Option<Set> {
         .collect();
     near.sort_by_key(|(t, _)| *t);
     let at = near.iter().position(|(_, i)| i.path == path)?;
+    // Chained as the stacks chain them: close in time, and the count going on (a new set starts at 1).
+    let link = |a: &(i64, crate::media::Item), b: &(i64, crate::media::Item)| {
+        b.0 - a.0 <= crate::stacks::BURST_GAP_MS && !a.1.sequence.zip(b.1.sequence).is_some_and(|(x, y)| y <= x)
+    };
     let (mut lo, mut hi) = (at, at);
-    while lo > 0 && near[lo].0 - near[lo - 1].0 <= crate::stacks::BURST_GAP_MS {
+    while lo > 0 && link(&near[lo - 1], &near[lo]) {
         lo -= 1;
     }
-    while hi + 1 < near.len() && near[hi + 1].0 - near[hi].0 <= crate::stacks::BURST_GAP_MS {
+    while hi + 1 < near.len() && link(&near[hi], &near[hi + 1]) {
         hi += 1;
     }
     let run = &near[lo..=hi];

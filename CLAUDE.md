@@ -92,7 +92,7 @@ shotseer suggestions DAY --json                   # what waits (stale: the crop 
 # --style club-soft: the club look held back. With a people lift, "check" also carries "lift" (hard edges, holes, split
 # skin the lift draws that the photo doesn't have; not ok fails the check). --style golden-hour (stream GOLDEN: sunset
 # shot through a Black Pro-Mist, the owner's Bali day 2026-12-06): into the sun (≥ SUN_CLIPPED of the frame at white, or a
-# faceless silhouette against a bright sky) or sun behind you, told per frame (golden-backlit/golden-frontlit force one);
+# faceless silhouette against a bright sky) or sun behind you, told per frame (golden-into-sun/golden-sun-behind force one);
 # no mist or halation, contrast and blacks given back, the people lifted by soft ellipses (never their outline: it haloed
 # against the sky), then skin_sat/skin_hue set from the skin measured in the faces of the look's own render
 # (skin_fix: saturation down to SKIN_SAT, hue into SKIN_HUE 10…20°, the vectorscope's skin line). The owner's own route is Edit's Looks
