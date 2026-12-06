@@ -53,6 +53,12 @@ const COMPONENTS: &[(&str, &str, &str, &str)] = &[
         "Apache-2.0",
         "Downloaded on request, only once a tunnel mode is chosen for the phone library, checked against GitHub's published SHA-256, and run as a separate program; never linked or redistributed by Shotseer. Source: github.com/cloudflare/cloudflared.",
     ),
+    (
+        "BiRefNet-portrait (better person cut-outs, macOS)",
+        "ZhengPeng7/BiRefNet-portrait on Hugging Face (weights), github.com/ZhengPeng7/BiRefNet (model code, vendored in assets/masks)",
+        "MIT",
+        "Weights downloaded on request at a pinned revision and checked against their SHA-256; run with PyTorch, torchvision, NumPy and Pillow from PyPI (BSD-3-Clause, BSD-3-Clause, BSD-3-Clause, MIT-CMU), installed by uv with hash-checked pins into the component's folder; never linked or redistributed by Shotseer.",
+    ),
     ("YuNet face detector", "opencv/opencv_zoo face_detection_yunet", "MIT", "Downloaded on request (Windows)."),
     (
         "SFace face recognition (People)",

@@ -13,8 +13,12 @@
 //! straighten and quarter turns (an affine map, [`OutputMap`]) and samples it bilinearly, edges
 //! clamped, as a GL texture does. It is computed once per photo from the camera's picture, lifted
 //! where dark (`autoface::lift`; the same frame for every render, so thumbnails, the Edit view and
-//! exports agree), with Vision's accurate person segmentation, and cached by content in
-//! `<cache>/shotseer/matte/v1` ([`for_photo`]). Off a Mac there is none: a `people` mask lifts
+//! exports agree), with the people `masks` finds (`masks::Concept::Person`: BiRefNet's cut-out kept
+//! to Vision's people when the `person-cutout` component is installed, ADR 0033, else Vision's
+//! accurate person segmentation), and cached by content in `<cache>/shotseer/matte/v1`
+//! ([`for_photo`]). While the cut-out is still being made (the app makes it in the background)
+//! Vision's matte stands in, held in memory only, and the photo's entries are dropped when the
+//! cut-out lands (`masks::on_landed`). Off a Mac there is none: a `people` mask lifts
 //! its ellipses only, as before. `SHOTSEER_TEST_MATTE=<png>` gives every photo that matte (tests).
 
 use super::Geometry;
@@ -50,7 +54,8 @@ pub const GUIDE_R: f32 = 0.008;
 pub const GUIDE_EPS: f32 = 0.002;
 /// The bump when how the matte is made changes (cache key). 4: the camera's picture kept beside
 /// it (the guide for `people::selected`). 5: the crowd past a change of hue (stream CROWDBLUR).
-const VERSION: u32 = 5;
+/// 6: the people from `masks` (BiRefNet's cut-out within Vision's people, ADR 0033).
+const VERSION: u32 = 6;
 
 /// A person matte over the upright photo (0…255, softened), any aspect (sampled by fractions), with
 /// how dark the surroundings are at each point (`dark`, 0…255: 255 a black room), how bright the
@@ -389,10 +394,33 @@ fn cache_dir() -> PathBuf {
 fn key(file: &Path) -> Option<String> {
     let m = std::fs::metadata(file).ok()?;
     let t = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
-    Some(blake3::hash(format!("{}|{}|{t}|{EDGE}|{SOFT}", file.display(), m.len()).as_bytes()).to_hex().to_string())
+    let source = crate::masks::person_tag();
+    Some(blake3::hash(format!("{}|{}|{t}|{EDGE}|{SOFT}|{source}", file.display(), m.len()).as_bytes()).to_hex().to_string())
 }
 
 static MEMORY: Mutex<Option<HashMap<String, Option<Arc<Matte>>>>> = Mutex::new(None);
+
+/// Drop what's held in memory for `file` (its people mask changed: `masks::on_landed`).
+pub fn forget(file: &Path) {
+    let Some(k) = key(&super::edit_key(file)) else { return };
+    if let Some(m) = MEMORY.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
+        m.remove(&k);
+    }
+    if let Some(m) = SELECTED.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
+        m.retain(|s, _| !s.starts_with(&format!("{k}|")));
+    }
+}
+
+/// Matte and people forget a photo when its people mask lands (once per process).
+pub(crate) fn follow_landings() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        crate::masks::on_landed(|f| {
+            forget(f);
+            super::people::forget(f);
+        })
+    });
+}
 
 /// The person matte of a photo (its shot's key file), made once and cached; None where Vision
 /// doesn't run (off a Mac) or it finds no one.
@@ -404,6 +432,7 @@ pub fn for_photo(file: &Path) -> Option<Arc<Matte>> {
         let _ = aspect;
         return Some(Arc::new(Matte::from_rgb(&image::open(p).ok()?.to_rgb8())));
     }
+    follow_landings();
     let k = key(&file)?;
     {
         let mut mem = MEMORY.lock().unwrap_or_else(|p| p.into_inner());
@@ -420,13 +449,16 @@ pub fn for_photo(file: &Path) -> Option<Arc<Matte>> {
             Arc::new(Matte { guide: g, bright: vec![], ..Matte::from_rgb(&i.to_rgb8()) })
         }),
         Err(_) => {
-            let m = compute(&file, aspect)?;
-            let _ = std::fs::create_dir_all(cache_dir());
-            if let Some(g) = m.as_ref().and_then(|m| m.guide.as_ref()) {
-                let _ = g.save(&guide);
+            let (m, provisional) = compute(&file, aspect)?;
+            // A stand-in while the people mask is made stays in memory only.
+            if !provisional {
+                let _ = std::fs::create_dir_all(cache_dir());
+                if let Some(g) = m.as_ref().and_then(|m| m.guide.as_ref()) {
+                    let _ = g.save(&guide);
+                }
+                let bytes = m.as_ref().and_then(|m| m.png()).unwrap_or_default();
+                let _ = std::fs::write(&path, bytes);
             }
-            let bytes = m.as_ref().and_then(|m| m.png()).unwrap_or_default();
-            let _ = std::fs::write(&path, bytes);
             m.map(Arc::new)
         }
     };
@@ -439,9 +471,10 @@ pub fn for_photo(file: &Path) -> Option<Arc<Matte>> {
     made
 }
 
-/// Vision's matte of the photo's camera picture, lifted. Some(None): looked, no one; None: can't look.
+/// The matte of the photo's camera picture, lifted, from its people mask (`masks`), and whether
+/// that mask is a stand-in (not to be kept). (None, _): looked, no one; None: can't look.
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
-fn compute(file: &Path, aspect: f32) -> Option<Option<Matte>> {
+fn compute(file: &Path, aspect: f32) -> Option<(Option<Matte>, bool)> {
     #[cfg(target_os = "macos")]
     {
         if matches!(std::env::var("SHOTSEER_FACES").as_deref(), Ok("onnx") | Ok("off")) || !crate::faces::vision::available() {
@@ -449,14 +482,17 @@ fn compute(file: &Path, aspect: f32) -> Option<Option<Matte>> {
         }
         let d = super::decode_base(file, 1024, super::Base::Camera)?;
         let img = crate::preview::orient(d.image, d.orientation);
-        let g = crate::faces::vision::person_matte(&super::autoface::lift(&img)).ok()?;
-        let Some(g) = g.filter(|g| g.pixels().any(|p| p[0] > 127)) else { return Some(None) };
+        let Some(found) = crate::masks::mask(&super::autoface::lift(&img), crate::masks::Concept::Person, Some(file)) else {
+            return Some((None, false));
+        };
+        let provisional = found.provisional;
+        let Some(g) = Some(found.mask).filter(|g| g.pixels().any(|p| p[0] > 127)) else { return Some((None, provisional)) };
         let (w, h) = dims(aspect);
         let raw = image::imageops::resize(&g, w, h, image::imageops::FilterType::Triangle);
         let lum = image::imageops::resize(&image::imageops::grayscale(&img), w, h, image::imageops::FilterType::Triangle);
         let (m, dark) = refine(&raw, &lum);
         let guide = Arc::new(image::imageops::resize(&img, w, h, image::imageops::FilterType::Triangle));
-        Some(Some(Matte { w, h, data: m.into_raw(), dark: dark.into_raw(), bright: vec![], guide: Some(guide) }))
+        Some((Some(Matte { w, h, data: m.into_raw(), dark: dark.into_raw(), bright: vec![], guide: Some(guide) }), provisional))
     }
     #[cfg(not(target_os = "macos"))]
     None

@@ -17,7 +17,7 @@
   // One photo large inside the centre pane, filmstrip below (Lightroom-style). Click to zoom 100%.
   import { app } from "../lib/state.svelte";
   import { marks as markStore } from "../lib/marks.svelte";
-  import { commands, COPY_TOOLS, SLIDERS, type LensReport, type Step_Serialize, type Tool as CopyTool, type ToolMade } from "../lib/bindings";
+  import { commands, events, COPY_TOOLS, SLIDERS, type LensReport, type Step_Serialize, type Tool as CopyTool, type ToolMade } from "../lib/bindings";
   import { developedUrl, gainUrl, thumbUrl } from "../lib/api";
   import { tileRung as gridRung } from "../lib/thumbsrc";
   import { preload, stampOf } from "../lib/editstamps.svelte"; // stream D2: previews show the edit
@@ -146,12 +146,23 @@
   // The person matte a mask that follows the people uses (develop::matte), over the people it lifts
   // (`mask.people`: subjects and partners, not the crowd; develop::people); fetched again when they
   // change, none until it arrives. Those of what's drawn: a suggestion shown, else the edit.
-  let matteKey = "";
+  // A person cut-out made in the background (ADR 0033) changes the photo's matte: fetched again
+  // when it lands for the photo on screen (`matte-ready` names the shot's key file: same folder and
+  // name, maybe another extension).
+  let matteKey = "", matteLanded = $state(0);
+  const stemOf = (p: string) => p.replace(/\.[^./\\]+$/, "");
+  $effect(() => {
+    const off = events.matteReady.listen(({ payload: p }) => {
+      const s = glShot as Shot | null;
+      if (s && stemOf(p) === stemOf(s.view)) matteLanded++;
+    });
+    return () => { off.then((f) => f()); };
+  });
   $effect(() => {
     const s = glShot as Shot | null;
     const drawn = (showSuggestion && suggestion ? suggestion.edit : null) ?? edit;
     const people = drawn.mask?.people ?? [];
-    const k = s ? s.view + JSON.stringify(people) : "";
+    const k = s ? s.view + JSON.stringify(people) + "#" + matteLanded : "";
     if (!s || !gl || k === matteKey) return;
     matteKey = k;
     commands.personMatte(s.view, people).then((m) => { if (glShot === s && gl) { gl.setMatte(m); queueRender(); } }).catch(() => {});

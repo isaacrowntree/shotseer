@@ -63,6 +63,9 @@ events! {
     /// A photo's edit was saved (any route: the panel, undo, paste, Remove dust, match): the shot's key
     /// file and the stamp its thumbnails are now drawn with (`Shot.edit_stamp`; None: no edit).
     "edit-saved" => EditSavedEvent(String, Option<String>);
+    /// A photo's person mask was settled in the background (the person cut-out landed, or failed
+    /// for good, ADR 0033): the photo; its person matte may have changed.
+    "matte-ready" => MatteReadyEvent(String);
     /// Photos done by "Remove dust" on a day, of how many.
     "dust-progress" => DustProgressEvent(usize, usize);
     /// Shots indexed so far, of how many; (0, 0) when the indexer stops.

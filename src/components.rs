@@ -40,7 +40,7 @@ pub const UV: &str = "uv";
 /// Tunnel (ADR 0025 addendum), run by `mobile::tunnel` while a tunnel mode is on.
 pub const CLOUDFLARED: &str = "cloudflared";
 /// Every component, in the order the list shows them (recovery, removal and the CLI go through this).
-pub const ALL: [&str; 10] = [
+pub const ALL: [&str; 11] = [
     FFMPEG,
     RUNTIME,
     MODEL,
@@ -51,6 +51,7 @@ pub const ALL: [&str; 10] = [
     PEOPLE_ARCFACE,
     crate::places::COMPONENT,
     CLOUDFLARED,
+    crate::masks::cutout::COMPONENT,
 ];
 const HF_REPO: &str = "onnx-community/siglip2-base-patch16-512-ONNX";
 const UA: &str = concat!("shotseer/", env!("CARGO_PKG_VERSION"), " (+https://github.com/isaacrowntree/shotseer)");
@@ -260,6 +261,7 @@ const WITHOUT_FACES: &str = "Without it: no closed-eyes or soft-face checks whil
 const WITHOUT_LENS: &str = "Without it: lenses whose photos carry their own corrections are still corrected; others aren't.";
 const WITHOUT_PLACES: &str = "Without it: photos still show on the map and \"near\" searches by name don't work; no place is named or tagged. Everything else works.";
 const WITHOUT_UV: &str = "Without it: tools written in Python (Clean backdrop) can't be installed. Everything else works.";
+const WITHOUT_CUTOUT: &str = "Without it: Apple Vision's person cut-out, which can take a palm trunk beside a raised arm for part of the person. Everything else works.";
 const WITHOUT_CLOUDFLARED: &str = "Without it: the phone library works only on the same network as this computer. Everything else works.";
 
 /// A single-file download: (url, saved name, sha256).
@@ -281,6 +283,9 @@ enum Plan {
     /// Stream one remote safetensors file (checked against its sha256 as it arrives) and keep the
     /// tensors of each part in their own file, optionally as f16; then fetch `extra` files.
     Split { url: String, sha256: String, parts: Vec<Part>, extra: Vec<FileDl> },
+    /// A Python worker (ADR 0033): uv's Python and pinned packages (hashes from PyPI) into `site/`,
+    /// the worker's files, and its weights (checked by sha256).
+    Python { weights: FileDl },
 }
 
 /// Tensors named `prefix…` saved as `file` (in half precision when `f16`).
@@ -1137,7 +1142,11 @@ fn check_rows() -> Vec<Status> {
     // Each source is asked at once (a captive portal or a slow site holds only its own row).
     std::thread::scope(|sc| {
         let rows: Vec<std::thread::ScopedJoinHandle<Vec<Status>>> = if cfg!(target_os = "macos") {
-            vec![sc.spawn(|| vec![ffmpeg_row()]), sc.spawn(|| vec![mlx_row(), mac_model()]), sc.spawn(|| vec![mac_faces()])]
+            vec![
+                sc.spawn(|| vec![ffmpeg_row()]),
+                sc.spawn(|| vec![mlx_row(), mac_model()]),
+                sc.spawn(|| vec![mac_faces(), person_cutout_row()]),
+            ]
         } else {
             let nvidia = has_nvidia();
             vec![
@@ -1452,6 +1461,25 @@ fn newest_yunet(paths: &[&str]) -> Option<String> {
 
 /// Face checks on a Mac: Apple's Vision framework, part of macOS (always current, nothing to
 /// download). The ONNX face models are only the fallback where Vision can't run.
+/// Better person cut-outs (ADR 0033): BiRefNet-portrait on PyTorch through uv, a worker kept loaded
+/// (`masks::cutout`). On a Mac only: elsewhere there's no Vision to keep it to people, and no
+/// person matte to improve.
+fn person_cutout_row() -> Status {
+    use crate::masks::cutout as c;
+    let mut s = Status::row(
+        c::COMPONENT,
+        "Better person cut-outs (BiRefNet)",
+        "Cleaner outlines for looks that lift people: hair against the light, hands, no palm trunks",
+        WITHOUT_CUTOUT,
+    );
+    s.offer(
+        c::VERSION.to_string(),
+        c::WEIGHTS_BYTES + c::PACKAGES_BYTES,
+        Plan::Python { weights: (c::WEIGHTS_URL.to_string(), c::WEIGHTS_FILE.to_string(), Some(c::WEIGHTS_SHA256.to_string())) },
+    );
+    s
+}
+
 fn mac_faces() -> Status {
     let vision = crate::faces::Engine::load_vision().is_some();
     let mut s = Status::row(
@@ -1959,6 +1987,24 @@ fn build(id: &str, plan: &Plan, stage: &Path, total: u64, ctl: &Ctl, progress: P
             progress(id, got, total, "Building the place index");
             files = crate::places::index::build_in(stage)?;
             "GeoNames cities1000 (CC BY 4.0), https://www.geonames.org".to_string()
+        }
+        Plan::Python { weights: (url, name, sha) } => {
+            use crate::masks::cutout as c;
+            progress(id, 0, total, "Checking for uv");
+            let uv = ensure_uv(ctl, &mut |_, _, _, what| {
+                if !what.is_empty() {
+                    progress(id, 0, total, &format!("uv: {what}"));
+                }
+            })?;
+            c::install_python(&uv, stage, &|| ctl.cancelled(), &mut |l| progress(id, 0, total, l))?;
+            got = c::PACKAGES_BYTES.min(total);
+            progress(id, got, total, &format!("Downloading {name}"));
+            download(url, &stage.join(name), sha.as_deref(), None, ctl, &mut |n| {
+                got += n;
+                progress(id, got, total, "");
+            })?;
+            files = vec![c::WORKER_FILE.to_string(), c::MODEL_FILE.to_string(), name.clone()];
+            format!("ZhengPeng7/BiRefNet-portrait (MIT), {}, Python {}", c::PACKAGES.join(", "), c::PYTHON)
         }
         Plan::Split { url, sha256, parts, extra } => {
             progress(id, 0, total, "Downloading the model");

@@ -126,6 +126,16 @@ pub(crate) fn watch_saved_edits(app: &AppHandle) {
     });
 }
 
+/// Slow masks (the person cut-out, ADR 0033) are made in the background here; when one lands, the
+/// Edit view fetches its photo's person matte again (`matte-ready`).
+pub(crate) fn watch_mattes(app: &AppHandle) {
+    shotseer::masks::work_in_background(true);
+    let app = app.clone();
+    shotseer::masks::on_landed(move |file| {
+        let _ = MatteReadyEvent(file.display().to_string()).emit(&app);
+    });
+}
+
 /// Runs on the writer thread, in the order edits were made (see `serial_writes`). Returns what
 /// changed, in words ("Exposure +0.70 EV"), for the undo toast.
 #[tauri::command]

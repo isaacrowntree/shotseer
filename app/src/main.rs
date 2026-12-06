@@ -236,6 +236,7 @@ fn main() {
             mobile::start(app.handle()); // stream PHONE: serves the phone library while it's on
             tidy::watch_lightroom_held(app.handle());
             develop::watch_saved_edits(app.handle());
+            develop::watch_mattes(app.handle());
             // Test builds only (feature `e2e`): the UI test's bridge, when the test asks for it.
             #[cfg(feature = "e2e")]
             e2e_bridge::start(app.handle());
