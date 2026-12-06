@@ -53,13 +53,19 @@ pub struct Face {
     /// The engine's own face capture quality, 0..1 (Apple Vision: lit, sharp, centred).
     #[serde(default)]
     pub quality: Option<f32>,
-    /// Laplacian energy inside the eye boxes (the sharper eye), and of the sharpest box of the same
-    /// size anywhere on the head (ears, hair, jaw), both at one scale ([`regions`]): far apart when the
-    /// focus landed on the ear, not the eye. None when the face is too small or turned to judge.
+    /// How sharp the detail inside the eye boxes is (the sharper eye), and the sharpest box of the same
+    /// size anywhere on the head (ears, hair, jaw), both at one scale and whatever their contrast
+    /// ([`regions`]): far apart when the focus landed on the ear, not the eye. None when the face is
+    /// too small or turned to judge, the eyes have no detail to judge (deep shade), or they're covered.
     #[serde(default)]
     pub eye_sharpness: Option<f32>,
     #[serde(default)]
     pub head_sharpness: Option<f32>,
+    /// The eyes are behind sunglasses (dark, flat, colourless lenses where the eyes should be, the
+    /// face's skin around them: [`eyewear`]). Then neither closed eyes nor the eyes' focus are judged:
+    /// the face's own sharpness stands for them (the frames sit in the eyes' plane).
+    #[serde(default)]
+    pub eyewear: bool,
 }
 
 /// The faces of one photo, and which engine found them (results from another engine or an
@@ -181,8 +187,9 @@ fn chain<E>(force: Option<&str>, vision: impl FnOnce() -> Option<E>, onnx: impl 
 
 /// This module's measuring rules: part of every engine id, so a change re-measures (ADR 0001).
 /// f2: head pitch, capture quality, looking down isn't judged. f3: Vision without the second look.
-/// f4: eye-region sharpness against the head (`Face::eye_sharpness`, `head_sharpness`).
-const RULES: &str = "f4";
+/// f4: eye-region sharpness against the head (`Face::eye_sharpness`, `head_sharpness`). f5: that
+/// sharpness by re-blurring (contrast and thin lines don't count), and sunglasses (`Face::eyewear`).
+const RULES: &str = "f5";
 
 impl Engine {
     /// The face engine for this machine (None: face checks are off, with [`Engine::why_off`]).
@@ -459,7 +466,9 @@ pub const LOOKING_DOWN: f32 = 20.0;
 fn to_face(f: &RawFace, back: f32, iw: f32, ih: f32, sharp: Sharpness) -> Face {
     let turn = turn(f);
     let eye_px = dist(f.eye_r, f.eye_l);
-    let judge = eye_px >= EYES_MIN_PX && (turn - 0.5).abs() <= MAX_TURN && f.pitch.is_none_or(|p| p < LOOKING_DOWN);
+    // Behind sunglasses the lids can't be seen, whatever the engine guessed for them.
+    let judge = eye_px >= EYES_MIN_PX && (turn - 0.5).abs() <= MAX_TURN && f.pitch.is_none_or(|p| p < LOOKING_DOWN) && !sharp.eyewear;
+    let eyes = sharp.regions.filter(|_| !sharp.eyewear);
     Face {
         x: f.rect[0] * back / iw,
         y: f.rect[1] * back / ih,
@@ -474,8 +483,9 @@ fn to_face(f: &RawFace, back: f32, iw: f32, ih: f32, sharp: Sharpness) -> Face {
         eye_px,
         pitch: f.pitch,
         quality: f.quality,
-        eye_sharpness: sharp.regions.map(|r| r.0),
-        head_sharpness: sharp.regions.map(|r| r.1),
+        eye_sharpness: eyes.map(|r| r.0),
+        head_sharpness: eyes.map(|r| r.1),
+        eyewear: sharp.eyewear,
     }
 }
 
@@ -485,20 +495,84 @@ struct Sharpness {
     face: Option<f32>,
     /// Eyes, head ([`regions`]).
     regions: Option<(f32, f32)>,
+    /// Sunglasses ([`eyewear`]).
+    eyewear: bool,
 }
 
 impl Sharpness {
     fn of(img: &RgbImage, f: &RawFace) -> Sharpness {
-        Sharpness { face: face_sharpness(img, f), regions: regions(img, f) }
+        Sharpness { face: face_sharpness(img, f), regions: regions(img, f), eyewear: eyewear(img, f) }
+    }
+}
+
+/// A box's detail must be at least this many times the face's noise (the mean step between
+/// neighbouring pixels in its flattest box) for its sharpness to be judged: below that the measure is
+/// the sensor's noise, which reads as perfectly sharp (flat skin, a sky, a dark lens)…
+const DETAIL_VS_NOISE: f32 = 3.0;
+/// …and at least this many grey levels per pixel step whatever the noise.
+const DETAIL_MIN: f32 = 2.0;
+
+/// The face's grey picture blurred along each axis (a 5-tap mean), for [`reblur`].
+struct Blurred {
+    g: GrayImage,
+    h: Vec<f32>,
+    v: Vec<f32>,
+}
+
+impl Blurred {
+    fn of(g: GrayImage) -> Blurred {
+        let (w, hgt) = (g.width() as usize, g.height() as usize);
+        let px = |x: usize, y: usize| g.as_raw()[y * w + x] as f32;
+        let mut h = vec![0f32; w * hgt];
+        let mut v = vec![0f32; w * hgt];
+        for y in 0..hgt {
+            for x in 0..w {
+                let (mut sh, mut sv) = (0f32, 0f32);
+                for d in -2i64..=2 {
+                    sh += px((x as i64 + d).clamp(0, w as i64 - 1) as usize, y);
+                    sv += px(x, (y as i64 + d).clamp(0, hgt as i64 - 1) as usize);
+                }
+                h[y * w + x] = sh / 5.0;
+                v[y * w + x] = sv / 5.0;
+            }
+        }
+        Blurred { g, h, v }
+    }
+
+    /// How sharp the box at (`x0`, `y0`), `side` px square, is, and how much detail it has: the share
+    /// of its neighbour-to-neighbour steps that blurring it again takes away (Crété-Roffet et al.,
+    /// "The blur effect", 2007), and its mean step (grey levels). Blurring again takes most of a sharp
+    /// step away and little of a soft one, whatever its contrast, and an edge and a thin line (an
+    /// eyelash, a strand of hair, an earring's chain) both lose about as much when they're sharp.
+    fn reblur(&self, x0: u32, y0: u32, side: u32) -> (f32, f32) {
+        let w = self.g.width() as usize;
+        let px = self.g.as_raw();
+        let (mut all, mut lost, mut n) = (0f32, 0f32, 0f32);
+        for y in y0 as usize + 1..(y0 + side) as usize {
+            for x in x0 as usize + 1..(x0 + side) as usize {
+                let i = y * w + x;
+                for (j, b) in [(i - 1, &self.h), (i - w, &self.v)] {
+                    let d = (px[i] as f32 - px[j] as f32).abs();
+                    all += d;
+                    lost += (d - (b[i] - b[j]).abs()).max(0.0);
+                    n += 1.0;
+                }
+            }
+        }
+        if all <= 0.0 { (0.0, 0.0) } else { (lost / all, all / n) }
     }
 }
 
 /// Eye-region sharpness against the head (E-A4: "focus on the ear, not the eye"). The head box (the
 /// face's box widened by half to take in the ears) is resampled so the eyes sit [`SHARP_PX`]` / 2` px
-/// apart, the same scale as [`face_sharpness`]; then the Laplacian energy of a box half the eye
-/// distance wide around each eye (the sharper eye counts: focus on the near eye is focus on the eye)
-/// is set against the sharpest box of that size anywhere on the head. Built from the eye points, so
-/// both engines measure the same regions. None for faces too small or too far turned to judge.
+/// apart, the same scale as [`face_sharpness`]; then the sharpness ([`Blurred::reblur`]) of a box half
+/// the eye distance wide around each eye (the sharper eye counts: focus on the near eye is focus on the
+/// eye) is set against the sharpest box of that size anywhere on the head. Not the Laplacian's energy:
+/// that grows with contrast squared, so a backlit head's hairline against the sky out-measured eyes in
+/// perfect focus a hundredfold, and it favours thin lines over edges (an earring's chain over an
+/// eyelid). Only boxes with detail above the face's noise count ([`DETAIL_VS_NOISE`]). Built from the
+/// eye points, so both engines measure the same regions. None for faces too small or too far turned
+/// to judge, and for eyes without detail enough to judge (deep shade, a flat lens).
 fn regions(img: &RgbImage, f: &RawFace) -> Option<(f32, f32)> {
     let iod = dist(f.eye_r, f.eye_l);
     if iod * 2.0 < SHARP_PX as f32 || (turn(f) - 0.5).abs() > MAX_TURN {
@@ -516,27 +590,137 @@ fn regions(img: &RgbImage, f: &RawFace) -> Option<(f32, f32)> {
     let s = (SHARP_PX as f32 / 2.0) / iod;
     let (sw, sh) = (((x1 - x0) as f32 * s).round().max(8.0) as u32, ((y1 - y0) as f32 * s).round().max(8.0) as u32);
     let crop = image::imageops::crop_imm(img, x0, y0, x1 - x0, y1 - y0).to_image();
-    let g = image::imageops::grayscale(&crate::preview::resize(&crop, sw, sh, fast_image_resize::FilterType::Box));
     let side = ((SHARP_PX as f32 / 4.0).round() as u32).max(6); // half the eye distance, in the resampled px
-    let energy_at = |bx: i64, by: i64| -> Option<f32> {
-        let (bx, by) = (bx.clamp(0, sw.saturating_sub(side) as i64) as u32, by.clamp(0, sh.saturating_sub(side) as i64) as u32);
-        if bx + side > sw || by + side > sh {
-            return None;
-        }
-        Some(laplacian_energy(&image::imageops::crop_imm(&g, bx, by, side, side).to_image()))
-    };
-    let at =
-        |p: [f32; 2]| energy_at(((p[0] - x0 as f32) * s - side as f32 / 2.0) as i64, ((p[1] - y0 as f32) * s - side as f32 / 2.0) as i64);
-    let eyes = at(f.eye_r)?.max(at(f.eye_l)?);
+    if sw < side + 1 || sh < side + 1 {
+        return None;
+    }
+    let b = Blurred::of(image::imageops::grayscale(&crate::preview::resize(&crop, sw, sh, fast_image_resize::FilterType::Box)));
+    let sharp_at = |bx: i64, by: i64| b.reblur(bx.clamp(0, (sw - side) as i64) as u32, by.clamp(0, (sh - side) as i64) as u32, side);
     // The head in boxes of the same size, overlapping by half.
-    let mut head = eyes;
-    let half = (side / 2).max(1);
-    for by in (0..sh.saturating_sub(side) + 1).step_by(half as usize) {
-        for bx in (0..sw.saturating_sub(side) + 1).step_by(half as usize) {
-            head = head.max(energy_at(bx as i64, by as i64).unwrap_or(0.0));
+    let half = (side / 2).max(1) as usize;
+    let boxes: Vec<(f32, f32, [u32; 2])> = (0..=sh - side)
+        .step_by(half)
+        .flat_map(|by| (0..=sw - side).step_by(half).map(move |bx| (bx, by)))
+        .map(|(bx, by)| {
+            let (sharp, detail) = sharp_at(bx as i64, by as i64);
+            (sharp, detail, [bx, by])
+        })
+        .collect();
+    let noise = boxes.iter().map(|b| b.1).fold(f32::INFINITY, f32::min);
+    let enough = (noise * DETAIL_VS_NOISE).max(DETAIL_MIN);
+    let at = |p: [f32; 2]| {
+        let a = sharp_at(((p[0] - x0 as f32) * s - side as f32 / 2.0) as i64, ((p[1] - y0 as f32) * s - side as f32 / 2.0) as i64);
+        (a.1 >= enough).then_some(a)
+    };
+    let eyes = match (at(f.eye_r), at(f.eye_l)) {
+        (Some(a), Some(b)) => {
+            if a.0 >= b.0 {
+                a
+            } else {
+                b
+            }
+        }
+        (a, b) => a.or(b)?,
+    };
+    let head = boxes.iter().filter(|b| b.1 >= enough).fold((eyes.0, eyes.1, [0, 0]), |m, b| if b.0 > m.0 { *b } else { m });
+    tracing::debug!(
+        "eye focus: eyes {:.3} (detail {:.1}), head {:.3} (detail {:.1} at {:?} of {sw}x{sh}), noise {noise:.1}",
+        eyes.0,
+        eyes.1,
+        head.0,
+        head.1,
+        head.2
+    );
+    Some((eyes.0, head.0))
+}
+
+/// Mean luma, luma spread (standard deviation) and mean chroma (max − min of R, G, B) of the box
+/// centred on `c` with half sizes `hw` × `hh` px; None when it falls off the picture.
+fn box_stats(img: &RgbImage, c: [f32; 2], hw: f32, hh: f32) -> Option<[f32; 3]> {
+    let (x0, y0) = ((c[0] - hw).round(), (c[1] - hh).round());
+    let (x1, y1) = ((c[0] + hw).round(), (c[1] + hh).round());
+    if x0 < 0.0 || y0 < 0.0 || x1 > img.width() as f32 || y1 > img.height() as f32 || x1 < x0 + 2.0 || y1 < y0 + 2.0 {
+        return None;
+    }
+    let (mut s, mut sq, mut ch, mut n) = (0f64, 0f64, 0f64, 0f64);
+    for y in y0 as u32..y1 as u32 {
+        for x in x0 as u32..x1 as u32 {
+            let [r, g, b] = img.get_pixel(x, y).0.map(f64::from);
+            let l = 0.299 * r + 0.587 * g + 0.114 * b;
+            s += l;
+            sq += l * l;
+            ch += r.max(g).max(b) - r.min(g).min(b);
+            n += 1.0;
         }
     }
-    Some((eyes, head))
+    let m = s / n;
+    Some([m as f32, (sq / n - m * m).max(0.0).sqrt() as f32, (ch / n) as f32])
+}
+
+/// A sunglasses lens, against the face's skin: at most this bright…
+const LENS_DARK: f32 = 0.5;
+/// …this flat (luma spread over the skin's luma: an open eye's white beside its iris is far more)…
+const LENS_FLAT: f32 = 0.12;
+/// …and this colourful (mean chroma over the skin's: the lens is grey or brown, the skin is not).
+const LENS_GREY: f32 = 0.7;
+/// Against the light (the face in its own shade, the lens glazed by the sky) a lens is no darker than
+/// the skin, but flatter than any eye: at most this bright, this flat and this colourful, on faces with
+/// eyes at least [`GLARE_MIN_PX`] apart (smaller eyes are flat too).
+const GLARE_LENS: [f32; 3] = [0.9, 0.04, 0.6];
+const GLARE_MIN_PX: f32 = 30.0;
+
+/// Whether the eyes are behind sunglasses: both eye boxes (inside where a lens would be) dark, flat and
+/// colourless against the skin beside them (the nose and both cheeks: the brightest of the three, so a
+/// cheek in shade doesn't make the lens look light), or, against the light, flatter than an eye ever
+/// is ([`GLARE_LENS`]). Measured in the picture's own pixels from the eye and nose points, so both
+/// engines judge the same regions. False when the face is too small to tell.
+///
+/// Chosen on 237 faces of a day at the beach (2026-12-06, sun and sunset, many against the light),
+/// each looked at: 53 of the 84 behind sunglasses found, none of the 153 open or closed eyes taken for
+/// sunglasses (the missed ones: lenses glazed white by flare, or Vision's eye points off the lenses on
+/// close-ups). A miss costs little: a flat lens has too little detail for the eyes' focus to be
+/// judged ([`regions`]); a false find would hide a real blink.
+fn eyewear(img: &RgbImage, f: &RawFace) -> bool {
+    let iod = dist(f.eye_r, f.eye_l);
+    if iod < EYES_MIN_PX || (turn(f) - 0.5).abs() > MAX_TURN {
+        return false;
+    }
+    // Down the face: perpendicular to the eye line, on the nose's side.
+    let (ux, uy) = ((f.eye_l[0] - f.eye_r[0]) / iod, (f.eye_l[1] - f.eye_r[1]) / iod);
+    let down = if (f.nose[0] - f.eye_r[0]) * -uy + (f.nose[1] - f.eye_r[1]) * ux >= 0.0 { [-uy, ux] } else { [uy, -ux] };
+    let below = |p: [f32; 2], k: f32| [p[0] + down[0] * k * iod, p[1] + down[1] * k * iod];
+    let patch = |p: [f32; 2]| box_stats(img, p, 0.1 * iod, 0.1 * iod);
+    let skin = [patch(f.nose), patch(below(f.eye_r, 0.75)), patch(below(f.eye_l, 0.75))];
+    let Some(skin) = skin.into_iter().flatten().max_by(|a, b| a[0].total_cmp(&b[0])) else { return false };
+    if skin[0] < 12.0 {
+        return false; // a silhouette: nothing to compare
+    }
+    let lens = |p: [f32; 2]| box_stats(img, p, 0.2 * iod, 0.1 * iod);
+    let (Some(r), Some(l)) = (lens(f.eye_r), lens(f.eye_l)) else { return false };
+    let grey = skin[2].max(8.0);
+    // Each eye box against the skin: luma, spread, chroma.
+    let rel = |e: [f32; 3]| [e[0] / skin[0], e[1] / skin[0], e[2] / grey];
+    let (r, l) = (rel(r), rel(l));
+    let glare = iod >= GLARE_MIN_PX;
+    let covered = |e: [f32; 3]| {
+        (e[0] <= LENS_DARK && e[1] <= LENS_FLAT && e[2] <= LENS_GREY) || (glare && e.iter().zip(GLARE_LENS).all(|(v, most)| *v <= most))
+    };
+    let yes = covered(r) && covered(l);
+    tracing::debug!(
+        "eyewear: at {:.4} {:.4} {:.4} {:.4} iod {iod:.0} skin {:.0} eyes [{:.2} {:.2} {:.2}] [{:.2} {:.2} {:.2}] -> {yes}",
+        f.eye_r[0] / img.width() as f32,
+        f.eye_r[1] / img.height() as f32,
+        f.eye_l[0] / img.width() as f32,
+        f.eye_l[1] / img.height() as f32,
+        skin[0],
+        r[0],
+        r[1],
+        r[2],
+        l[0],
+        l[1],
+        l[2],
+    );
+    yes
 }
 
 /// Laplacian energy of the central face (brows to mouth, between the cheeks), at [`SHARP_PX`].
@@ -641,39 +825,10 @@ mod tests {
         assert!(to_face(&raw(Some(-25.0), 0.9), 1.0, 1000.0, 800.0, Sharpness::default()).closed.is_some());
     }
 
-    /// A synthetic head (E-A4): a flat face, eyes 100 px apart, and a finely textured patch where the
-    /// ear is. Soft eyes beside a sharp ear measure far apart; sharp eyes measure as the head's sharpest.
-    #[test]
-    fn focus_on_the_ear_not_the_eye_is_measured() {
-        let head = |sharp_eyes: bool| {
-            let mut img = RgbImage::from_pixel(800, 600, image::Rgb([90, 90, 90]));
-            let checker = |x: u32, y: u32| if (x / 4 + y / 4).is_multiple_of(2) { 40u8 } else { 220 };
-            // The face: a smooth gradient (skin), 200 × 250 at (300, 200).
-            for y in 200..450 {
-                for x in 300..500 {
-                    let v = 150 + ((x - 300) / 8) as u8;
-                    img.put_pixel(x, y, image::Rgb([v, v, v]));
-                }
-            }
-            // The ear, just outside the face box on the left: fine detail, in focus.
-            for y in 280..360 {
-                for x in 262..298 {
-                    let v = checker(x, y);
-                    img.put_pixel(x, y, image::Rgb([v, v, v]));
-                }
-            }
-            // The eyes: the same detail, sharp, or blurred to a soft smudge.
-            for (ex, ey) in [(350u32, 290u32), (450, 290)] {
-                for y in ey - 25..ey + 25 {
-                    for x in ex - 25..ex + 25 {
-                        let v = if sharp_eyes { checker(x, y) } else { (110 + x + 25 - ex) as u8 };
-                        img.put_pixel(x, y, image::Rgb([v, v, v]));
-                    }
-                }
-            }
-            img
-        };
-        let f = RawFace {
+    /// The face the synthetic heads below are drawn around: box 200 × 250 at (300, 200), eyes 100 px
+    /// apart at (350, 290) and (450, 290), the nose at (400, 340).
+    fn head_face() -> RawFace {
+        RawFace {
             rect: [300.0, 200.0, 200.0, 250.0],
             score: 0.95,
             eye_r: [350.0, 290.0],
@@ -686,18 +841,163 @@ mod tests {
             quality: None,
             pts5: None,
             landmarks: None,
+        }
+    }
+
+    /// Warm skin, gently shaded, over [`head_face`]'s box, on a grey backdrop.
+    fn skin_head() -> RgbImage {
+        let mut img = RgbImage::from_pixel(800, 600, image::Rgb([90, 90, 90]));
+        for y in 200..450 {
+            for x in 300..500 {
+                let v = ((x - 300) / 16) as u8;
+                img.put_pixel(x, y, image::Rgb([190 + v, 140 + v, 110 + v]));
+            }
+        }
+        img
+    }
+
+    /// Open eyes at [`head_face`]'s eye points: a white 56 × 26 with a dark iris and pupil, under a
+    /// dark lid line; `contrast` 1 is a sunlit eye, less a dimmer one.
+    fn draw_eyes(img: &mut RgbImage, contrast: f32) {
+        let mix = |c: [f32; 3]| {
+            let base = [195.0, 145.0, 115.0];
+            image::Rgb([0, 1, 2].map(|k| (base[k] + (c[k] - base[k]) * contrast).round() as u8))
         };
+        for (ex, ey) in [(350i32, 290i32), (450, 290)] {
+            for dy in -16..=13 {
+                for dx in -28..=28 {
+                    let (x, y) = ((ex + dx) as u32, (ey + dy) as u32);
+                    let r2 = dx * dx + dy * dy;
+                    let inside = (dx as f32 / 28.0).powi(2) + (dy as f32 / 13.0).powi(2) <= 1.0;
+                    if dy < -13 && dx.abs() < 26 {
+                        img.put_pixel(x, y, mix([50.0, 35.0, 30.0])); // the lid line
+                    } else if inside && r2 <= 25 {
+                        img.put_pixel(x, y, mix([10.0, 10.0, 10.0]));
+                    } else if inside && r2 <= 121 {
+                        img.put_pixel(x, y, mix([70.0, 45.0, 30.0]));
+                    } else if inside {
+                        img.put_pixel(x, y, mix([235.0, 235.0, 230.0]));
+                    }
+                }
+            }
+        }
+    }
+
+    /// The region `x0, y0, w, h` of `img` blurred by a Gaussian of `sigma` px (a focus that missed it).
+    fn defocus(img: &mut RgbImage, [x0, y0, w, h]: [u32; 4], sigma: f32) {
+        let soft = image::imageops::blur(&image::imageops::crop_imm(img, x0, y0, w, h).to_image(), sigma);
+        image::imageops::replace(img, &soft, x0 as i64, y0 as i64);
+    }
+
+    /// E-A4 on a synthetic head: a finely textured ear in focus beside eyes the focus missed measure
+    /// far apart; the same eyes in focus measure as sharp as the head's sharpest part.
+    #[test]
+    fn focus_on_the_ear_not_the_eye_is_measured() {
+        let head = |sharp_eyes: bool| {
+            let mut img = skin_head();
+            // The ear, just outside the face box on the left: fine detail, in focus.
+            for y in 280u32..360 {
+                for x in 262u32..298 {
+                    let v = if (x / 4 + y / 4).is_multiple_of(2) { 60u8 } else { 210 };
+                    img.put_pixel(x, y, image::Rgb([v, v, v]));
+                }
+            }
+            draw_eyes(&mut img, 1.0);
+            if !sharp_eyes {
+                for ex in [350, 450] {
+                    defocus(&mut img, [ex - 45, 250, 90, 80], 8.0);
+                }
+            }
+            img
+        };
+        let f = head_face();
         let (eyes, ear) = regions(&head(false), &f).expect("a face this big is judged");
-        assert!(eyes < 0.1 * ear, "soft eyes beside a sharp ear: eyes {eyes}, sharpest {ear}");
+        assert!(eyes < 0.45 * ear, "soft eyes beside a sharp ear: eyes {eyes}, sharpest {ear}");
         let (eyes, sharpest) = regions(&head(true), &f).unwrap();
-        assert!(eyes >= 0.7 * sharpest, "sharp eyes are the head's sharpest: eyes {eyes}, sharpest {sharpest}");
+        assert!(eyes >= 0.7 * sharpest, "sharp eyes are about the head's sharpest: eyes {eyes}, sharpest {sharpest}");
         // Recorded on the face; too small or turned away: not judged.
         let face = to_face(&f, 1.0, 800.0, 600.0, Sharpness::of(&head(false), &f));
-        assert!(face.eye_sharpness.zip(face.head_sharpness).is_some_and(|(e, h)| e < 0.1 * h), "{face:?}");
+        assert!(face.eye_sharpness.zip(face.head_sharpness).is_some_and(|(e, h)| e < 0.45 * h), "{face:?}");
         let small = RawFace { eye_r: [380.0, 290.0], eye_l: [410.0, 290.0], ..f.clone() };
         assert_eq!(regions(&head(false), &small), None);
         let turned = RawFace { nose: [460.0, 340.0], ..f };
         assert_eq!(regions(&head(false), &turned), None);
+    }
+
+    /// Against the light: dimly lit eyes in focus beside a hairline cut black against a white sky
+    /// (the strongest contrast a picture has) are still the eyes in focus. The Laplacian's energy put
+    /// that hairline a hundred times above such eyes, and called the eyes missed.
+    #[test]
+    fn contrast_is_not_sharpness() {
+        let mut img = skin_head();
+        for y in 200..450 {
+            for x in 250..300 {
+                img.put_pixel(x, y, image::Rgb([255, 255, 255])); // the sky beside the head
+            }
+            for x in 300..318 {
+                img.put_pixel(x, y, image::Rgb([5, 5, 5])); // the hair
+            }
+        }
+        draw_eyes(&mut img, 0.35);
+        let f = head_face();
+        let (eyes, head) = regions(&img, &f).expect("judged");
+        assert!(eyes >= 0.7 * head, "dim eyes in focus beside a backlit hairline: eyes {eyes}, sharpest {head}");
+        // A blurred step measures softer than a sharp one, and contrast doesn't move either.
+        let step = |lo: u8, hi: u8, sigma: f32| {
+            let mut g = GrayImage::from_fn(40, 40, |x, _| image::Luma([if x < 20 { lo } else { hi }]));
+            if sigma > 0.0 {
+                g = image::imageops::blur(&g, sigma);
+            }
+            Blurred::of(g).reblur(10, 10, 20).0
+        };
+        let (sharp, faint, soft) = (step(20, 230, 0.0), step(100, 130, 0.0), step(20, 230, 2.5));
+        assert!((sharp - faint).abs() < 0.05, "a step's sharpness is its contrast's: {sharp} vs {faint}");
+        assert!(soft < 0.6 * sharp, "a blurred step is softer: {soft} vs {sharp}");
+    }
+
+    /// Sunglasses: dark, flat, colourless lenses where the eyes are, the skin around them. Found, and
+    /// then neither a blink (whatever the engine read off the lenses) nor the eyes' focus is judged.
+    /// Lenses glazed by the sky against the light are found too; open eyes, sunlit or dim, never are.
+    #[test]
+    fn sunglasses_hide_the_eyes() {
+        let f = RawFace { closed: Some([0.9, 0.8]), ..head_face() };
+        let shades = |lens: [u8; 3]| {
+            let mut img = skin_head();
+            for (ex, ey) in [(350i32, 290i32), (450, 290)] {
+                for dy in -20i32..=20 {
+                    for dx in -36i32..=36 {
+                        let e = (dx as f32 / 34.0).powi(2) + (dy as f32 / 19.0).powi(2);
+                        if e <= 1.25 {
+                            let c = if e <= 1.0 { lens } else { [30, 25, 20] }; // the frame round it
+                            img.put_pixel((ex + dx) as u32, (ey + dy) as u32, image::Rgb(c));
+                        }
+                    }
+                }
+            }
+            for x in 384..416 {
+                for y in 284..292 {
+                    img.put_pixel(x, y, image::Rgb([30, 25, 20])); // the bridge
+                }
+            }
+            img
+        };
+        for (what, lens) in [("dark lenses", [35, 32, 30]), ("lenses glazed by the sky", [130, 126, 122])] {
+            let img = shades(lens);
+            assert!(eyewear(&img, &f), "{what}");
+            let face = to_face(&f, 1.0, 800.0, 600.0, Sharpness::of(&img, &f));
+            assert!(face.eyewear && face.closed.is_none(), "{what}: no blink read off the lenses: {face:?}");
+            assert_eq!((face.eye_sharpness, face.head_sharpness), (None, None), "{what}: the eyes' focus isn't judged");
+        }
+        for contrast in [1.0, 0.5] {
+            let mut img = skin_head();
+            draw_eyes(&mut img, contrast);
+            assert!(!eyewear(&img, &f), "open eyes at contrast {contrast} aren't sunglasses");
+            let face = to_face(&f, 1.0, 800.0, 600.0, Sharpness::of(&img, &f));
+            assert!(!face.eyewear && face.closed == Some(0.8), "{face:?}");
+        }
+        // Too small to tell: not sunglasses.
+        let small = RawFace { eye_r: [390.0, 290.0], eye_l: [410.0, 290.0], ..f.clone() };
+        assert!(!eyewear(&shades([35, 32, 30]), &small));
     }
 
     #[test]

@@ -78,7 +78,7 @@ pub fn caches_in(cache: &Path, data: &Path) -> Vec<CacheUse> {
     vec![
         c("thumbs", "Thumbnails", cache.join("shotseer").join("thumbs"), true),
         c("storyboards", "Clip storyboards", cache.join("shotseer").join("storyboards"), true),
-        c("cull", "Culling analysis", cache.join("shotseer").join("cull-v5.json"), true),
+        c("cull", "Culling analysis", cache.join("shotseer").join("cull-v6.json"), true),
         c("rawdev", "Raw develop colour matches", cache.join("shotseer").join("rawdev"), true),
         c("heads", "Faces found for keep-outs", cache.join("shotseer").join("heads"), true),
         c("matte", "Person outlines for the subject lift", cache.join("shotseer").join("matte"), true),

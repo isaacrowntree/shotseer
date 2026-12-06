@@ -100,7 +100,10 @@ pub struct Options {
     /// …or below this share of the frame's own sharpness (both at the same scale).
     pub face_vs_frame: f32,
     /// A main face's eyes are soft below this share of the sharpest part of the same head (focus on
-    /// the ear, the hair or the jaw, not the eye: `Face::eye_sharpness` against `head_sharpness`).
+    /// the ear, the hair or the jaw, not the eye: `Face::eye_sharpness` against `head_sharpness`, both
+    /// `faces::regions`' re-blur sharpness). On a day at the beach (2026-12-06, 129 faces judged, sun,
+    /// sunset and against the light) no open eye in focus measured under 0.56; eyes shut and looking
+    /// down into the flare were the only ones under 0.45.
     pub eyes_vs_head: f32,
     /// In a stack, how much open eyes and a sharp main face weigh against overall sharpness.
     pub w_eyes: f32,
@@ -127,7 +130,7 @@ impl Default for Options {
             eyes_closed: 0.5,
             face_vs_stack: 0.33,
             face_vs_frame: 0.0,
-            eyes_vs_head: 0.35,
+            eyes_vs_head: 0.45,
             w_eyes: 0.3,
             w_face: 0.3,
             w_aesthetic: 0.15,
@@ -315,11 +318,12 @@ impl Subjects {
 pub fn subjects(s: &Signals, o: &Options) -> Option<Subjects> {
     let set = s.faces.as_ref()?;
     let main: Vec<Face> = main_faces(&set.faces, s.aspect).into_iter().map(|k| set.faces[k].clone()).collect();
-    let judged: Vec<&Face> = main.iter().filter(|f| f.closed.is_some()).collect();
+    // Behind sunglasses neither a blink nor the eyes' focus can be seen (`faces::eyewear`).
+    let judged: Vec<&Face> = main.iter().filter(|f| f.closed.is_some() && !f.eyewear).collect();
     let closed = judged.iter().filter(|f| f.closed.unwrap_or(0.0) >= o.eyes_closed).count();
     let largest = main.iter().max_by(|a, b| a.h.total_cmp(&b.h));
     let sharpness = largest.and_then(|f| f.sharpness);
-    let eyes = largest.and_then(|f| f.eye_sharpness.zip(f.head_sharpness));
+    let eyes = largest.filter(|f| !f.eyewear).and_then(|f| f.eye_sharpness.zip(f.head_sharpness));
     Some(Subjects { judged: judged.len(), closed, sharpness, eyes, faces: main })
 }
 
@@ -691,7 +695,7 @@ fn cache_key(p: &Path) -> String {
 
 impl Cache {
     pub fn path() -> PathBuf {
-        dirs::cache_dir().unwrap_or_else(|| PathBuf::from(".")).join("shotseer").join("cull-v5.json") // v5: eye-region sharpness
+        dirs::cache_dir().unwrap_or_else(|| PathBuf::from(".")).join("shotseer").join("cull-v6.json") // v6: eye sharpness by re-blurring, sunglasses
     }
     pub fn load() -> Cache {
         Self::load_from(&Self::path())
@@ -862,6 +866,7 @@ mod tests {
             quality: None,
             eye_sharpness: None,
             head_sharpness: None,
+            eyewear: false,
         }
     }
 
@@ -1020,6 +1025,26 @@ mod tests {
             shot(300, 100.0, eyes(190.0, 200.0)),
         ];
         assert!(analyse(&s, &Options::default()).verdicts[0].reasons[0].starts_with("focus missed the face"));
+    }
+
+    #[test]
+    fn sunglasses_are_neither_a_blink_nor_a_missed_focus() {
+        // The owner's day at the beach: sharp faces behind sunglasses were called "focus missed the
+        // eyes" (the lenses are flat) and sometimes "eyes closed" (the lids the engine guessed).
+        // Behind sunglasses the face's own sharpness speaks for the eyes, even from a cache entry
+        // that still carries eye numbers.
+        let shades = |e: Option<f32>, closed: Option<f32>| {
+            Some(vec![Face { eyewear: true, eye_sharpness: e, head_sharpness: e.map(|_| 200.0), ..face(0.3, closed, Some(200.0)) }])
+        };
+        for (e, closed) in [(None, None), (Some(10.0), Some(0.9))] {
+            let r = analyse(&[shot(0, 100.0, shades(e, closed))], &Options::default());
+            let v = &r.verdicts[0];
+            assert!(!v.eyes_closed && !v.soft_face && v.pick, "{v:?}");
+        }
+        // A face behind sunglasses that the focus missed is still called.
+        let s =
+            vec![shot(0, 100.0, shades(None, None)), shot(300, 100.0, Some(vec![Face { eyewear: true, ..face(0.3, None, Some(40.0)) }]))];
+        assert!(analyse(&s, &Options::default()).verdicts[1].reasons[0].starts_with("focus missed the face"));
     }
 
     #[test]

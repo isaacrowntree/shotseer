@@ -265,6 +265,7 @@ mod tests {
             quality: None,
             eye_sharpness: None,
             head_sharpness: None,
+            eyewear: false,
         }
     }
 
