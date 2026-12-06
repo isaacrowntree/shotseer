@@ -737,7 +737,7 @@ impl Thumbs {
         self.developed(path, w, true, merge)
     }
 
-    /// The develop (`gain` false: its picture, JPEG; true: its gain plane, PNG), from memory, disk, or
+    /// The develop (`gain` false: its picture, PNG; true: its gain plane, PNG), from memory, disk, or
     /// developed now (both kept, so asking for the other one next costs nothing).
     fn developed(&self, path: &Path, w: u32, gain: bool, merge: Option<crate::rawdev::merge::Params>) -> Option<(Arc<Vec<u8>>, Source)> {
         let merge = merge.unwrap_or_default();
@@ -761,7 +761,7 @@ impl Thumbs {
                 Some(s) => format!("{s}|mg{}", merge.query()),
                 None => String::new(),
             };
-            blake3::hash(format!("t5|d{}{tag}|{fp}|{px}{mg}", crate::rawdev::VERSION).as_bytes()).to_hex()[..32].to_string()
+            blake3::hash(format!("t5|d{}{tag}|png|{fp}|{px}{mg}", crate::rawdev::VERSION).as_bytes()).to_hex()[..32].to_string()
         };
         let name = key(gain);
         if let Some(b) = self.mem.get(&name) {
@@ -777,7 +777,9 @@ impl Thumbs {
         // It failed just now (remembered by `rawdev`): the caller serves the plain picture, nothing
         // is cached as developed.
         let d = crate::develop::decode_base(path, px, crate::develop::Base::Merged(merge)).filter(|d| d.developed)?;
-        let picture = preview::encode_jpeg(&preview::orient(d.image, d.orientation), 92)?;
+        // Lossless: the Edit view edits this picture further, and JPEG's colour blocks in the
+        // shadows became luminance blocks under the colour-keyed sliders (Skin luminance).
+        let picture = preview::encode_png(&preview::orient(d.image, d.orientation))?;
         let plane = d.gain.and_then(|g| {
             let mut out = Vec::new();
             preview::orient(g, d.orientation).write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).ok()?;

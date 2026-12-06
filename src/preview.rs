@@ -477,6 +477,36 @@ pub fn encode_jpeg(img: &RgbImage, quality: u8) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// Encode RGB as PNG, lossless, compressed fast: for a picture that is edited further, where JPEG's
+/// blocks would be lifted into sight (the Edit view's source: its colour-keyed sliders, Skin
+/// luminance on a dark silhouette, turned the 8×8 colour blocks into luminance blocks).
+pub fn encode_png(img: &RgbImage) -> Option<Vec<u8>> {
+    use image::ImageEncoder as _;
+    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+    let mut out = Vec::with_capacity(img.as_raw().len() / 2);
+    PngEncoder::new_with_quality(&mut out, CompressionType::Fast, FilterType::Adaptive)
+        .write_image(img.as_raw(), img.width(), img.height(), image::ExtendedColorType::Rgb8)
+        .ok()?;
+    Some(out)
+}
+
+#[cfg(test)]
+mod png_tests {
+    /// The Edit view's source keeps every pixel: a dark, low-colour picture (a silhouette's skin, where
+    /// JPEG's 8×8 colour blocks became luminance blocks under Skin luminance) comes back exactly.
+    #[test]
+    fn the_edit_views_source_is_lossless() {
+        let img = image::RgbImage::from_fn(97, 61, |x, y| {
+            let n = (x * 7 + y * 13) % 5;
+            image::Rgb([(14 + n) as u8, (10 + (x % 3)) as u8, (8 + (y % 2)) as u8])
+        });
+        let png = super::encode_png(&img).unwrap();
+        assert!(png.starts_with(b"\x89PNG"));
+        let back = image::load_from_memory(&png).unwrap().to_rgb8();
+        assert_eq!(back.as_raw(), img.as_raw());
+    }
+}
+
 #[cfg(test)]
 mod turn_tests {
     /// `turn` agrees with the pixels: orienting by `turn(o, q)` is orienting by `o` then turning q

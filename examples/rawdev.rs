@@ -22,7 +22,7 @@
 //!   the sensor data's frame against the camera's embedded JPEG, the route that developed it and
 //!   the camera match's ΔE, or that it falls back to the camera's picture (`SHOTSEER_LOG=warn` says why);
 //! * `-- --preview <raw>…`: the Edit view's developed source (`thumbs::get_developed` at the 2560
-//!   rung: develop, orient, JPEG q92) the first time (no caches), with the fit cached, and again.
+//!   rung: develop, orient, PNG) the first time (no caches), with the fit cached, and again.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 
@@ -204,7 +204,7 @@ fn preview(files: &[String]) {
     let open = |p: &Path| {
         let d = shotseer::develop::decode_for_render(p, 2560).unwrap();
         assert!(d.developed);
-        shotseer::preview::encode_jpeg(&shotseer::preview::orient(d.image, d.orientation), 92).unwrap()
+        shotseer::preview::encode_png(&shotseer::preview::orient(d.image, d.orientation)).unwrap()
     };
     let mut sums = [0f64; 3];
     for f in files {

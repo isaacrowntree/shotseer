@@ -177,7 +177,8 @@ fn handle(req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     };
     built(match got {
         Some((bytes, _, fresh)) => Response::builder()
-            .header("Content-Type", "image/jpeg")
+            // The Edit view's develop is PNG (lossless: it's edited further); everything else JPEG.
+            .header("Content-Type", if bytes.starts_with(b"\x89PNG") { "image/png" } else { "image/jpeg" })
             .header("Cache-Control", if fresh { "max-age=31536000, immutable" } else { "no-store" })
             .header("Access-Control-Allow-Origin", &cors)
             .header("Vary", "Origin")
