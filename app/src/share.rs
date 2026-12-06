@@ -54,29 +54,33 @@ pub(crate) fn share_files(app: AppHandle, files: Vec<String>) -> Res<()> {
     return crate::platform::share(&app, files).map_err(Problem::said);
     // Stream G2: the Windows share sheet (DataTransferManager), opened over the main window.
     #[cfg(windows)]
-    {
-        let w = app.get_webview_window("main").ok_or("No window to share from")?;
-        let hwnd = w.hwnd().map_err(err)?.0 as isize;
-        let title = if files.len() == 1 {
-            files[0].file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
-        } else {
-            format!("{} photos", files.len())
-        };
-        let (tx, rx) = std::sync::mpsc::channel();
-        w.run_on_main_thread(move || {
-            let _ = tx.send(shotseer::share_windows::share(hwnd, &title, &files).map_err(|e| e.to_string()));
-        })
-        .map_err(err)?;
-        return match rx.recv() {
-            Ok(Ok(())) => Ok(()),
-            Ok(Err(e)) => Err(Problem::said(format!("Couldn't open the share sheet ({e}): Copy picture or Export instead"))),
-            Err(_) => Err("Couldn't open the share sheet".into()),
-        };
-    }
+    return share_sheet(&app, files);
     #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = app;
         Err("Share isn't available on this computer yet: Copy picture or Export instead".into())
+    }
+}
+
+/// The Windows share sheet for `files`, over the main window (on its UI thread).
+#[cfg(windows)]
+fn share_sheet(app: &AppHandle, files: Vec<PathBuf>) -> Res<()> {
+    let w = app.get_webview_window("main").ok_or("No window to share from")?;
+    let hwnd = w.hwnd().map_err(err)?.0 as isize;
+    let title = if files.len() == 1 {
+        files[0].file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+    } else {
+        format!("{} photos", files.len())
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    w.run_on_main_thread(move || {
+        let _ = tx.send(shotseer::share_windows::share(hwnd, &title, &files).map_err(|e| e.to_string()));
+    })
+    .map_err(err)?;
+    match rx.recv() {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(e)) => Err(Problem::said(format!("Couldn't open the share sheet ({e}): Copy picture or Export instead"))),
+        Err(_) => Err("Couldn't open the share sheet".into()),
     }
 }
 

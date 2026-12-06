@@ -116,7 +116,7 @@ fn redirect_stderr(f: std::fs::File) -> bool {
         if !cur.is_null() && cur != windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE && GetConsoleMode(cur, &mut mode) != 0 {
             return false;
         }
-        SetStdHandle(STD_ERROR_HANDLE, f.into_raw_handle() as _) != 0
+        SetStdHandle(STD_ERROR_HANDLE, f.into_raw_handle().cast()) != 0
     }
 }
 
