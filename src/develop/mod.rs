@@ -25,6 +25,8 @@ pub mod matte;
 pub mod mist;
 pub mod people;
 pub mod presence;
+pub mod retouch;
+pub mod skin;
 pub mod subjects;
 pub mod suggest;
 pub mod vignette;
@@ -72,7 +74,8 @@ const fn slider(
 /// process 2's (ADR 0019 addendum, stream AIEDIT): an edit using them renders with process 2 or later.
 /// Pop and Sheen (local contrast through the subject mask, `presence`) are process 3's (stream POP),
 /// Mist (a Black Pro-Mist filter on the whole frame, `mist`) process 4's (stream MIST), Halation
-/// (CineStill's red fringe around the brightest lights, `halation`) process 5's (stream FILM).
+/// (CineStill's red fringe around the brightest lights, `halation`) process 5's (stream FILM), the
+/// Face retouch (Wrinkles, Under-eyes: `retouch`, ADR 0032) process 6's.
 pub const SLIDERS: &[Slider] = &[
     slider("angle", "Angle", "Straighten", 45.0, 0.1, 1, "°"),
     slider("exposure", "Exposure", "Light", 4.0, 0.05, 2, " EV"),
@@ -86,6 +89,9 @@ pub const SLIDERS: &[Slider] = &[
     range("sheen", "Sheen", "Presence", 0.0, 100.0, 1.0, ""),
     range("mist", "Mist", "Presence", 0.0, 100.0, 1.0, ""),
     range("halation", "Halation", "Presence", 0.0, 100.0, 1.0, ""),
+    // Process 6's face retouch (`retouch`, ADR 0032): facial skin only.
+    range("retouch", "Wrinkles", "Face retouch", 0.0, 100.0, 1.0, ""),
+    range("retouch_eyes", "Under-eyes", "Face retouch", 0.0, 100.0, 1.0, ""),
     slider("temp", "Temperature", "Colour", 100.0, 1.0, 0, ""),
     slider("tint", "Tint", "Colour", 100.0, 1.0, 0, ""),
     slider("vibrance", "Vibrance", "Colour", 100.0, 1.0, 0, ""),
@@ -166,6 +172,17 @@ pub struct Process {
     pub halation_core: f32,
     pub halation_gain: f32,
     pub halation_tint: [f32; 3],
+    /// Face retouch (process 6, `retouch`, ADR 0032): the wrinkle band between two normalised blurs
+    /// over the facial skin, at `retouch_fine` and `retouch_coarse` × the main face's width (0: no
+    /// retouch), each on a grid giving about `retouch_cells` cells of sigma; taken back at 100 by
+    /// `retouch_fill` where darker than its surroundings (creases), `retouch_flatten` where lighter,
+    /// differences past `retouch_core` (display luminance) held by the coring.
+    pub retouch_fine: f32,
+    pub retouch_coarse: f32,
+    pub retouch_cells: f32,
+    pub retouch_fill: f32,
+    pub retouch_flatten: f32,
+    pub retouch_core: f32,
 }
 
 /// Process 1 and 2: no presence tools (nor Mist).
@@ -203,12 +220,18 @@ const NO_PRESENCE: Process = Process {
     halation_core: 0.0,
     halation_gain: 0.0,
     halation_tint: [0.0; 3],
+    retouch_fine: 0.0,
+    retouch_coarse: 0.0,
+    retouch_cells: 0.0,
+    retouch_fill: 0.0,
+    retouch_flatten: 0.0,
+    retouch_core: 0.0,
 };
 
 /// Every process version, oldest first (`version` = index + 1). Version 2 renders version 1's tools
 /// exactly as version 1 did and adds the grading tools (`grade`), so an old edit taking up a new tool
 /// can move to version 2 without changing what it already showed; version 3 adds Pop and Sheen the
-/// same way, version 4 Mist, version 5 Halation.
+/// same way, version 4 Mist, version 5 Halation, version 6 the Face retouch.
 pub const PROCESSES: &[Process] = &[
     Process { version: 1, wb: 0.004, tone: 0.35, grade: false, knee: 0.55, floor: 0.02, ..NO_PRESENCE },
     Process { version: 2, wb: 0.004, tone: 0.35, grade: true, knee: 0.55, floor: 0.02, ..NO_PRESENCE },
@@ -291,6 +314,49 @@ pub const PROCESSES: &[Process] = &[
         halation_core: 0.6,
         halation_gain: 6.0,
         halation_tint: [1.0, 0.30, 0.10],
+        ..NO_PRESENCE
+    },
+    // Process 6: process 5 with the Face retouch (ADR 0032).
+    Process {
+        version: 6,
+        wb: 0.004,
+        tone: 0.35,
+        grade: true,
+        knee: 0.55,
+        floor: 0.02,
+        pop_radius: 0.015,
+        pop_grid: 256,
+        pop_gain: 1.6,
+        sheen_radius: 0.0035,
+        sheen_grid: 1024,
+        sheen_gain: 3.5,
+        sheen_lift: 0.6,
+        halo: 0.12,
+        mist_micro_radius: 0.0018,
+        mist_micro_grid: 2048,
+        mist_micro: 0.75,
+        mist_near_radius: 0.012,
+        mist_far_radius: 0.035,
+        mist_near_share: 0.6,
+        mist_glow_grid: 256,
+        mist_glow: 1.1,
+        mist_knee: 0.5,
+        mist_veil: 0.002,
+        mist_compress: 0.25,
+        halation_knee: 0.5,
+        halation_near_radius: 0.004,
+        halation_far_radius: 0.014,
+        halation_near_share: 0.55,
+        halation_grid: 640,
+        halation_core: 0.6,
+        halation_gain: 6.0,
+        halation_tint: [1.0, 0.30, 0.10],
+        retouch_fine: 0.003,
+        retouch_coarse: 0.025,
+        retouch_cells: 4.0,
+        retouch_fill: 1.0,
+        retouch_flatten: 0.55,
+        retouch_core: 0.1,
     },
 ];
 
@@ -305,6 +371,9 @@ pub const MIST_PROCESS: u32 = 4;
 
 /// The first process version with Halation.
 pub const HALATION_PROCESS: u32 = 5;
+
+/// The first process version with the Face retouch.
+pub const RETOUCH_PROCESS: u32 = 6;
 
 /// The process version new edits are made with.
 pub const PROCESS: u32 = PROCESSES.len() as u32;
@@ -399,6 +468,19 @@ pub struct Edit {
     #[serde(skip_serializing_if = "is_zero")]
     #[specta(optional)]
     pub halation: f32,
+    /// Process 6's Face retouch (`retouch`, ADR 0032), 0…100 each: wrinkles on facial skin softened
+    /// (the mid band taken back, creases lifted; pores and features kept), and the same again under
+    /// the eyes.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[specta(optional)]
+    pub retouch: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[specta(optional)]
+    pub retouch_eyes: f32,
+    /// The facial-skin map placed in a render's output (`skin::resolve`): never saved.
+    #[serde(skip)]
+    #[specta(skip)]
+    pub skin: Option<std::sync::Arc<skin::Placed>>,
     /// How much of the light above white an HDR rendition shows (ADR 0029), −100…100: 0 the default
     /// ([`hdr_stops`]), −100 none (SDR only), 100 twice the stops, up to [`HDR_MAX_STOPS`]. Never changes
     /// the SDR picture, so it needs no process version.
@@ -511,6 +593,9 @@ impl Default for Edit {
             sheen: 0.0,
             mist: 0.0,
             halation: 0.0,
+            retouch: 0.0,
+            retouch_eyes: 0.0,
+            skin: None,
             hdr: 0.0,
             vignette: 0.0,
             vignette_mid: 0.0,
@@ -563,6 +648,8 @@ impl Edit {
             "sheen" => self.sheen,
             "mist" => self.mist,
             "halation" => self.halation,
+            "retouch" => self.retouch,
+            "retouch_eyes" => self.retouch_eyes,
             "hdr" => self.hdr,
             "vignette" => self.vignette,
             "vignette_mid" => self.vignette_mid,
@@ -597,6 +684,8 @@ impl Edit {
             "sheen" => &mut self.sheen,
             "mist" => &mut self.mist,
             "halation" => &mut self.halation,
+            "retouch" => &mut self.retouch,
+            "retouch_eyes" => &mut self.retouch_eyes,
             "hdr" => &mut self.hdr,
             "vignette" => &mut self.vignette,
             "vignette_mid" => &mut self.vignette_mid,
@@ -650,6 +739,9 @@ impl Edit {
         if e.halation != 0.0 && e.process < HALATION_PROCESS {
             e.process = HALATION_PROCESS;
         }
+        if e.uses_retouch() && e.process < RETOUCH_PROCESS {
+            e.process = RETOUCH_PROCESS;
+        }
         e
     }
 
@@ -661,6 +753,11 @@ impl Edit {
             || self.purple_lum != 0.0
             || self.skin_lum != 0.0
             || self.mask.is_some()
+    }
+
+    /// The Face retouch set (process 6).
+    pub fn uses_retouch(&self) -> bool {
+        self.retouch != 0.0 || self.retouch_eyes != 0.0
     }
 
     /// Pop or Sheen set (process 3).
@@ -901,6 +998,7 @@ fn tone_hdr_full(img: &mut RgbImage, e: &Edit, p: &Process, q: Quantise, plane: 
     let presence = p.pop_radius > 0.0 && e.uses_presence();
     let misted = p.mist_glow > 0.0 && e.mist > 0.0;
     let halated = p.halation_gain > 0.0 && e.halation > 0.0;
+    let retouched = p.retouch_coarse > 0.0 && e.uses_retouch() && e.skin.is_some();
     if e.exposure == 0.0
         && e.contrast == 0.0
         && e.highlights == 0.0
@@ -913,8 +1011,11 @@ fn tone_hdr_full(img: &mut RgbImage, e: &Edit, p: &Process, q: Quantise, plane: 
         && !presence
         && e.vignette == 0.0
     {
-        // Mist or Halation alone: the developed picture is the photo as it is.
+        // Retouch, Mist or Halation alone: the developed picture is the photo as it is.
         let gains = plane.map(|g| plain_gains(img, g));
+        if retouched {
+            retouch::apply(img, e, p);
+        }
         if misted {
             mist::apply(img, e.mist, p);
         }
@@ -1048,6 +1149,11 @@ fn tone_hdr_full(img: &mut RgbImage, e: &Edit, p: &Process, q: Quantise, plane: 
             }
         }
     });
+    // Process 6: the Face retouch on the developed picture (its blurs reach past their own pixel),
+    // before the filters that act on the whole frame.
+    if retouched {
+        retouch::apply(img, e, p);
+    }
     // Process 4: Mist, a filter over the developed picture (blooms reach past their own pixel).
     if misted {
         mist::apply(img, e.mist, p);
@@ -1226,7 +1332,7 @@ fn render_decoded_to(path: &Path, d: Decoded, e: &Edit, to: Option<(&export::Siz
     // output (`keepout`, `matte`).
     let (sw, sh) = d.image.dimensions();
     let upright = if (5..=8).contains(&d.orientation) { sh as f32 / sw.max(1) as f32 } else { sw as f32 / sh.max(1) as f32 };
-    let e = &matte::resolve(path, &keepout::resolve(e, upright), upright);
+    let e = &skin::resolve(path, &matte::resolve(path, &keepout::resolve(e, upright), upright), upright);
     let o = crate::preview::turn(d.orientation, e.quarter % 4);
     let at = frame::Placement { path, orientation: o, edit: e, developed: d.developed };
     // The HDR gain plane only for a sized render that asks for it (ADR 0029).
@@ -1683,7 +1789,8 @@ mod tests {
             assert_eq!(e.sanitize().value(s.id), Some(0.0));
             assert!(s.min <= 0.0 && s.max > 0.0 && s.step > 0.0, "{}: zero is in range", s.id);
             assert!(
-                s.min == -s.max || ["rolloff", "pop", "sheen", "mist", "halation", "vignette_highlights"].contains(&s.id),
+                s.min == -s.max
+                    || ["rolloff", "pop", "sheen", "mist", "halation", "vignette_highlights", "retouch", "retouch_eyes"].contains(&s.id),
                 "{}: centred on zero",
                 s.id
             );

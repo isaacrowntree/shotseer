@@ -45,6 +45,12 @@ pub struct Look {
     /// Process 5: CineStill-style halation, a warm red-orange fringe around the brightest lights (skin,
     /// mid-tones and blacks untouched), 0…100.
     pub halation: f32,
+    /// Process 6: the Face retouch (ADR 0032), 0…100 each: wrinkles on facial skin softened, and
+    /// under the eyes. Unset (None): the photo's own retouch is kept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retouch: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retouch_eyes: Option<f32>,
 }
 
 impl Look {
@@ -70,6 +76,8 @@ impl Look {
             sheen: e.sheen,
             mist: e.mist,
             halation: e.halation,
+            retouch: (e.retouch != 0.0).then_some(e.retouch),
+            retouch_eyes: (e.retouch_eyes != 0.0).then_some(e.retouch_eyes),
         }
     }
 
@@ -95,6 +103,8 @@ impl Look {
             sheen: self.sheen,
             mist: self.mist,
             halation: self.halation,
+            retouch: self.retouch.unwrap_or(onto.retouch),
+            retouch_eyes: self.retouch_eyes.unwrap_or(onto.retouch_eyes),
             process: PROCESS,
             ..onto.clone()
         }
@@ -1027,8 +1037,8 @@ mod tests {
         );
         assert!(cwhy.starts_with("club:"), "{cwhy}");
         assert_eq!(club(natural.clone(), &why, &faces).0, c, "deterministic");
-        // The edit it makes renders with process 5 (Pop, Sheen, Mist and Halation).
-        assert_eq!(c.onto(&Edit::default()).process, crate::develop::HALATION_PROCESS);
+        // The edit it makes renders with the newest process (Pop, Sheen, Mist and Halation need 5 or later).
+        assert!(c.onto(&Edit::default()).process >= crate::develop::HALATION_PROCESS);
     }
 
     /// The owner's grading of a real night (2026-11-30): in a dark room the exposure follows the median

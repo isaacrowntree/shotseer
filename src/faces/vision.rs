@@ -449,6 +449,25 @@ pub fn detect(img: &RgbImage) -> anyhow::Result<Vec<RawFace>> {
                     region(unsafe { lm.outerLips() }),
                 )
             });
+            // The parts outlined for the face retouch's skin mask (`develop::skin`): eyes and brows
+            // image-left first, as the eyes above.
+            let regions = (|| {
+                // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
+                let contour = region(unsafe { lm.faceContour() })?;
+                // SAFETY: as above.
+                let (b1, b2) = (region(unsafe { lm.leftEyebrow() })?, region(unsafe { lm.rightEyebrow() })?);
+                let brows = if centroid(&b1)[0] > centroid(&b2)[0] { [b2, b1] } else { [b1, b2] };
+                Some(super::Regions {
+                    contour,
+                    closed: false,
+                    eyes: [a.clone(), b.clone()],
+                    brows,
+                    // SAFETY: as above.
+                    lips: region(unsafe { lm.outerLips() })?,
+                    // SAFETY: as above.
+                    nose: region(unsafe { lm.nose() })?,
+                })
+            })();
             let deg = |v: Option<f64>| v.map(|v| v.to_degrees() as f32);
             out.push(RawFace {
                 rect,
@@ -464,6 +483,7 @@ pub fn detect(img: &RgbImage) -> anyhow::Result<Vec<RawFace>> {
                 quality,
                 pts5,
                 landmarks: all,
+                regions,
             });
         }
         Ok(out)

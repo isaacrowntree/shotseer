@@ -166,6 +166,7 @@ impl Nets {
                     quality: None,
                     pts5: Some([pt(0), pt(1), pt(2), pt(3), pt(4)]),
                     landmarks: None,
+                    regions: None,
                 });
             }
         }
@@ -217,6 +218,7 @@ impl Nets {
         let ear_l = (d(385, 380) + d(387, 373)) / (2.0 * d(362, 263)).max(1e-3);
         f.ear = Some([ear_r, ear_l]);
         f.pitch = pitch;
+        f.regions = Some(mesh_regions(&pts));
         let sub: Vec<f32> = BLEND_SUBSET.iter().flat_map(|&k| pts[k]).collect();
         let input = ort::value::TensorRef::from_array_view(([1usize, 146, 2], &sub[..])).map_err(e)?;
         let out = self.blend.run(ort::inputs![input]).map_err(e)?;
@@ -225,6 +227,33 @@ impl Nets {
             f.closed = Some([bs[BLINK_R], bs[BLINK_L]]);
         }
         Ok(true)
+    }
+}
+
+/// MediaPipe Face Mesh's outlines (its `face_mesh_connections` index lists): the face oval, the
+/// eyes and brows (image-left first: the subject's right), the outer lips and a ring round the
+/// lower nose.
+const OVAL: [usize; 36] = [
+    10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132,
+    93, 234, 127, 162, 21, 54, 103, 67, 109,
+];
+const EYE_R: [usize; 16] = [33, 246, 161, 160, 159, 158, 157, 173, 133, 155, 154, 153, 145, 144, 163, 7];
+const EYE_L: [usize; 16] = [362, 398, 384, 385, 386, 387, 388, 466, 263, 249, 390, 373, 374, 380, 381, 382];
+const BROW_R: [usize; 5] = [46, 53, 52, 65, 55];
+const BROW_L: [usize; 5] = [285, 295, 282, 283, 276];
+const LIPS: [usize; 20] = [61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146];
+const NOSE: [usize; 12] = [48, 64, 98, 97, 2, 326, 327, 294, 278, 275, 4, 45];
+
+/// The mesh's outlines as [`super::Regions`].
+fn mesh_regions(p: &[[f32; 2]]) -> super::Regions {
+    let pick = |ix: &[usize]| ix.iter().filter_map(|&i| p.get(i).copied()).collect::<Vec<_>>();
+    super::Regions {
+        contour: pick(&OVAL),
+        closed: true,
+        eyes: [pick(&EYE_R), pick(&EYE_L)],
+        brows: [pick(&BROW_R), pick(&BROW_L)],
+        lips: pick(&LIPS),
+        nose: pick(&NOSE),
     }
 }
 

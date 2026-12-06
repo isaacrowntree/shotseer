@@ -226,6 +226,10 @@ fn vignette(c: vec3<f32>, px: vec2<f32>) -> vec3<f32> {
 }
 @fragment
 fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+  if (u.mode == 2) {
+    // skin::Placed::at: the map at the upright source point under this output pixel.
+    return vec4<f32>(textureSampleLevel(skinTex, samp, srcPos(pos.xy) / u.size, 0.0).rg, 0.0, 1.0);
+  }
   if (u.mode == 1) {
     // The luminance presence works on, one output pixel per texel (texel row j = output row j from the top).
     return packL(lumaOf(toneFrom(lensSample(srcPos(pos.xy)) * u.gain * u.wb, pos.xy, 1.0)));

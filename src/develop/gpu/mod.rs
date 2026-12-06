@@ -42,10 +42,15 @@ pub enum Pass {
     HalDown,
     /// Halation itself (`halation::apply`).
     Hal,
+    /// The Face retouch's grids (`retouch::Grid::new`).
+    RetouchDown,
+    /// The Face retouch itself (`retouch::apply`).
+    Retouch,
 }
 
 impl Pass {
-    pub const ALL: [Pass; 7] = [Pass::Develop, Pass::Down, Pass::Blur, Pass::MistDown, Pass::Mist, Pass::HalDown, Pass::Hal];
+    pub const ALL: [Pass; 9] =
+        [Pass::Develop, Pass::Down, Pass::Blur, Pass::MistDown, Pass::Mist, Pass::HalDown, Pass::Hal, Pass::RetouchDown, Pass::Retouch];
 
     /// Its name in the generated TypeScript.
     pub fn name(self) -> &'static str {
@@ -57,6 +62,8 @@ impl Pass {
             Pass::Mist => "mist",
             Pass::HalDown => "hdown",
             Pass::Hal => "hal",
+            Pass::RetouchDown => "rdown",
+            Pass::Retouch => "retouch",
         }
     }
 }
@@ -64,6 +71,11 @@ impl Pass {
 const COMMON: &str = include_str!("shaders/common.wgsl");
 const GRID: &str = include_str!("shaders/grid.wgsl");
 const CELLS: &str = include_str!("shaders/cells.wgsl");
+const SKIN: &str = include_str!("shaders/skin.wgsl");
+
+/// The Face retouch's grids, in the order its pass binds them: the fine blur's `l·m` and `m`, then the
+/// coarse blur's (`retouch::Grid`).
+pub const RETOUCH_LEVELS: [&str; 4] = ["fa", "fm", "ca", "cm"];
 
 /// The grid sampler for one grid texture (`presence::Level::sample`), named `grid_<tex>`.
 fn grid_fn(tex: &str) -> String {
@@ -105,6 +117,12 @@ pub fn wgsl(pass: Pass) -> String {
         }
         Pass::HalDown => vec![include_str!("shaders/hdown.wgsl").into(), CELLS.into()],
         Pass::Hal => vec![include_str!("shaders/hal.wgsl").into(), grid_fn("hnear"), grid_fn("hfar")],
+        Pass::RetouchDown => vec![include_str!("shaders/rdown.wgsl").into(), SKIN.into()],
+        Pass::Retouch => {
+            let mut v = vec![include_str!("shaders/retouch.wgsl").to_string(), SKIN.into()];
+            v.extend(RETOUCH_LEVELS.iter().map(|l| grid_fn(l)));
+            v
+        }
     };
     for p in parts {
         s.push('\n');
@@ -131,6 +149,10 @@ pub struct Source {
     pub matte: bool,
     /// The HDR gain plane is loaded and the screen shows HDR.
     pub hdr: Option<HdrView>,
+    /// The facial-skin map is loaded (`skin::Wire`): its main face's width as a share of the
+    /// upright photo's long edge.
+    #[serde(default)]
+    pub skin: Option<f32>,
 }
 
 /// An HDR preview: the gain plane's largest code and the screen's headroom (its white over SDR white).
@@ -173,6 +195,9 @@ pub struct Plan {
     pub presence: Vec<Level>,
     pub mist: Option<Effect>,
     pub halation: Option<Effect>,
+    /// The Face retouch (process 6), before Mist: its grids from the developed picture and the skin
+    /// map placed in the output (the develop pass in mode 2), then its pass.
+    pub retouch: Option<Effect>,
 }
 
 fn level(name: &str, what: i32, grid: (u32, u32), radius: f32, out: [u32; 2]) -> Level {
@@ -336,7 +361,31 @@ pub fn uniforms(e: &Edit, src: &Source) -> Plan {
         put("hdrScale", &[hdr_scale]);
         Effect { knee: p.halation_knee, levels, pass }
     });
-    Plan { frame: [fw, fh], out, develop: v, presence, mist, halation }
+    // Process 6's Face retouch, on the developed picture before Mist; only with the skin map loaded.
+    let (ra, re) = ((e.retouch / 100.0).clamp(0.0, 1.0), (e.retouch_eyes / 100.0).clamp(0.0, 1.0));
+    let retouch = src.skin.filter(|_| p.retouch_coarse > 0.0 && (ra > 0.0 || re > 0.0)).map(|face| {
+        let face = super::skin::output_face(face, q, &e.geometry_of(), upright);
+        let (rf, rc) = super::retouch::radii(p, face);
+        let (df, _) = super::retouch::grid_for(out[0], out[1], rf, p.retouch_cells);
+        let (dc, _) = super::retouch::grid_for(out[0], out[1], rc, p.retouch_cells);
+        let levels =
+            vec![level("fa", 0, df, rf, out), level("fm", 1, df, rf, out), level("ca", 0, dc, rc, out), level("cm", 1, dc, rc, out)];
+        let mut pass = Values::new();
+        let mut put = |k: &str, x: &[f32]| {
+            pass.insert(k.to_string(), x.to_vec());
+        };
+        put("fineSz", &[df.0 as f32, df.1 as f32]);
+        put("coarseSz", &[dc.0 as f32, dc.1 as f32]);
+        put("outSize", &[out[0] as f32, out[1] as f32]);
+        put("amount", &[ra]);
+        put("eyes", &[re]);
+        put("fill", &[p.retouch_fill]);
+        put("flatten", &[p.retouch_flatten]);
+        put("core", &[p.retouch_core]);
+        put("hdrScale", &[hdr_scale]);
+        Effect { knee: 0.0, levels, pass }
+    });
+    Plan { frame: [fw, fh], out, develop: v, presence, mist, halation, retouch }
 }
 
 /// The share of an HDR rendition's stops a screen of `headroom` shows (ADR 0029), as gain-map viewers

@@ -2780,6 +2780,21 @@
             "format": "float",
             "type": "number"
           },
+          "retouch": {
+            "description": "Process 6: the Face retouch (ADR 0032), 0…100 each: wrinkles on facial skin softened, and\nunder the eyes. Unset (None): the photo's own retouch is kept.",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "retouch_eyes": {
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "rolloff": {
             "default": 0.0,
             "format": "float",
@@ -8706,6 +8721,21 @@
             "format": "float",
             "type": "number"
           },
+          "retouch": {
+            "description": "Process 6: the Face retouch (ADR 0032), 0…100 each: wrinkles on facial skin softened, and\nunder the eyes. Unset (None): the photo's own retouch is kept.",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "retouch_eyes": {
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "rolloff": {
             "default": 0.0,
             "format": "float",
@@ -9126,6 +9156,21 @@
             "default": 0.0,
             "format": "float",
             "type": "number"
+          },
+          "retouch": {
+            "description": "Process 6: the Face retouch (ADR 0032), 0…100 each: wrinkles on facial skin softened, and\nunder the eyes. Unset (None): the photo's own retouch is kept.",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "retouch_eyes": {
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "rolloff": {
             "default": 0.0,

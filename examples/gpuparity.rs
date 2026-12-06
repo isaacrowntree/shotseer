@@ -5,12 +5,14 @@
 //! take: orientation and quarter turns, dust, the lens, straighten and crop, then tone with the face
 //! keep-outs and the matte placed in the output, as `render_decoded` does). The cases cover every tool
 //! the preview draws: geometry (odd orientations, quarter turns), spots, the lens, process 2's grade with
-//! a mask and a people matte, Pop and Sheen with keep-outs, Mist and Halation, the vignette.
+//! a mask and a people matte, Pop and Sheen with keep-outs, Mist and Halation, the vignette, the Face
+//! retouch through a facial-skin map.
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 use image::{Rgb, RgbImage};
 use shotseer::develop::grade::{Ellipse, Mask, SubjectShape};
 use shotseer::develop::matte::{Matte, OutputMap, Placed};
 use shotseer::develop::people::{LiftRole, PersonRole};
+use shotseer::develop::skin::{self, SkinMap};
 use shotseer::develop::{Edit, geometry, keepout, spots, tone};
 use shotseer::dust::remove::find_heal;
 use shotseer::dust::synth::{Truth, scene};
@@ -28,7 +30,9 @@ fn colourful(w: u32, h: u32, dusty: &RgbImage) -> RgbImage {
         let mut c = [d[0] as f32 * (0.6 + 0.5 * fx), d[1] as f32 * (0.7 + 0.3 * fy), d[2] as f32 * (1.1 - 0.5 * fx)];
         let near = |cx: f32, cy: f32, r: f32| ((fx - cx) * w as f32).hypot((fy - cy) * h as f32) < r;
         if near(0.3, 0.6, 70.0) {
-            c = [200.0, 150.0, 120.0]; // skin
+            // skin, with fine "wrinkles" (the Face retouch's band) and pores
+            let wr = 9.0 * (y as f32 * std::f32::consts::TAU / 7.0).sin() + if (x + y) % 2 == 0 { 4.0 } else { -4.0 };
+            c = [200.0 + wr, 150.0 + wr, 120.0 + wr];
         } else if near(0.55, 0.65, 60.0) {
             c = [150.0, 60.0, 190.0]; // purple
         } else if (0.7..0.95).contains(&fx) && (0.55..0.9).contains(&fy) {
@@ -53,6 +57,24 @@ fn lens() -> Correction {
         })
         .collect();
     Correction { lut, center: [0.52, 0.48], scale: 1.0 }
+}
+
+/// A facial-skin map over the upright photo: the skin disc (the "face", feathered), the under-eye zone
+/// its upper half; the face a fifth of the long edge.
+fn skin_map(aspect: f32) -> SkinMap {
+    let (w, h) = (300u32, (300.0 / aspect).round() as u32);
+    let mut s = vec![0u8; (w * h) as usize];
+    let mut e = vec![0u8; (w * h) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let (u, v) = ((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
+            let r = ((u - 0.3) * aspect).hypot(v - 0.6) / (70.0 / 600.0);
+            let i = (y * w + x) as usize;
+            s[i] = ((1.0 - r).clamp(0.0, 0.25) * 4.0 * 255.0).round() as u8;
+            e[i] = if v < 0.6 { s[i] } else { 0 };
+        }
+    }
+    SkinMap { w, h, skin: s, eyes: e, face: 0.2 }
 }
 
 /// A person matte over the upright photo: a soft figure left of centre, a dark room on the right half,
@@ -81,6 +103,8 @@ struct Case {
     edit: Edit,
     lens: bool,
     matte: bool,
+    /// The facial-skin map is given (the Face retouch's).
+    skin: bool,
     /// 8-bit levels: mean, spot mean, spot max.
     limits: (f32, f32, f32),
 }
@@ -133,6 +157,7 @@ fn main() {
             edit: Edit { spots: sp.clone(), ..Default::default() },
             lens: false,
             matte: false,
+            skin: false,
             limits: (0.6, 0.6, 3.0),
         },
         Case {
@@ -141,6 +166,7 @@ fn main() {
             edit: Edit { spots: sp.clone(), ..Default::default() },
             lens: false,
             matte: false,
+            skin: false,
             limits: (0.6, 0.6, 3.0),
         },
         Case {
@@ -149,6 +175,7 @@ fn main() {
             edit: Edit { spots: sp.clone(), angle: -3.0, exposure: 0.4, contrast: 15.0, ..Default::default() },
             lens: false,
             matte: false,
+            skin: false,
             limits: (2.0, 2.0, 12.0),
         },
         Case {
@@ -165,6 +192,7 @@ fn main() {
             },
             lens: false,
             matte: false,
+            skin: false,
             limits: (2.0, 2.0, 12.0),
         },
         Case {
@@ -173,9 +201,36 @@ fn main() {
             edit: Edit { exposure: -0.2, ..Default::default() },
             lens: true,
             matte: false,
+            skin: false,
             limits: (2.0, 2.0, 12.0),
         },
-        Case { name: "f-grade-mask", orientation: 1, edit: grade.clone(), lens: false, matte: false, limits: (2.0, 2.0, 12.0) },
+        Case {
+            name: "f-grade-mask",
+            orientation: 1,
+            edit: grade.clone(),
+            lens: false,
+            matte: false,
+            skin: false,
+            limits: (2.0, 2.0, 12.0),
+        },
+        Case {
+            name: "n-retouch",
+            orientation: 1,
+            edit: Edit { retouch: 80.0, retouch_eyes: 50.0, exposure: 0.1, ..Default::default() },
+            lens: false,
+            matte: false,
+            skin: true,
+            limits: (2.0, 2.0, 12.0),
+        },
+        Case {
+            name: "o-retouch-cropped-mist",
+            orientation: 1,
+            edit: Edit { retouch: 100.0, mist: 30.0, angle: 2.5, crop: Some([0.1, 0.25, 0.6, 0.7]), ..Default::default() },
+            lens: false,
+            matte: false,
+            skin: true,
+            limits: (2.0, 2.0, 12.0),
+        },
         Case {
             name: "g-people-matte",
             orientation: 1,
@@ -192,6 +247,7 @@ fn main() {
             },
             lens: false,
             matte: true,
+            skin: false,
             limits: (2.0, 2.0, 12.0),
         },
         Case {
@@ -210,6 +266,7 @@ fn main() {
             },
             lens: false,
             matte: false,
+            skin: false,
             limits: (2.0, 2.0, 12.0),
         },
         Case {
@@ -218,6 +275,7 @@ fn main() {
             edit: Edit { mist: 60.0, exposure: 0.2, ..Default::default() },
             lens: false,
             matte: false,
+            skin: false,
             limits: (2.0, 2.0, 12.0),
         },
         Case {
@@ -226,6 +284,7 @@ fn main() {
             edit: Edit { halation: 70.0, ..Default::default() },
             lens: false,
             matte: false,
+            skin: false,
             limits: (2.0, 2.0, 12.0),
         },
         Case {
@@ -243,6 +302,7 @@ fn main() {
             },
             lens: false,
             matte: false,
+            skin: false,
             limits: (2.0, 2.0, 12.0),
         },
         Case {
@@ -251,6 +311,7 @@ fn main() {
             edit: Edit { vignette: 75.0, vignette_round: -70.0, vignette_feather: -40.0, ..Default::default() },
             lens: false,
             matte: false,
+            skin: false,
             limits: (2.0, 2.0, 12.0),
         },
         Case {
@@ -270,6 +331,7 @@ fn main() {
             },
             lens: false,
             matte: false,
+            skin: false,
             limits: (2.5, 2.5, 14.0),
         },
     ];
@@ -289,6 +351,10 @@ fn main() {
             (OutputMap::new(r.quarter, &r.geometry_of(), upright), r.exposure, shotseer::develop::process(r.sanitize().process).knee);
         if let (Some(m), Some(mask)) = (&m, r.mask.as_mut()) {
             mask.matte = Some(Arc::new(Placed { matte: m.clone(), map, exposure, knee }));
+        }
+        let sk = c.skin.then(|| Arc::new(skin_map(upright)));
+        if let Some(s) = &sk {
+            r.skin = Some(Arc::new(skin::Placed::new(s.clone(), r.quarter, &r.geometry_of(), upright)));
         }
         let o = turn(c.orientation, e.quarter % 4);
         let mut img = orient(photo.clone(), o);
@@ -316,9 +382,12 @@ fn main() {
         use base64::Engine as _;
         let matte_wire =
             m.map(|m| serde_json::json!({ "w": m.w, "h": m.h, "data": base64::engine::general_purpose::STANDARD.encode(m.rgb()) }));
+        let skin_wire = sk.map(|s| {
+            serde_json::json!({ "w": s.w, "h": s.h, "data": base64::engine::general_purpose::STANDARD.encode(s.rgb().into_raw()), "face": s.face })
+        });
         let (l_mean, l_spot_mean, l_spot_max) = c.limits;
         let meta = serde_json::json!({ "orientation": c.orientation, "spots_px": spots_px,
-            "lens": c.lens.then_some(&lc), "matte": matte_wire,
+            "lens": c.lens.then_some(&lc), "matte": matte_wire, "skin": skin_wire,
             "limits": { "mean": l_mean, "spotMean": l_spot_mean, "spotMax": l_spot_max } });
         std::fs::write(d.join("case.json"), meta.to_string()).unwrap();
         println!("{}", d.display());
