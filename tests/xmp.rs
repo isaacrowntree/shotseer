@@ -62,7 +62,8 @@ fn write_through_and_the_cli_refresh() {
     let cli = env!("CARGO_BIN_EXE_shotseer");
     let before = snapshot(t.path());
     let o = Command::new(cli).args(["xmp", "--dry-run"]).arg(&lib).output().unwrap();
-    let out = String::from_utf8_lossy(&o.stdout);
+    // Paths are printed the system's way: backslashes on Windows.
+    let out = String::from_utf8_lossy(&o.stdout).replace('\\', "/");
     assert!(o.status.success(), "{out}{}", String::from_utf8_lossy(&o.stderr));
     assert!(out.contains("update  2026/2026-11-21/DSC2.xmp  (flag reject)") && out.contains("skip    2026/2026-11-21/IMG3.HEIC"), "{out}");
     assert_eq!(snapshot(t.path()), before, "the dry run wrote nothing");
