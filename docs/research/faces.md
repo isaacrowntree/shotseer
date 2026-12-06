@@ -331,6 +331,38 @@ UI-dependent items for Stream E/A1 (not in this stream's files): a face close-up
 eye closure, pitch, sharpness, capture quality are in `Face`, cached per photo), a "Looking down" chip
 if wanted (pitch ≥ 20° on a main face), a target-count control, and a scene (near-duplicate) view.
 
+## Eye focus and sunglasses (2026-12-06, a day at the beach)
+
+The owner's report: "Focus missed the eyes" on many sharp photos, most of them behind sunglasses. On
+that day (272 shots, Sony A7 V, sun, sunset and much against the light; Vision engine) the old rule
+(`f4`: Laplacian energy of the eye boxes under 35% of the head's sharpest box) called 71 shots. Looked
+at by eye: 32 had the main subject in sunglasses (a flat lens has no detail, so its energy is tiny), and
+the other 39 were eyes in focus beside a backlit hairline against the sky or an earring's chain:
+energy grows with contrast squared and favours thin lines, so those out-measured crisp eyelashes up to
+a hundredfold (eyes at 0–5% of the head).
+
+What changed (`f5`, cache `cull-v6.json`):
+- **Sharpness by re-blurring** (`faces::Blurred::reblur`, Crété-Roffet et al. 2007): the share of a
+  box's neighbour-to-neighbour steps that a 5-tap blur takes away. Contrast-free, and an edge and a thin
+  line both lose about as much when sharp. Boxes count only with detail above 3× the face's own noise
+  (its flattest box) and 2 grey levels per step; eyes below that aren't judged. Its range is narrower,
+  so `eyes_vs_head` is 0.45: of 129 faces judged that day no open eye in focus measured under 0.56; the
+  two under 0.45 are eyes shut and looking down into the flare (soft lashes), one of them already
+  "eyes closed".
+- **Sunglasses** (`faces::eyewear`, `Face::eyewear`): both eye boxes dark (≤ 0.5 of the skin's luma),
+  flat (spread ≤ 0.12 of it) and colourless (≤ 0.7 of the skin's chroma) against the brightest of nose
+  and cheeks; or, against the light, flatter than any eye (≤ 0.9 luma, ≤ 0.04 spread, ≤ 0.6 chroma, eyes
+  ≥ 30 px apart). 237 faces labelled by eye from eye-band crops: 53 of 84 sunglasses found, none of the
+  153 eyes taken for sunglasses. Missed: lenses glazed white by flare, and close-ups where Vision put
+  the eye points on the nose. Behind sunglasses neither "eyes closed" nor the eyes' focus is judged; the
+  face's own sharpness still is.
+
+After: 2 shots called for the eyes' focus (the soft-lashed shut eyes above, and DSC01923, a man under
+a cap whose eyes really are soft), "eyes closed" 9 → 6 (the three dropped were blinks read off
+sunglasses; the six left are shut eyes). `cargo run --release --example eyefocus -- <day> <copy of the
+old cull-vN.json> [crops dir]` lists the eye verdicts before and after, `SHOTSEER_LOG=debug` adds each
+face's sunglasses and eye-focus numbers.
+
 ## Next
 
 - **Burst evaluation not rerun.** Reuse `taste/evaluate.py`'s protocol on the current `exports.tsv`
