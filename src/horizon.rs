@@ -7,6 +7,11 @@
 //!   lake horizon, a long roofline seen square-on). Its tilt is the camera's roll. A long line that
 //!   is only part of the frame, or two long lines at different tilts (a table and a wall receding),
 //!   are perspective, not roll: not trusted.
+//! - **The sea horizon** (`band_horizon`, docs/research/README.md, third round): a straight step
+//!   between calm sky and the water, found strip by strip and fitted across the frame with RANSAC,
+//!   so a misty low-contrast edge, a person standing across it (left out by Vision's person
+//!   segmentation on a Mac) and the sun's glare only take strips away. The highest well-supported
+//!   such line, not the stronger shoreline or surf below it.
 //! - **Verticals** (walls, door frames, poles): with the camera pitched up or down they converge
 //!   (keystone), so the tilt of any one of them is not the roll. Each vertical's slope is
 //!   `tan b = α + β·x` across the frame (x where it crosses the middle row); the vertical through the
@@ -56,36 +61,177 @@ const SIZE: u32 = 1024;
 /// Level a photo from its file (upright, as the editor shows it). None when it can't be read.
 pub fn level_photo(path: &Path) -> Option<Level> {
     let img = crate::preview::decode(path, SIZE)?;
-    Some(level(&img))
+    Some(diagnose_photo(&img).level)
 }
 
 /// Level an upright image.
 pub fn level(img: &RgbImage) -> Level {
+    diagnose(img, None).level
+}
+
+/// What the detector saw, for `examples/horizon_debug.rs` and the tests. Coordinates are in the
+/// analysis image ([`analysis_image`]).
+#[derive(Debug, Clone)]
+pub struct Diagnosis {
+    pub level: Level,
+    /// Every straight segment found.
+    pub segments: Vec<SegLine>,
+    /// The segments the horizon was read from (segment route).
+    pub horizon_segments: Vec<SegLine>,
+    /// The horizon as `y = a·x + b` (analysis px), when one was found, trusted or not.
+    pub horizon_line: Option<(f32, f32)>,
+    /// Where people are (left out of the horizon), when known.
+    pub person: Option<Mask>,
+    /// Why it answered as it did, in words.
+    pub why: String,
+}
+
+/// A segment's ends and its angle (degrees, + = down to the right).
+#[derive(Debug, Clone, Copy)]
+pub struct SegLine {
+    pub x0: f32,
+    pub y0: f32,
+    pub x1: f32,
+    pub y1: f32,
+    pub ang: f32,
+}
+
+/// A yes/no mask at the analysis size.
+#[derive(Debug, Clone)]
+pub struct Mask {
+    pub w: usize,
+    pub h: usize,
+    pub bits: Vec<bool>,
+}
+
+impl Mask {
+    pub fn get(&self, x: usize, y: usize) -> bool {
+        x < self.w && y < self.h && self.bits[y * self.w + x]
+    }
+}
+
+/// The picture at the size the detector works on.
+pub fn analysis_image(img: &RgbImage) -> RgbImage {
+    let (w, h) = analysis_size(img.width() as usize, img.height() as usize, SIZE);
+    image::imageops::resize(img, w as u32, h as u32, image::imageops::FilterType::Triangle)
+}
+
+/// [`diagnose`] with the people in the picture left out where Vision can find them (macOS).
+pub fn diagnose_photo(img: &RgbImage) -> Diagnosis {
+    #[cfg(target_os = "macos")]
+    {
+        let off = matches!(std::env::var("SHOTSEER_FACES").as_deref(), Ok("onnx") | Ok("off"));
+        if !off
+            && crate::faces::vision::available()
+            && let Ok(Some(m)) = crate::faces::vision::person_matte(img)
+        {
+            return diagnose(img, Some(&m));
+        }
+    }
+    diagnose(img, None)
+}
+
+/// Level an upright image and say what was seen; `people`: a person matte (any size, > 100 = person).
+pub fn diagnose(img: &RgbImage, people: Option<&image::GrayImage>) -> Diagnosis {
     let g = gray(img, SIZE);
+    let person = people.map(|m| person_mask(m, g.w, g.h)).filter(|m| m.bits.iter().any(|&b| b));
     let segs = segments(&g);
     let (w, h) = (g.w as f32, g.h as f32);
     let hz = horizon(&segs, w, h);
+    // SHOTSEER_HORIZON_BANDS=0: the line route alone (as before the band route), for comparisons.
+    let band = if std::env::var("SHOTSEER_HORIZON_BANDS").as_deref() == Ok("0") {
+        BandRead { read: None, line: None, why: "off".into() }
+    } else {
+        band_horizon(img, person.as_ref())
+    };
     let vt = verticals(&segs, w, h);
+    let mut why = vec![format!("lines: {}", hz.why), format!("bands: {}", band.why)];
+    why.push(match vt {
+        Some((t, c)) => format!("verticals: {t:+.2}° at {c:.2}"),
+        None => "verticals: none".into(),
+    });
+    // The horizon from the two routes: the segments (any long straight line) and the bands (a
+    // straight step under calm sky, followed column by column: more precise, and it survives
+    // people, glare and haze). Agreeing, the bands' angle; disagreeing, the surer one, less surely.
+    let (hread, sea, hline) = match (hz.read, band.read) {
+        (Some(s), Some(b)) if (s.0 - b.0).abs() <= 0.5 => {
+            let t = if b.1 >= s.1 { b.0 } else { (s.0 * s.1 + b.0 * b.1) / (s.1 + b.1).max(1e-6) };
+            (Some((t, (s.1.max(b.1) + 0.25 * s.1.min(b.1)).min(1.0))), b.1 >= s.1, if b.1 >= s.1 { band.line } else { hz.line })
+        }
+        // Disagreeing, a sure sea horizon wins: the long line was the surf or the shoreline.
+        (Some(s), Some(b)) if b.1 >= ACT_FROM || b.1 > s.1 => (Some((b.0, b.1 * 0.9)), true, band.line),
+        (Some(s), Some(b)) => (Some((s.0, s.1 * (1.0 - 0.5 * b.1))), false, hz.line),
+        (Some(s), None) => (Some(s), false, hz.line),
+        (None, Some(b)) => (Some(b), true, band.line),
+        (None, None) => (None, false, band.line.or(hz.line)),
+    };
+    let mut d = Diagnosis {
+        level: Level { angle: None, confidence: 0.0, source: LevelSource::None },
+        segments: segs.iter().map(Seg::ends).collect(),
+        horizon_segments: hz.members.iter().map(|&i| segs[i].ends()).collect(),
+        horizon_line: hline,
+        person,
+        why: String::new(),
+    };
     // Each is (tilt in degrees, confidence 0…1). Tilt: the line's angle on screen, + = down to the right.
-    let (tilt, conf, source) = match (hz, vt) {
+    let (tilt, conf, source) = match (hread, vt) {
         (Some(a), Some(b)) if (a.0 - b.0).abs() <= 0.75 => {
             let t = (a.0 * a.1 + b.0 * b.1) / (a.1 + b.1);
             (t, (a.1 + b.1).min(1.0), LevelSource::Both)
         }
+        // A sea horizon outranks verticals it disagrees with (palms, people, masts lean).
+        (Some(a), Some(b)) if sea && a.1 >= b.1 => (a.0, a.1 * 0.85, LevelSource::Horizon),
         // Disagreeing evidence: only a much stronger side may speak, and less surely.
         (Some(a), Some(b)) if a.1 >= 2.0 * b.1 => (a.0, a.1 * 0.6, LevelSource::Horizon),
         (Some(a), Some(b)) if b.1 >= 2.0 * a.1 => (b.0, b.1 * 0.6, LevelSource::Verticals),
-        (Some(_), Some(_)) => (0.0, 0.0, LevelSource::None),
+        (Some(_), Some(_)) => {
+            why.push("horizon and verticals disagree".into());
+            (0.0, 0.0, LevelSource::None)
+        }
         (Some(a), None) => (a.0, a.1, LevelSource::Horizon),
         (None, Some(b)) => (b.0, b.1, LevelSource::Verticals),
         (None, None) => (0.0, 0.0, LevelSource::None),
     };
     if source == LevelSource::None || conf < ACT_FROM || tilt.abs() > MAX_TILT {
-        return Level { angle: None, confidence: conf, source: if conf < ACT_FROM { LevelSource::None } else { source } };
+        if conf >= ACT_FROM && tilt.abs() > MAX_TILT {
+            why.push(format!("{tilt:+.1}° is past {MAX_TILT}°"));
+        } else if source != LevelSource::None {
+            why.push(format!("confidence {conf:.2} under {ACT_FROM}"));
+        }
+        d.level = Level { angle: None, confidence: conf, source: if conf < ACT_FROM { LevelSource::None } else { source } };
+        d.why = why.join("; ");
+        return d;
     }
     // Under a twentieth of a degree is level: nothing to do, but say so.
     let angle = if tilt.abs() < 0.05 { 0.0 } else { -tilt };
-    Level { angle: Some((angle * 100.0).round() / 100.0), confidence: (conf * 100.0).round() / 100.0, source }
+    d.level = Level { angle: Some((angle * 100.0).round() / 100.0), confidence: (conf * 100.0).round() / 100.0, source };
+    d.why = why.join("; ");
+    d
+}
+
+/// A person matte (any size) as a mask at the analysis size, grown a little so the outline's own
+/// edges fall inside it.
+fn person_mask(m: &image::GrayImage, w: usize, h: usize) -> Mask {
+    let r = image::imageops::resize(m, w as u32, h as u32, image::imageops::FilterType::Triangle);
+    let on: Vec<bool> = r.pixels().map(|p| p[0] > 100).collect();
+    let grow = (w.max(h) / 200).max(2) as isize;
+    let mut bits = vec![false; w * h];
+    for y in 0..h as isize {
+        for x in 0..w as isize {
+            if !on[y as usize * w + x as usize] {
+                continue;
+            }
+            for dy in -grow..=grow {
+                for dx in -grow..=grow {
+                    let (nx, ny) = (x + dx, y + dy);
+                    if nx >= 0 && ny >= 0 && (nx as usize) < w && (ny as usize) < h {
+                        bits[ny as usize * w + nx as usize] = true;
+                    }
+                }
+            }
+        }
+    }
+    Mask { w, h, bits }
 }
 
 // ---------- image ----------
@@ -97,10 +243,14 @@ struct Gray {
 }
 
 /// Luminance (0…1, display-referred) at most `max` px on the long edge, area-averaged, lightly smoothed.
+fn analysis_size(iw: usize, ih: usize, max: u32) -> (usize, usize) {
+    let k = (iw.max(ih) as f32 / max as f32).max(1.0);
+    (((iw as f32 / k).round() as usize).clamp(3, iw.max(3)), ((ih as f32 / k).round() as usize).clamp(3, ih.max(3)))
+}
+
 fn gray(img: &RgbImage, max: u32) -> Gray {
     let (iw, ih) = (img.width() as usize, img.height() as usize);
-    let k = (iw.max(ih) as f32 / max as f32).max(1.0);
-    let (w, h) = (((iw as f32 / k).round() as usize).clamp(3, iw.max(3)), ((ih as f32 / k).round() as usize).clamp(3, ih.max(3)));
+    let (w, h) = analysis_size(iw, ih, max);
     let mut sum = vec![0f32; w * h];
     let mut cnt = vec![0f32; w * h];
     let raw = img.as_raw();
@@ -143,6 +293,14 @@ struct Seg {
     len: f32,
     /// Standard error of `ang` (degrees), from the spread of the pixels about the line.
     se: f32,
+}
+
+impl Seg {
+    fn ends(&self) -> SegLine {
+        let (s, c) = self.ang.to_radians().sin_cos();
+        let (hx, hy) = (0.5 * self.len * c, 0.5 * self.len * s);
+        SegLine { x0: self.cx - hx, y0: self.cy - hy, x1: self.cx + hx, y1: self.cy + hy, ang: self.ang }
+    }
 }
 
 /// LSD-style segments: regions of pixels whose edge direction agrees within 22.5°, grown from the
@@ -279,18 +437,34 @@ fn fit_segment(region: &[usize], mag: &[f32], w: usize) -> Option<Seg> {
 
 // ---------- evidence ----------
 
-/// The horizon: the near-horizontal line that runs across most of the frame. (tilt°, confidence)
-fn horizon(segs: &[Seg], w: f32, _h: f32) -> Option<(f32, f32)> {
-    let hs: Vec<&Seg> = segs.iter().filter(|s| s.ang.abs() <= 12.0 && s.len >= 0.04 * w).collect();
+/// What the segment route made of the horizon.
+struct HorizonRead {
+    /// (tilt°, confidence), None when there's no candidate at all.
+    read: Option<(f32, f32)>,
+    /// Indices into the segments of the best line's members.
+    members: Vec<usize>,
+    /// The best line as `y = a·x + b`.
+    line: Option<(f32, f32)>,
+    why: String,
+}
+
+/// Collinear segments: (tilt°, share of the width covered, members, line `(a, b)`).
+type Collinear = (f32, f32, Vec<usize>, (f32, f32));
+
+/// The horizon: the near-horizontal line that runs across most of the frame.
+fn horizon(segs: &[Seg], w: f32, _h: f32) -> HorizonRead {
+    let idx: Vec<usize> = (0..segs.len()).filter(|&i| segs[i].ang.abs() <= 12.0 && segs[i].len >= 0.04 * w).collect();
+    let hs: Vec<&Seg> = idx.iter().map(|&i| &segs[i]).collect();
     if hs.is_empty() {
-        return None;
+        return HorizonRead { read: None, members: vec![], line: None, why: "no near-horizontal segment".into() };
     }
     // Group collinear segments: seeded by the longest, everything within 1.5° and whose ends lie
     // within 2 px (+ 0.3 % of the distance) of the seed's line.
     let mut order: Vec<usize> = (0..hs.len()).collect();
     order.sort_by(|&a, &b| hs[b].len.total_cmp(&hs[a].len));
     let mut taken = vec![false; hs.len()];
-    let mut lines: Vec<(f32, f32, f32)> = vec![]; // (tilt, coverage share, mean y)
+    // (tilt, coverage share, members, line)
+    let mut lines: Vec<Collinear> = vec![];
     for &i in &order {
         if taken[i] {
             continue;
@@ -318,7 +492,6 @@ fn horizon(segs: &[Seg], w: f32, _h: f32) -> Option<(f32, f32)> {
         // Tilt: length- and precision-weighted mean of the members' angles.
         let (mut num, mut den) = (0f32, 0f32);
         let mut spans: Vec<(f32, f32)> = vec![];
-        let mut my = 0f32;
         for &j in &members {
             let t = hs[j];
             let wgt = t.len / (t.se * t.se + 0.01);
@@ -326,7 +499,6 @@ fn horizon(segs: &[Seg], w: f32, _h: f32) -> Option<(f32, f32)> {
             den += wgt;
             let half = 0.5 * t.len * t.ang.to_radians().cos();
             spans.push((t.cx - half, t.cx + half));
-            my += t.cy * t.len;
         }
         spans.sort_by(|a, b| a.0.total_cmp(&b.0));
         let (mut cover, mut end) = (0f32, f32::MIN);
@@ -337,23 +509,348 @@ fn horizon(segs: &[Seg], w: f32, _h: f32) -> Option<(f32, f32)> {
                 end = b;
             }
         }
-        let total: f32 = members.iter().map(|&j| hs[j].len).sum();
-        lines.push((num / den, cover / w, my / total));
+        let tilt = num / den;
+        let a = tilt.to_radians().tan();
+        lines.push((tilt, cover / w, members.iter().map(|&j| idx[j]).collect(), (a, s.cy - a * s.cx)));
     }
     lines.sort_by(|a, b| b.1.total_cmp(&a.1));
-    let best = lines[0];
+    let best = &lines[0];
+    let (members, line) = (best.2.clone(), Some(best.3));
     if best.1 < 0.35 {
-        return None;
+        let why = format!("longest line {:+.2}° covers {:.0}% of the width (needs 35%)", best.0, best.1 * 100.0);
+        return HorizonRead { read: None, members, line, why };
     }
     // Another long line at a different tilt: perspective (tables, walls, kerbs), not roll.
     // A horizon right across the frame outweighs a clearly shorter rival (a shoreline, a wave).
-    let rival =
-        lines[1..].iter().filter(|l| l.1 >= 0.5 * best.1 && (l.0 - best.0).abs() > 0.5 && !(best.1 >= 0.7 && best.1 >= 1.3 * l.1)).count();
+    let rivals: Vec<_> = lines[1..]
+        .iter()
+        .filter(|l| l.1 >= 0.5 * best.1 && (l.0 - best.0).abs() > 0.5 && !(best.1 >= 0.7 && best.1 >= 1.3 * l.1))
+        .collect();
     let mut conf = ((best.1 - 0.35) / 0.35).clamp(0.0, 1.0);
-    if rival > 0 {
+    let mut why = format!("{:+.2}° across {:.0}% of the width", best.0, best.1 * 100.0);
+    if let Some(r) = rivals.first() {
         conf *= 0.4;
+        why += &format!(", rival {:+.2}° across {:.0}%", r.0, r.1 * 100.0);
     }
-    Some((best.0, conf))
+    HorizonRead { read: Some((best.0, conf)), members, line, why }
+}
+
+// ---------- the sea horizon: sky over water ----------
+
+/// Strips across the width the band route reads.
+const STRIPS: usize = 40;
+/// Rows each side of a step (analysis px): wide enough for a horizon softened by a diffusion filter.
+const STEP: usize = 4;
+
+/// A line through two strips' steps and the strips that bear it out.
+#[derive(Clone, Copy)]
+struct Fit {
+    n: usize,
+    s: f32,
+    a: f32,
+    b: f32,
+    e: (f32, f32),
+    set: u64,
+}
+
+/// What the band route made of the horizon.
+struct BandRead {
+    /// (tilt°, confidence)
+    read: Option<(f32, f32)>,
+    /// `y = a·x + b` (analysis px), trusted or not.
+    line: Option<(f32, f32)>,
+    why: String,
+}
+
+/// One strip's possible horizon: where (y, sub-pixel), its step in brightness and colour.
+#[derive(Clone, Copy)]
+struct Cand {
+    y: f32,
+    dl: f32,
+    dc: f32,
+    s: f32,
+}
+
+/// Brightness and colour (blue against red) of the analysis image, people left out (NaN).
+fn planes(img: &RgbImage, person: Option<&Mask>) -> (usize, usize, Vec<f32>, Vec<f32>) {
+    let small = analysis_image(img);
+    let (w, h) = (small.width() as usize, small.height() as usize);
+    let (mut l, mut c) = (vec![0f32; w * h], vec![0f32; w * h]);
+    for (i, p) in small.pixels().enumerate() {
+        if person.is_some_and(|m| m.w == w && m.h == h && m.bits[i]) {
+            (l[i], c[i]) = (f32::NAN, f32::NAN);
+            continue;
+        }
+        let [r, g, b] = p.0.map(|v| v as f32 / 255.0);
+        l[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+        c[i] = 0.5 * (b - r);
+    }
+    (w, h, l, c)
+}
+
+/// Column profile: the mean of each row over columns `x0..x1`, NaN where under half is left.
+fn profile(p: &[f32], w: usize, h: usize, x0: usize, x1: usize) -> Vec<f32> {
+    (0..h)
+        .map(|y| {
+            let (mut s, mut n) = (0f32, 0usize);
+            for v in &p[y * w + x0..y * w + x1] {
+                if !v.is_nan() {
+                    s += v;
+                    n += 1;
+                }
+            }
+            if 2 * n >= x1 - x0 { s / n as f32 } else { f32::NAN }
+        })
+        .collect()
+}
+
+/// The step across row `y` of a profile: the mean of `k` rows below less the mean of `k` above
+/// (NaN when any is unknown).
+fn step(p: &[f32], y: usize, k: usize) -> f32 {
+    if y < k || y + k >= p.len() {
+        return f32::NAN;
+    }
+    let below: f32 = p[y + 1..=y + k].iter().sum();
+    let above: f32 = p[y - k..y].iter().sum();
+    (below - above) / k as f32
+}
+
+/// Where along a profile the picture steps from one band to another with calm above it (sky):
+/// the strongest few, strongest first.
+fn strip_candidates(pl: &[f32], pc: &[f32], h: usize) -> Vec<Cand> {
+    let st: Vec<(f32, f32, f32)> = (0..h)
+        .map(|y| {
+            let (dl, dc) = (step(pl, y, STEP), step(pc, y, STEP));
+            (dl, dc, (dl * dl + dc * dc).sqrt())
+        })
+        .collect();
+    // How busy the picture is just above each row: the largest small-scale step there.
+    let fine: Vec<f32> = (0..h)
+        .map(|y| {
+            let (a, b) = (step(pl, y, 2), step(pc, y, 2));
+            (a * a + b * b).sqrt()
+        })
+        .collect();
+    let calm_rows = (h as f32 * 0.1) as usize;
+    let mut out: Vec<Cand> = vec![];
+    // Below a whole band of sky: the top band of a stripy picture (tiles, blinds) has calm above it
+    // only because the frame ends there.
+    for y in calm_rows.max(STEP)..h.saturating_sub(STEP) {
+        let s = st[y].2;
+        // A visible step (≈1.5 grey levels), and the peak of its neighbourhood.
+        if s.is_nan() || s < 0.006 || (y - STEP..=y + STEP).any(|j| j != y && st[j].2 > s) {
+            continue;
+        }
+        // Sky above: nothing in the band above steps by more than a third as much.
+        let top = y.saturating_sub(calm_rows);
+        let (mut busy, mut seen) = (0f32, 0usize);
+        for f in &fine[top..y.saturating_sub(STEP + 2).max(top)] {
+            if !f.is_nan() {
+                busy = busy.max(*f);
+                seen += 1;
+            }
+        }
+        if seen < calm_rows / 3 || busy > 0.35 * s {
+            continue;
+        }
+        // Sub-pixel: the parabola through the peak and its neighbours.
+        let (a, b, c) = (st[y - 1].2, s, st[y + 1].2);
+        let den = a - 2.0 * b + c;
+        let off = if den.abs() > 1e-9 && !a.is_nan() && !c.is_nan() { (0.5 * (a - c) / den).clamp(-0.5, 0.5) } else { 0.0 };
+        // The step lies between row y and y + 1.
+        out.push(Cand { y: y as f32 + 0.5 + off, dl: st[y].0, dc: st[y].1, s });
+    }
+    out.sort_by(|a, b| b.s.total_cmp(&a.s));
+    out.truncate(5);
+    out
+}
+
+/// Whether two steps are the same kind (brighter or darker, bluer or redder): cosine ≥ 0.7.
+fn alike(a: (f32, f32), b: (f32, f32)) -> bool {
+    let n = (a.0 * a.0 + a.1 * a.1).sqrt() * (b.0 * b.0 + b.1 * b.1).sqrt();
+    n > 0.0 && (a.0 * b.0 + a.1 * b.1) / n >= 0.7
+}
+
+/// The sea horizon: one straight step between calm sky and the water, found strip by strip down the
+/// frame and fitted across it with RANSAC, so a person standing across it, the sun's glare on it,
+/// a misty low-contrast edge or a vignette only take strips away.
+fn band_horizon(img: &RgbImage, person: Option<&Mask>) -> BandRead {
+    let none = |why: &str| BandRead { read: None, line: None, why: why.into() };
+    let (w, h, l, c) = planes(img, person);
+    if w < STRIPS * 4 || h < 40 {
+        return none("too small");
+    }
+    let sw = w as f32 / STRIPS as f32;
+    let strips: Vec<(f32, Vec<Cand>)> = (0..STRIPS)
+        .map(|i| {
+            let (x0, x1) = ((i as f32 * sw) as usize, (((i + 1) as f32 * sw) as usize).min(w));
+            let (pl, pc) = (profile(&l, w, h, x0, x1), profile(&c, w, h, x0, x1));
+            ((x0 + x1) as f32 / 2.0, strip_candidates(&pl, &pc, h))
+        })
+        .collect();
+    let max_slope = (MAX_TILT + 2.0).to_radians().tan();
+    let tol = 2.5; // px: a strip's step sits on the line at the strip's middle, give or take noise
+    // Support of a line: the strips with a like step on it. (count, strength, which strips)
+    let support = |a: f32, b: f32, e: (f32, f32)| {
+        let (mut n, mut s, mut set) = (0usize, 0f32, 0u64);
+        for (i, (x, cs)) in strips.iter().enumerate() {
+            if let Some(k) = cs.iter().find(|k| (k.y - (a * x + b)).abs() <= tol && alike((k.dl, k.dc), e)) {
+                n += 1;
+                s += k.s;
+                set |= 1 << i;
+            }
+        }
+        (n, s, set)
+    };
+    // Every pair of candidates from strips at least a quarter of the width apart.
+    let mut lines: Vec<Fit> = vec![];
+    for i in 0..STRIPS {
+        for j in i + STRIPS / 4..STRIPS {
+            for p in &strips[i].1 {
+                for q in &strips[j].1 {
+                    let e = (p.dl + q.dl, p.dc + q.dc);
+                    if !alike((p.dl, p.dc), (q.dl, q.dc)) {
+                        continue;
+                    }
+                    let a = (q.y - p.y) / (strips[j].0 - strips[i].0);
+                    if a.abs() > max_slope {
+                        continue;
+                    }
+                    let b = p.y - a * strips[i].0;
+                    let (n, s, set) = support(a, b, e);
+                    lines.push(Fit { n, s, a, b, e, set });
+                }
+            }
+        }
+    }
+    if lines.is_empty() {
+        return none("no step from calm sky runs across the frame");
+    }
+    lines.sort_by(|x, y| y.n.cmp(&x.n).then(y.s.total_cmp(&x.s)));
+    // The sea horizon is the highest of the well-supported lines: below it come the surf, the
+    // shoreline and a pool's edge, often stronger steps (bright water on dark sand) but not level.
+    let mid = |l: &Fit| l.a * w as f32 / 2.0 + l.b;
+    let strong = (lines[0].n / 2).max(10);
+    let top = lines.iter().filter(|l| l.n >= strong).map(mid).fold(f32::MAX, f32::min);
+    let pick = lines.iter().position(|l| l.n >= strong && mid(l) <= top + 4.0).unwrap_or(0);
+    let Fit { n: n0, a: a0, b: b0, e: e0, .. } = lines[pick];
+    // Refine column by column near the line: the strongest like step within 3 px, sub-pixel.
+    let en = (e0.0 * e0.0 + e0.1 * e0.1).sqrt();
+    let (ul, uc) = (e0.0 / en, e0.1 / en);
+    let mut pts: Vec<(f32, f32, f32)> = vec![]; // (x, y, weight)
+    let mut strengths = vec![];
+    // Columns where the line can't be seen: behind a person, in the sun's blown glare, off the frame.
+    let (mut sampled, mut hidden) = (0usize, 0usize);
+    for x in (2..w - 2).step_by(2) {
+        sampled += 1;
+        let yp = a0 * x as f32 + b0;
+        let (pl, pc) = (column(&l, w, h, x, yp), column(&c, w, h, x, yp));
+        let Some((pl, pc, y0)) = pl.zip(pc).map(|((pl, y0), (pc, _))| (pl, pc, y0)) else {
+            hidden += 1;
+            continue;
+        };
+        if pl.iter().any(|v| v.is_nan() || *v > 0.96) {
+            hidden += 1;
+            continue;
+        }
+        let proj: Vec<f32> = (0..pl.len()).map(|i| ul * step(&pl, i, STEP) + uc * step(&pc, i, STEP)).collect();
+        let mid = (yp - y0 as f32) as isize;
+        let mut best: Option<(usize, f32)> = None;
+        for i in (mid - 3).max(1)..=(mid + 3).min(proj.len() as isize - 2) {
+            let v = proj[i as usize];
+            if !v.is_nan() && v > 0.0 && best.is_none_or(|b| v > b.1) {
+                best = Some((i as usize, v));
+            }
+        }
+        let Some((i, v)) = best else { continue };
+        let (pa, pb) = (proj[i - 1], proj[i + 1]);
+        let den = pa - 2.0 * v + pb;
+        let off = if den.abs() > 1e-9 && !pa.is_nan() && !pb.is_nan() { (0.5 * (pa - pb) / den).clamp(-0.5, 0.5) } else { 0.0 };
+        pts.push((x as f32, y0 as f32 + i as f32 + 0.5 + off, v));
+        strengths.push(v);
+    }
+    if pts.len() < 8 {
+        return none("the line it found can't be followed column by column");
+    }
+    strengths.sort_by(f32::total_cmp);
+    let med = strengths[strengths.len() / 2];
+    pts.retain(|p| p.2 >= 0.4 * med);
+    // Robust fit: Tukey's biweight, 1.5 px.
+    let (mut a, mut b) = (a0, b0);
+    let mut wts = vec![1f32; pts.len()];
+    for _ in 0..6 {
+        let (mut s0, mut sx, mut sy, mut sxx, mut sxy) = (0f64, 0f64, 0f64, 0f64, 0f64);
+        for (p, &wt) in pts.iter().zip(&wts) {
+            let (x, y, wt) = (p.0 as f64, p.1 as f64, wt as f64);
+            s0 += wt;
+            sx += wt * x;
+            sy += wt * y;
+            sxx += wt * x * x;
+            sxy += wt * x * y;
+        }
+        let det = s0 * sxx - sx * sx;
+        if det.abs() < 1e-9 {
+            break;
+        }
+        a = ((s0 * sxy - sx * sy) / det) as f32;
+        b = ((sxx * sy - sx * sxy) / det) as f32;
+        for (p, wt) in pts.iter().zip(wts.iter_mut()) {
+            let r = (p.1 - (a * p.0 + b)) / 1.5;
+            *wt = if r.abs() < 1.0 { (1.0 - r * r).powi(2) } else { 0.0 };
+        }
+    }
+    let inl: Vec<&(f32, f32, f32)> = pts.iter().zip(&wts).filter(|(_, wt)| **wt > 0.0).map(|(p, _)| p).collect();
+    let tilt = a.atan().to_degrees();
+    let line = Some((a, b));
+    if inl.len() < 8 {
+        return BandRead { read: None, line, why: "the line doesn't hold column by column".into() };
+    }
+    let rms = (inl.iter().map(|p| (p.1 - (a * p.0 + b)).powi(2)).sum::<f32>() / inl.len() as f32).sqrt();
+    // How much of the width the horizon was seen across, and from where to where.
+    let cover = inl.len() as f32 / (sampled - hidden).max(1) as f32;
+    let lo = inl.iter().map(|p| p.0).fold(f32::MAX, f32::min);
+    let hi = inl.iter().map(|p| p.0).fold(f32::MIN, f32::max);
+    // The stretch it was seen along. (Counting hidden columns beyond it as seen let photo booths and
+    // crowds through on the owner's frames.)
+    let extent = (hi - lo) / w as f32;
+    // Seen in at least ten strips, across a good part of the width, and straight.
+    let mut conf = ((cover - 0.25) / 0.3).clamp(0.0, 1.0) * ((1.6 - rms) / 0.8).clamp(0.0, 1.0) * ((n0 as f32 - 8.0) / 6.0).clamp(0.0, 1.0);
+    let mut why = format!(
+        "sea horizon {tilt:+.2}° in {n0}/{STRIPS} strips, seen in {:.0}% of the columns where it isn't hidden ({:.0}% hidden; from {:.0}% to {:.0}%), {rms:.2} px off the line",
+        cover * 100.0,
+        hidden as f32 / sampled as f32 * 100.0,
+        lo / w as f32 * 100.0,
+        hi / w as f32 * 100.0
+    );
+    if extent < 0.6 {
+        conf = 0.0;
+        why += ", too short a stretch";
+    }
+    // Another line at another tilt that crosses it in the frame, well supported by strips of its
+    // own: two contradicting horizons. (A shoreline below at another tilt is just a beach.)
+    let (_, _, mine) = support(a, b, e0);
+    if let Some(r) = lines.iter().find(|r| {
+        let rt = r.a.atan().to_degrees();
+        let (left, right) = (r.b - b, (r.a - a) * w as f32 + r.b - b);
+        let own = (r.set & !mine).count_ones() as f32;
+        (rt - tilt).abs() > 0.5 && left * right <= 0.0 && own >= (0.5 * n0 as f32).max(8.0)
+    }) {
+        conf *= 0.5;
+        why += &format!(", rival {:+.2}° in {} strips", r.a.atan().to_degrees(), r.n);
+    }
+    BandRead { read: Some((tilt, conf)), line, why }
+}
+
+/// The column at `x` (5 px wide) from 8 px above `y` to 8 px below, and its first row; None at the
+/// frame's edge.
+fn column(p: &[f32], w: usize, h: usize, x: usize, y: f32) -> Option<(Vec<f32>, usize)> {
+    let y0 = (y as isize - 3 - STEP as isize - 1).max(0) as usize;
+    let y1 = ((y as isize + 4 + STEP as isize + 1) as usize).min(h);
+    if y1 <= y0 + 2 * STEP + 2 {
+        return None;
+    }
+    let (x0, x1) = (x.saturating_sub(2), (x + 3).min(w));
+    Some((profile(&p[y0 * w..y1 * w], w, y1 - y0, x0, x1), y0))
 }
 
 /// Roll from the verticals through the centre, allowing for keystone. (tilt°, confidence)
@@ -539,5 +1036,113 @@ mod tests {
             }
         }
         assert_eq!(level(&img).angle, None);
+    }
+
+    /// A golden-hour beach as the owner shoots it: a sea horizon tilted by `t`°, at `at` of the
+    /// height, with a person standing across it, the sun's glare sitting on it, a diffusion
+    /// filter's haze (low contrast, a soft edge, bloom) and a vignette. Also the person's matte.
+    fn beach(t: f32, w: u32, h: u32, at: f32, seed: u64) -> (RgbImage, image::GrayImage) {
+        let mut rng = seed.wrapping_mul(0x9E3779B97F4A7C15) | 1;
+        let mut noise = move || {
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            (rng % 1000) as f32 / 1000.0 - 0.5
+        };
+        let tn = t.to_radians().tan();
+        let (fw, fh) = (w as f32, h as f32);
+        // The person: a body from below the frame up past the horizon, a head on top.
+        let (px, pw) = (fw * 0.42, fw * 0.14);
+        let (top, head) = (fh * at - fh * 0.25, fh * 0.07);
+        let person = |x: f32, y: f32| {
+            let body = (x - px).abs() < pw / 2.0 && y > top + head;
+            let (dx, dy) = ((x - px) / (head * 0.8), (y - top) / head);
+            body || dx * dx + dy * dy <= 1.0
+        };
+        // The sun on the horizon, right of the person.
+        let (sx, sy) = (fw * 0.68, fh * at + (fw * 0.68 - fw / 2.0) * tn - fh * 0.02);
+        let mut img = RgbImage::from_fn(w, h, |x, y| {
+            let (xf, yf) = (x as f32 + 0.5, y as f32 + 0.5);
+            let hy = fh * at + (xf - fw / 2.0) * tn;
+            let a = ((yf - hy) + 0.5).clamp(0.0, 1.0);
+            let f = yf / fh;
+            // Hazy evening sky over a sea only a little darker, waves as noise.
+            let sky = [205.0 - 30.0 * f, 175.0 - 20.0 * f, 150.0];
+            let n = 14.0 * noise();
+            let sea = [176.0 + n, 150.0 + n, 128.0 + n];
+            let mut c: [f32; 3] = std::array::from_fn(|i| sky[i] * (1.0 - a) + sea[i] * a);
+            if person(xf, yf) {
+                c = [40.0, 32.0, 30.0];
+            }
+            // Glare: a blown disc and a wide bloom.
+            let d = ((xf - sx).powi(2) + (yf - sy).powi(2)).sqrt() / fw;
+            let g = 255.0 * (-(d / 0.05).powi(2)).exp() + 60.0 * (-(d / 0.18).powi(2)).exp();
+            // Vignette: the corners a stop down.
+            let r2 = ((xf / fw - 0.5).powi(2) + (yf / fh - 0.5).powi(2)) / 0.5;
+            let v = 1.0 - 0.5 * r2;
+            Rgb(c.map(|c| ((c + g) * v).clamp(0.0, 255.0) as u8))
+        });
+        // The filter's softness: the edge spread over several pixels.
+        img = image::imageops::blur(&img, fw / 700.0);
+        let matte = image::GrayImage::from_fn(w, h, |x, y| image::Luma([if person(x as f32 + 0.5, y as f32 + 0.5) { 255 } else { 0 }]));
+        (img, matte)
+    }
+
+    /// The owner's beach frames: a person across the horizon, glare, haze, a vignette, small and
+    /// larger tilts, landscape and portrait; with and without the person's matte.
+    #[test]
+    fn levels_a_hazy_beach_horizon_behind_a_person() {
+        for (i, t) in [-5.0f32, -2.0, -0.5, 0.5, 1.5, 3.0, 5.0].into_iter().enumerate() {
+            for (w, h, at) in [(1200u32, 800u32, 0.45f32), (800, 1200, 0.55)] {
+                let (img, matte) = beach(t, w, h, at, i as u64 + 11);
+                for m in [None, Some(&matte)] {
+                    let d = diagnose(&img, m);
+                    let a = d.level.angle.unwrap_or_else(|| panic!("tilt {t} {w}x{h} matte {}: {}", m.is_some(), d.why));
+                    assert!((a + t).abs() <= 0.15, "tilt {t} {w}x{h}: got {a} ({})", d.why);
+                }
+            }
+        }
+    }
+
+    /// The old route alone refuses a hazy horizon (that was the bug), the band route finds it.
+    #[test]
+    fn a_hazy_horizon_is_found_by_its_bands() {
+        let (img, _) = beach(1.2, 1200, 800, 0.45, 5);
+        let g = gray(&img, SIZE);
+        let segs = segments(&g);
+        let band = band_horizon(&img, None);
+        let (t, c) = band.read.unwrap_or_else(|| panic!("{}", band.why));
+        assert!((t - 1.2).abs() <= 0.1 && c >= ACT_FROM, "{}", band.why);
+        let old = horizon(&segs, g.w as f32, g.h as f32);
+        assert!(old.read.is_none_or(|r| r.1 < ACT_FROM), "the line route alone: {}", old.why);
+    }
+
+    /// A beach: the shoreline below (bright water on dark sand, a much stronger edge, and not
+    /// level) must not win over the faint sea horizon above it.
+    #[test]
+    fn the_horizon_not_the_shoreline() {
+        for t in [-1.0f32, 0.6, 2.5] {
+            let (mut img, _) = beach(t, 1200, 800, 0.4, 3);
+            let s = (t + 1.8).to_radians().tan();
+            for (x, y, p) in img.enumerate_pixels_mut() {
+                if y as f32 > 800.0 * 0.62 + (x as f32 - 600.0) * s {
+                    *p = Rgb([45, 38, 34]);
+                }
+            }
+            let d = diagnose(&img, None);
+            let a = d.level.angle.unwrap_or_else(|| panic!("tilt {t}: {}", d.why));
+            assert!((a + t).abs() <= 0.15, "tilt {t}: got {a} ({})", d.why);
+        }
+    }
+
+    /// Regularly repeating horizontal edges (tiles, a brick wall) aren't a sky over the sea.
+    #[test]
+    fn repeating_edges_are_not_a_sea_horizon() {
+        let img = RgbImage::from_fn(1200, 800, |x, y| {
+            let v = if (y / 60) % 2 == 0 { 150 } else { 120 } + ((x / 7) % 2) as u8 * 6;
+            Rgb([v, v, v])
+        });
+        let b = band_horizon(&img, None);
+        assert!(b.read.is_none_or(|r| r.1 < ACT_FROM), "{}", b.why);
     }
 }
