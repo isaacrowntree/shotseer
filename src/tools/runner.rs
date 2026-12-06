@@ -148,13 +148,16 @@ fn command(tool: &Tool, args: &[String]) -> Result<Command> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        // Its own process group, so Ctrl-Break reaches the tool and not us; no console window when
-        // we have none (the app).
+        // Its own process group, so Ctrl-Break reaches the tool and not us. With a console of our own
+        // (the CLI, even one with no window, as under CI, a scheduler or an agent) the tool shares it,
+        // so Ctrl-Break sent to its group reaches it; with none (the app) it gets its own, windowless.
+        // A console's window is no test: a windowless console has none, and the tool then got a console
+        // of its own that our Ctrl-Break never reached.
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        // SAFETY: GetConsoleWindow takes no arguments and only reads process state.
-        let console = unsafe { windows_sys::Win32::System::Console::GetConsoleWindow() };
-        c.creation_flags(CREATE_NEW_PROCESS_GROUP | if console.is_null() { CREATE_NO_WINDOW } else { 0 });
+        // SAFETY: GetConsoleCP takes no arguments and only reads process state (0: no console).
+        let has_console = unsafe { windows_sys::Win32::System::Console::GetConsoleCP() } != 0;
+        c.creation_flags(CREATE_NEW_PROCESS_GROUP | if has_console { 0 } else { CREATE_NO_WINDOW });
     }
     Ok(c)
 }
