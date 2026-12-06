@@ -379,6 +379,8 @@ fn shortcuts(check: bool) -> Result<()> {
         run(Command::new(&node).current_dir(&fe).arg("scripts/cull-test.mjs"))?;
         run(Command::new(&node).current_dir(&fe).arg("scripts/messages-test.mjs"))?;
         run(Command::new(&node).current_dir(&fe).arg("scripts/histogram-test.mjs"))?;
+        // Grid tiles' lane, rung and retries (the owner's blank tiles).
+        run(Command::new(&node).current_dir(&fe).arg("scripts/thumbs-test.mjs"))?;
         // Stream PHONE (named hunk): the phone library page's logic.
         run(Command::new(&node).current_dir(&fe).arg("scripts/phone-test.mjs"))?;
     }

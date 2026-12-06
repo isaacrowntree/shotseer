@@ -19,6 +19,7 @@
   import { marks as markStore } from "../lib/marks.svelte";
   import { commands, COPY_TOOLS, SLIDERS, type LensReport, type Step_Serialize, type Tool as CopyTool, type ToolMade } from "../lib/bindings";
   import { developedUrl, gainUrl, thumbUrl } from "../lib/api";
+  import { tileRung as gridRung } from "../lib/thumbsrc";
   import { preload, stampOf } from "../lib/editstamps.svelte"; // stream D2: previews show the edit
   import { FLAG_WORDS, LABEL_COLORS, fmtBytes, fmtN, kbd, plural, stars, store } from "../lib/format";
   import { flushSync, onMount, tick, untrack } from "svelte";
@@ -986,7 +987,7 @@
   // edit at full size (the same geometry as the fit view, so fractions carry over), on the fit
   // picture until it has loaded.
   /** The grid's rung for an edited tile (Tile.svelte), so the loupe opens on the picture already loaded. */
-  const tileRung = () => app.tile * (typeof devicePixelRatio === "number" ? devicePixelRatio : 1) > 520 ? 1280 : 400;
+  const tileRung = () => gridRung(app.tile, typeof devicePixelRatio === "number" ? devicePixelRatio : 1);
   /** The 2560 px picture as it looks: edited when it has an edit. */
   /** A merged set (HDR, NR) unedited: the merge, never its top frame's camera picture. */
   const lookUrl = (s: Shot, st: string | null) => s.kind === "video" ? thumbUrl(s.thumb, 2560) : !st && isMerged(s) ? developedUrl(s.view, 2560) : thumbUrl(s.view, 2560, undefined, 0, st);
@@ -1766,7 +1767,7 @@
     onpointerdowncapture={devDown} onpointermovecapture={devMove} onpointerup={devUp} onpointercancel={devUp}>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (click to zoom; Z and Space zoom by keyboard) -->
     {#if shot.kind === "video"}
-      {#key shot.view}<VideoPlayer path={shot.view} poster={thumbUrl(shot.thumb, 1280)} start={moments.get(shot.view) ?? 0} />{/key}
+      {#key shot.view}<VideoPlayer path={shot.view} poster={thumbUrl(shot.thumb, 1280, "view")} start={moments.get(shot.view) ?? 0} />{/key}
     {:else}
     <img id="viewer-img" alt={shot.name} class:under={gpu} style={developing ? zoomStyle : imgZoomStyle} src={imgSrc} data-edited={/[?&]e=/.test(imgSrc) ? "" : undefined} data-zoom={zoomed && !developing ? zk : undefined}
       draggable={!developing && !zoomed} ondragstart={(e) => dragOut(e, shot, [shot])} bind:this={img} onclick={(e) => { if (developing) devClick(e); else zoom(e); }} onload={shownLoaded} oncontextmenu={photoMenu} />

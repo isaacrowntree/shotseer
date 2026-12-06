@@ -34,14 +34,16 @@ pub enum Class {
 }
 
 impl Class {
-    /// From the URL's `p=` (`view`, `pre`, `grid`), else by size: 1280 px and up is a loupe picture.
+    /// From the URL's `p=` (`view`, `pre`, `grid`, `edit`), else by size: above 1280 px is a loupe picture.
+    /// 1280 itself is a grid rung (large tiles, every tile on a Retina screen): read as the loupe's, a
+    /// screenful of tiles overflowed its 4 places and all but four were cancelled.
     pub fn from_request(p: Option<&str>, w: u32) -> Class {
         match p {
             Some("view") => Class::View,
             Some("pre") => Class::Prefetch,
             Some("grid") => Class::Grid,
             Some("edit") => Class::Edited,
-            _ if w >= 1280 => Class::View,
+            _ if w > 1280 => Class::View,
             _ => Class::Grid,
         }
     }
@@ -937,6 +939,23 @@ mod tests {
         assert_eq!(rung_for(600), Rung::Px(1280));
         assert_eq!(rung_for(2560), Rung::Px(2560));
         assert_eq!(rung_for(8192), Rung::Full);
+    }
+
+    /// The owner's report "photos in the grid stay invisible unless opened": on a Retina screen every grid
+    /// tile asks for the 1280 rung. Read as a loupe picture by its size, a screenful of tiles went into the
+    /// loupe's lane (4 places), so all but the newest four were answered 503; the tile's three retries met
+    /// the same fate and it was left showing a broken image. A 1280 request without `p=` is a grid tile's.
+    #[test]
+    fn a_retina_grid_of_1280_tiles_is_never_pushed_out() {
+        assert_eq!(Class::from_request(None, 1280), Class::Grid, "1280 is a grid rung");
+        assert_eq!(Class::from_request(Some("grid"), 1280), Class::Grid);
+        assert_eq!(Class::from_request(None, 1281), Class::View, "above it only the loupe asks");
+        let q = Queue::<u32>::new(LANE_CAPS);
+        let mut dropped = vec![];
+        for i in 0..60 {
+            dropped.extend(q.push(Class::from_request(None, 1280), format!("/lib/2026-12-06/DSC{i:05}.ARW").into(), i));
+        }
+        assert!(dropped.is_empty(), "a screenful of tiles all wait their turn, none cancelled: {dropped:?}");
     }
 
     fn photo(dir: &Path, name: &str, seed: u8) -> PathBuf {
