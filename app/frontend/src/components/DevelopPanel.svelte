@@ -17,6 +17,7 @@
     onauto, autoBusy = false, lensNote = null, before, onbefore, history = [], onhistory, oncopy, onpaste, pasteCount = 0, canPaste = false, sizeNote = null,
     origin = null,
     spotTool = false, spotsShown = true, brush = 0.012, handCount = 0, spotSelected = false, onspottool, onspotsshown, ondeletespot,
+    dustCount = 0, dustBusy = false, dustViz = false, canVisualize = true, ondust, ondustviz,
     suggestion = null, showSuggestion = false, onsuggestion, onapplysuggestion, ondismisssuggestion, subjectTool = false, subjectCount = 0, onsubjecttool,
     looks = null, top, merge = null,
   }: {
@@ -35,6 +36,9 @@
     /** Stream DUST2 (J5-11): the Spot tool, its circles shown, the next spot's size, the hand spots. */
     spotTool?: boolean; spotsShown?: boolean; brush?: number; handCount?: number; spotSelected?: boolean;
     onspottool: () => void; onspotsshown: () => void; ondeletespot: () => void;
+    /** Stream DUST (ADR 0007): sensor dust found and healed automatically ("Find dust spots" replaces only
+     *  these spots), Visualize spots (the high-contrast view that shows dust; needs the GPU preview). */
+    dustCount?: number; dustBusy?: boolean; dustViz?: boolean; canVisualize?: boolean; ondust: () => void; ondustviz: () => void;
     /** Stream AIEDIT: the photo's suggested edit (an agent's or `--auto`'s), shown with Y, applied with Shift+Y. */
     suggestion?: SuggestionView | null; showSuggestion?: boolean; onsuggestion: () => void; onapplysuggestion: () => void; ondismisssuggestion: () => void;
     /** Stream AIEDIT: subjects marked by hand (they win over detected faces for suggestions). */
@@ -176,10 +180,19 @@
   </section>
   <!-- Stream DUST2 (J5-11): spots placed by hand. -->
   <section class="spots-panel" id="develop-spots">
-    <div class="head"><h3>Spots</h3>
+    <div class="head"><h3>Spots &amp; dust</h3>
       <button class="btn small" type="button" id="develop-spot-tool" aria-pressed={spotTool} onclick={onspottool}
         title="Click a speck on the photo to take it out; drag a spot to move it, its dashed source to heal from elsewhere">Spot tool <kbd>{kbd("spot-tool")}</kbd></button>
     </div>
+    <!-- Stream DUST (ADR 0007): the automatic half, beside the Spot tool where Lightroom keeps it (it used to
+         sit in the header and was the first thing folded into More, so it couldn't be found). -->
+    <div class="croprow">
+      <button class="btn small" type="button" id="dust-remove" disabled={dustBusy} onclick={ondust}
+        title="Find sensor dust on this photo (specks in the same place on your other photos from this camera and day) and heal it; one undo step">{dustBusy ? "Finding dust…" : "Find dust spots"} <kbd>{kbd("find-dust")}</kbd></button>
+      {#if canVisualize}<button class="btn small" type="button" id="dust-visualize" aria-pressed={dustViz} onclick={ondustviz}
+        title="A high-contrast view of the photo in which dust stands out, the specks found ringed">Visualize spots <kbd>{kbd("dust-visualize")}</kbd></button>{/if}
+    </div>
+    <p class="note" id="develop-dust-count">{countSentence(dustCount, "No dust removed.", "1 dust spot removed.", (n) => `${n} dust spots removed.`)}</p>
     <p class="note" id="develop-spot-count">{countSentence(handCount, "No spots placed by hand.", "1 spot placed by hand.", (n) => `${n} spots placed by hand.`)}
       {#if spotTool}Size {(brush * 100).toFixed(1)}% <kbd>{kbd("spot-smaller")}</kbd> <kbd>{kbd("spot-bigger")}</kbd>{/if}</p>
     {#if spotTool}

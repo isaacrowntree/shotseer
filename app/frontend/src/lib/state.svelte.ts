@@ -431,6 +431,8 @@ export class AppState {
     else if (id === "bigger") { if (!(this.viewer && perform("zoom-in"))) this.setTile(this.tile + 24); }
     else if (id === "smaller") { if (!(this.viewer && perform("zoom-out"))) this.setTile(this.tile - 24); }
     // The histogram window belongs to the loupe and Edit (⌘0): from the grid, a word on where it is.
+    // Stream DUST (ADR 0007): Photo › Find Dust Spots / Visualize Spots act on the photo in Edit.
+    else if (id === "find-dust" || id === "dust-visualize") { if (!(this.viewer && perform(id))) say.note("Open a photo in Edit (D) to find its dust spots."); }
     else if (id === "histogram") { if (!(this.viewer && perform("histogram"))) say.note("Open a photo to see its histogram."); }
     else if (id === "view-photos") this.showLibrary("photos");
     else if (id === "view-videos") this.showLibrary("videos");

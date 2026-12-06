@@ -19,6 +19,7 @@
   import { marks as markStore } from "../lib/marks.svelte";
   import { commands, COPY_TOOLS, SLIDERS, type LensReport, type Step_Serialize, type Tool as CopyTool, type ToolMade } from "../lib/bindings";
   import { developedUrl, gainUrl, thumbUrl } from "../lib/api";
+  import { tileRung as gridRung } from "../lib/thumbsrc";
   import { preload, stampOf } from "../lib/editstamps.svelte"; // stream D2: previews show the edit
   import { FLAG_WORDS, LABEL_COLORS, fmtBytes, fmtN, kbd, plural, stars, store } from "../lib/format";
   import { flushSync, onMount, tick, untrack } from "svelte";
@@ -416,6 +417,7 @@
   let orient = $state(1);
   let lensCorr = $state<LensCorrection | null>(null);
   const handCount = $derived((edit.spots ?? []).filter((x) => !x.auto).length);
+  const dustCount = $derived((edit.spots ?? []).filter((x) => x.auto).length);
   // The selection follows the spots (an undo can take the selected one away).
   $effect(() => { const sp = edit.spots ?? []; if (spotSel >= sp.length || (spotSel >= 0 && sp[spotSel].auto)) spotSel = -1; });
   /** How the view draws the photo, to map the pointer to the sensor (lib/gldust.ts). */
@@ -986,7 +988,7 @@
   // edit at full size (the same geometry as the fit view, so fractions carry over), on the fit
   // picture until it has loaded.
   /** The grid's rung for an edited tile (Tile.svelte), so the loupe opens on the picture already loaded. */
-  const tileRung = () => app.tile * (typeof devicePixelRatio === "number" ? devicePixelRatio : 1) > 520 ? 1280 : 400;
+  const tileRung = () => gridRung(app.tile, typeof devicePixelRatio === "number" ? devicePixelRatio : 1);
   /** The 2560 px picture as it looks: edited when it has an edit. */
   /** A merged set (HDR, NR) unedited: the merge, never its top frame's camera picture. */
   const lookUrl = (s: Shot, st: string | null) => s.kind === "video" ? thumbUrl(s.thumb, 2560) : !st && isMerged(s) ? developedUrl(s.view, 2560) : thumbUrl(s.view, 2560, undefined, 0, st);
@@ -1412,6 +1414,9 @@
     redo: () => { commitCrop(); flushSave(); undoAt = performance.now(); return false; },
     // stream DUST2 (J5-11): the Spot tool's keys (Lightroom's Q, H, [ ], Delete).
     "spot-tool": () => { toggleSpotTool(); },
+    // stream DUST (ADR 0007): automatic dust and Visualize spots (Lightroom's A); also Photo › Find Dust Spots.
+    "find-dust": () => { if (!developing || !editable || !editLoaded) return false; if (!dustBusy) removeDust(); },
+    "dust-visualize": () => { if (!developing || !editable || glFailed) return false; toggleDustViz(); },
     // ADR 0029: the HDR preview on and off (only where it can be shown).
     hdr: () => { if (!developing || !hdrReady) return false; toggleHdr(); },
     // stream AIEDIT: subjects and the suggested edit.
@@ -1593,16 +1598,16 @@
   // rarest first), when they don't fit; Grid, the name, Edit and the zoom always stay ----
   let bar = $state<HTMLElement>(), titleEl = $state<HTMLElement>();
   let moreOpen = $state(false), moreBtn = $state<HTMLButtonElement>(), morePop = $state<HTMLElement>();
-  type Slot = "dust-remove" | "dust-visualize" | "hdr" | "save-frame" | "export" | "tools" | "advance" | "filmstrip";
+  type Slot = "hdr" | "save-frame" | "export" | "tools" | "advance" | "filmstrip";
   /** The secondary buttons there are now, in the row's order. */
   const slots = $derived<Slot[]>([
-    ...(developing && editable ? ["dust-remove", ...(glFailed ? [] : ["dust-visualize"]), ...(hdrReady ? ["hdr"] : [])] as Slot[] : []),
+    ...(developing && editable && hdrReady ? ["hdr"] as Slot[] : []),
     ...(shot.kind === "video" ? ["save-frame"] as Slot[] : []),
     ...(editable ? ["export"] as Slot[] : []),
     "tools", ...(markable ? ["advance"] as Slot[] : []), "filmstrip",
   ]);
   /** Which fold first. */
-  const FOLD: Slot[] = ["dust-visualize", "dust-remove", "hdr", "filmstrip", "advance", "export", "save-frame", "tools"];
+  const FOLD: Slot[] = ["hdr", "filmstrip", "advance", "export", "save-frame", "tools"];
   let foldN = $state(0);
   const folded = $derived(new Set(FOLD.filter((x) => slots.includes(x)).slice(0, foldN)));
   /** Each button's width when it was last in the row (to know when it fits again). */
@@ -1719,9 +1724,7 @@
   <!-- Safelight: one row, the photo first. Grid, the name, Edit and the zoom stay; the rest folds into
        More when the row is short (More always holds Find similar, the photo's day and its folder). -->
   {#snippet slot(id: Slot)}
-    {#if id === "dust-remove"}<button class="btn ghost" id="dust-remove" type="button" disabled={dustBusy || !editLoaded} onclick={removeDust}>{dustBusy ? "Removing dust…" : "Remove dust"}</button>
-    {:else if id === "dust-visualize"}<button class="btn ghost" id="dust-visualize" type="button" aria-pressed={dustViz} onclick={toggleDustViz}>Visualize spots</button>
-    {:else if id === "hdr"}<button class="btn ghost" id="develop-hdr" type="button" aria-pressed={hdrOn} onclick={toggleHdr} title="Show the photo's light above white, as far as this screen reaches (HDR exports keep it)">HDR <kbd>{kbd("hdr")}</kbd></button>
+    {#if id === "hdr"}<button class="btn ghost" id="develop-hdr" type="button" aria-pressed={hdrOn} onclick={toggleHdr} title="Show the photo's light above white, as far as this screen reaches (HDR exports keep it)">HDR <kbd>{kbd("hdr")}</kbd></button>
     {:else if id === "save-frame"}<button class="btn ghost" id="viewer-save-frame" type="button" disabled={savingFrame} onclick={saveFrame} title="The frame on screen as a JPEG beside the clip, with the clip's time and camera">{savingFrame ? "Saving frame…" : "Save frame"}</button>
     {:else if id === "export"}<button class="btn ghost" id="viewer-export" type="button" disabled={exporting} onclick={exportThis}>Export… <kbd>{kbd("export")}</kbd></button>
     {:else if id === "tools"}<button class="btn ghost" id="tools-toggle" type="button" aria-pressed={toolsOpen && !(developing && editable)} onclick={toggleTools}>Tools</button>
@@ -1766,7 +1769,7 @@
     onpointerdowncapture={devDown} onpointermovecapture={devMove} onpointerup={devUp} onpointercancel={devUp}>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (click to zoom; Z and Space zoom by keyboard) -->
     {#if shot.kind === "video"}
-      {#key shot.view}<VideoPlayer path={shot.view} poster={thumbUrl(shot.thumb, 1280)} start={moments.get(shot.view) ?? 0} />{/key}
+      {#key shot.view}<VideoPlayer path={shot.view} poster={thumbUrl(shot.thumb, 1280, "view")} start={moments.get(shot.view) ?? 0} />{/key}
     {:else}
     <img id="viewer-img" alt={shot.name} class:under={gpu} style={developing ? zoomStyle : imgZoomStyle} src={imgSrc} data-edited={/[?&]e=/.test(imgSrc) ? "" : undefined} data-zoom={zoomed && !developing ? zk : undefined}
       draggable={!developing && !zoomed} ondragstart={(e) => dragOut(e, shot, [shot])} bind:this={img} onclick={(e) => { if (developing) devClick(e); else zoom(e); }} onload={shownLoaded} oncontextmenu={photoMenu} />
@@ -1833,6 +1836,7 @@
       pasteCount={pasteTargets.length} canPaste={!!copied?.tools.length} {sizeNote} {origin}
       {spotTool} {spotsShown} {brush} {handCount} spotSelected={spotSel >= 0} onspottool={toggleSpotTool} onspotsshown={() => (spotsShown = !spotsShown)}
       ondeletespot={() => { deleteSpot(); }}
+      {dustCount} {dustBusy} {dustViz} canVisualize={!glFailed} ondust={() => { removeDust(); }} ondustviz={toggleDustViz}
       {suggestion} {showSuggestion} onsuggestion={() => { toggleSuggestion(); }} onapplysuggestion={() => { applySuggestion(); }} ondismisssuggestion={() => { dismissSuggestion(); }}
       {subjectTool} subjectCount={subjects.length} onsubjecttool={toggleSubjectTool} />
   {/if}

@@ -44,6 +44,7 @@
 
 <script lang="ts">
   import { developedUrl, thumbUrl } from "../lib/api";
+  import { retryDelay, tileRung } from "../lib/thumbsrc"; // the grid's lane, rung and retries (owner's report: blank tiles)
   import { preload, stampOf } from "../lib/editstamps.svelte"; // stream D2: tiles show the edit
   import { LABEL_COLORS, stars } from "../lib/format";
   import type { Marks } from "../lib/marks.svelte";
@@ -119,7 +120,7 @@
   // The picture's pixels match the tile on screen (its width × the screen's density), from the server's
   // ladder: 400 px for small tiles, 1280 for large ones or a Retina screen (a fixed 400 looked soft when big).
   let tileW = $state(0);
-  const rung = $derived(tileW * (typeof devicePixelRatio === "number" ? devicePixelRatio : 1) > 520 ? 1280 : 400);
+  const rung = $derived(tileRung(tileW, typeof devicePixelRatio === "number" ? devicePixelRatio : 1));
   const stamp = $derived(stampOf(shot));
   let editedSrc = $state<string | null>(null);
   $effect(() => {
@@ -127,11 +128,22 @@
     // A merged set (HDR, NR) with no edit shows the merge, not its top frame's camera picture.
     if (!s && !isMerged(shot)) { editedSrc = null; return; }
     if (!loaded) return;
-    const url = s ? thumbUrl(path, rung, "edit", 0, s) : developedUrl(shot.view, rung);
+    const url = s ? thumbUrl(path, rung, "edit", 0, s) : developedUrl(shot.view, rung, undefined, "grid");
     let live = true;
     preload(url).then((ok) => { if (live && ok) editedSrc = url; });
     return () => { live = false; };
   });
+
+  // A failed request (cancelled by the server, or the file not drawable yet) asks again after a pause, not
+  // at once into the same full lane; given up, the tile shows the broken picture.
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  function onerror() {
+    const wait = retryDelay(retry);
+    if (wait === null) { loaded = true; return; }
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => retry++, wait);
+  }
+  $effect(() => () => clearTimeout(retryTimer));
 
   function onload(e: Event) {
     const img = e.currentTarget as HTMLImageElement;
@@ -149,8 +161,8 @@
   onfocus={() => { if (!pressing) sel?.focused(shot); }}
   oncontextmenu={(e) => { pressing = false; sel?.context(shot); oncontextmenu?.(e); }}>
   <span class="sr-only words">{words}</span>
-  <img src={editedSrc ?? thumbUrl(shot.thumb, rung, undefined, retry)} data-edited={editedSrc ? "" : undefined} alt="" loading="lazy" decoding="async" draggable="false"
-    class:loaded onload={onload} onerror={() => { if (retry < 3) retry++; else loaded = true; }} />
+  <img src={editedSrc ?? thumbUrl(shot.thumb, rung, "grid", retry)} data-edited={editedSrc ? "" : undefined} alt="" loading="lazy" decoding="async" draggable="false"
+    class:loaded onload={onload} {onerror} />
   {#if shot.kind === "video"}<span class="video-mark" aria-hidden="true"></span>{/if}
   <!-- Stream F: the tile's name is its words (every state it shows, J13-10), as text a screen reader reads;
        what's drawn is hidden from it (it would be read twice). Stars bottom left, apart from the format; the colour label is a strip along the bottom

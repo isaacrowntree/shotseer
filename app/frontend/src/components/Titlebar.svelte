@@ -25,6 +25,11 @@
       // stream ONBOARD (J1-07): closing leaves Shotseer running; this is the way out.
       { label: "Quit Shotseer", run: () => commands.firstCloseAnswer(true).catch(() => {}) },
     ],
+    // Stream DUST (ADR 0007): the photo in Edit's sensor dust (its Spots & dust section has the same).
+    Photo: () => [
+      { label: "Find dust spots", keys: kbd("find-dust"), run: () => app.onMenu("find-dust") },
+      { label: "Visualize spots", keys: kbd("dust-visualize"), run: () => app.onMenu("dust-visualize") },
+    ],
     View: () => [
       { label: "Photos", run: () => app.showLibrary("photos") },
       { label: "Videos", run: () => app.showLibrary("videos") },
