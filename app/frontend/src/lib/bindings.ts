@@ -588,7 +588,7 @@ export const PROCESS = 5 as const;
 
 export const PROCESSES = [{"floor":0.019999999552965164,"grade":false,"halation_core":0.0,"halation_far_radius":0.0,"halation_gain":0.0,"halation_grid":0,"halation_knee":0.0,"halation_near_radius":0.0,"halation_near_share":0.0,"halation_tint":[0.0,0.0,0.0],"halo":0.0,"knee":0.550000011920929,"mist_compress":0.0,"mist_far_radius":0.0,"mist_glow":0.0,"mist_glow_grid":0,"mist_knee":0.0,"mist_micro":0.0,"mist_micro_grid":0,"mist_micro_radius":0.0,"mist_near_radius":0.0,"mist_near_share":0.0,"mist_veil":0.0,"pop_gain":0.0,"pop_grid":0,"pop_radius":0.0,"sheen_gain":0.0,"sheen_grid":0,"sheen_lift":0.0,"sheen_radius":0.0,"tone":0.3499999940395355,"version":1,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"halation_core":0.0,"halation_far_radius":0.0,"halation_gain":0.0,"halation_grid":0,"halation_knee":0.0,"halation_near_radius":0.0,"halation_near_share":0.0,"halation_tint":[0.0,0.0,0.0],"halo":0.0,"knee":0.550000011920929,"mist_compress":0.0,"mist_far_radius":0.0,"mist_glow":0.0,"mist_glow_grid":0,"mist_knee":0.0,"mist_micro":0.0,"mist_micro_grid":0,"mist_micro_radius":0.0,"mist_near_radius":0.0,"mist_near_share":0.0,"mist_veil":0.0,"pop_gain":0.0,"pop_grid":0,"pop_radius":0.0,"sheen_gain":0.0,"sheen_grid":0,"sheen_lift":0.0,"sheen_radius":0.0,"tone":0.3499999940395355,"version":2,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"halation_core":0.0,"halation_far_radius":0.0,"halation_gain":0.0,"halation_grid":0,"halation_knee":0.0,"halation_near_radius":0.0,"halation_near_share":0.0,"halation_tint":[0.0,0.0,0.0],"halo":0.11999999731779099,"knee":0.550000011920929,"mist_compress":0.0,"mist_far_radius":0.0,"mist_glow":0.0,"mist_glow_grid":0,"mist_knee":0.0,"mist_micro":0.0,"mist_micro_grid":0,"mist_micro_radius":0.0,"mist_near_radius":0.0,"mist_near_share":0.0,"mist_veil":0.0,"pop_gain":1.600000023841858,"pop_grid":256,"pop_radius":0.014999999664723873,"sheen_gain":3.5,"sheen_grid":1024,"sheen_lift":0.6000000238418579,"sheen_radius":0.0035000001080334187,"tone":0.3499999940395355,"version":3,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"halation_core":0.0,"halation_far_radius":0.0,"halation_gain":0.0,"halation_grid":0,"halation_knee":0.0,"halation_near_radius":0.0,"halation_near_share":0.0,"halation_tint":[0.0,0.0,0.0],"halo":0.11999999731779099,"knee":0.550000011920929,"mist_compress":0.25,"mist_far_radius":0.03500000014901161,"mist_glow":1.100000023841858,"mist_glow_grid":256,"mist_knee":0.5,"mist_micro":0.75,"mist_micro_grid":2048,"mist_micro_radius":0.0017999999690800905,"mist_near_radius":0.012000000104308128,"mist_near_share":0.6000000238418579,"mist_veil":0.0020000000949949026,"pop_gain":1.600000023841858,"pop_grid":256,"pop_radius":0.014999999664723873,"sheen_gain":3.5,"sheen_grid":1024,"sheen_lift":0.6000000238418579,"sheen_radius":0.0035000001080334187,"tone":0.3499999940395355,"version":4,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"halation_core":0.6000000238418579,"halation_far_radius":0.014000000432133675,"halation_gain":6.0,"halation_grid":640,"halation_knee":0.5,"halation_near_radius":0.004000000189989805,"halation_near_share":0.550000011920929,"halation_tint":[1.0,0.30000001192092896,0.10000000149011612],"halo":0.11999999731779099,"knee":0.550000011920929,"mist_compress":0.25,"mist_far_radius":0.03500000014901161,"mist_glow":1.100000023841858,"mist_glow_grid":256,"mist_knee":0.5,"mist_micro":0.75,"mist_micro_grid":2048,"mist_micro_radius":0.0017999999690800905,"mist_near_radius":0.012000000104308128,"mist_near_share":0.6000000238418579,"mist_veil":0.0020000000949949026,"pop_gain":1.600000023841858,"pop_grid":256,"pop_radius":0.014999999664723873,"sheen_gain":3.5,"sheen_grid":1024,"sheen_lift":0.6000000238418579,"sheen_radius":0.0035000001080334187,"tone":0.3499999940395355,"version":5,"wb":0.004000000189989805}] as const;
 
-export const SLIDERS = [{"decimals":1,"group":"Straighten","id":"angle","label":"Angle","max":45.0,"min":-45.0,"step":0.1,"unit":"°"},{"decimals":2,"group":"Light","id":"exposure","label":"Exposure","max":4.0,"min":-4.0,"step":0.05,"unit":" EV"},{"decimals":0,"group":"Light","id":"contrast","label":"Contrast","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"highlights","label":"Highlights","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"shadows","label":"Shadows","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"blacks","label":"Blacks","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"rolloff","label":"Highlight roll-off","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"hdr","label":"HDR","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"pop","label":"Pop","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"sheen","label":"Sheen","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"mist","label":"Mist","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"halation","label":"Halation","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"temp","label":"Temperature","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"tint","label":"Tint","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"vibrance","label":"Vibrance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"saturation","label":"Saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"purple_sat","label":"Purple saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"purple_lum","label":"Purple luminance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"skin_lum","label":"Skin luminance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Vignette","id":"vignette","label":"Amount","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Vignette","id":"vignette_mid","label":"Midpoint","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Vignette","id":"vignette_round","label":"Roundness","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Vignette","id":"vignette_feather","label":"Feather","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Vignette","id":"vignette_highlights","label":"Highlights","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Merge","id":"merge_highlights","label":"Amount","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Merge","id":"merge_shadows","label":"Shadows","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Merge","id":"merge_smooth","label":"Smoothness","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Merge","id":"merge_ghost","label":"Ghosting","max":100.0,"min":-100.0,"step":1.0,"unit":""}] as const;
+export const SLIDERS = [{"decimals":1,"group":"Straighten","id":"angle","label":"Angle","max":45.0,"min":-45.0,"step":0.1,"unit":"°"},{"decimals":2,"group":"Light","id":"exposure","label":"Exposure","max":4.0,"min":-4.0,"step":0.05,"unit":" EV"},{"decimals":0,"group":"Light","id":"contrast","label":"Contrast","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"highlights","label":"Highlights","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"shadows","label":"Shadows","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"blacks","label":"Blacks","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"rolloff","label":"Highlight roll-off","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"hdr","label":"HDR","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"pop","label":"Pop","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"sheen","label":"Sheen","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"mist","label":"Mist","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"halation","label":"Halation","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"temp","label":"Temperature","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"tint","label":"Tint","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"vibrance","label":"Vibrance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"saturation","label":"Saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"purple_sat","label":"Purple saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"purple_lum","label":"Purple luminance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"skin_lum","label":"Skin luminance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"skin_sat","label":"Skin saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"skin_hue","label":"Skin hue","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Vignette","id":"vignette","label":"Amount","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Vignette","id":"vignette_mid","label":"Midpoint","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Vignette","id":"vignette_round","label":"Roundness","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Vignette","id":"vignette_feather","label":"Feather","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Vignette","id":"vignette_highlights","label":"Highlights","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Merge","id":"merge_highlights","label":"Amount","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Merge","id":"merge_shadows","label":"Shadows","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Merge","id":"merge_smooth","label":"Smoothness","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Merge","id":"merge_ghost","label":"Ghosting","max":100.0,"min":-100.0,"step":1.0,"unit":""}] as const;
 
 /* Types */
 /**  Who Shotseer is signed in as at a destination. */
@@ -1523,6 +1523,16 @@ export type Edit_Deserialize = {
 	purple_lum?: number,
 	/**  Process 2: luminance of skin tones (orange hues with some saturation), −100…100. */
 	skin_lum?: number,
+	/**
+	 *  Process 2: saturation of skin tones (Lightroom's Orange saturation, `grade::skin_tone`),
+	 *  −100…100. Zero changes nothing, so no process version of its own.
+	 */
+	skin_sat?: number,
+	/**
+	 *  Process 2: hue of skin tones (Lightroom's Orange hue): negative turns them towards red, positive
+	 *  towards yellow, ±`grade::SKIN_HUE_DEG` at ±100. Zero changes nothing.
+	 */
+	skin_hue?: number,
 	/**  Process 2: the subject mask, in the coordinates of the cropped output (`grade::Mask`). */
 	mask?: Mask_Deserialize | null,
 	/**
@@ -1622,6 +1632,16 @@ export type Edit_Serialize = {
 	purple_lum?: number,
 	/**  Process 2: luminance of skin tones (orange hues with some saturation), −100…100. */
 	skin_lum?: number,
+	/**
+	 *  Process 2: saturation of skin tones (Lightroom's Orange saturation, `grade::skin_tone`),
+	 *  −100…100. Zero changes nothing, so no process version of its own.
+	 */
+	skin_sat?: number,
+	/**
+	 *  Process 2: hue of skin tones (Lightroom's Orange hue): negative turns them towards red, positive
+	 *  towards yellow, ±`grade::SKIN_HUE_DEG` at ±100. Zero changes nothing.
+	 */
+	skin_hue?: number,
 	/**  Process 2: the subject mask, in the coordinates of the cropped output (`grade::Mask`). */
 	mask?: Mask_Serialize,
 	/**
@@ -2684,7 +2704,7 @@ export type LookGroup = "built_in" | "yours";
 
 /**  A look as listed. */
 export type LookInfo = {
-	/**  "club", "club-soft", "natural", or "yours:<name>". */
+	/**  "club", "club-soft", "golden-hour", "golden-into-sun", "golden-sun-behind", "natural", or "yours:<name>". */
 	id: string,
 	name: string,
 	group: LookGroup,
@@ -2785,6 +2805,9 @@ export type Look_Deserialize = {
 	purple_sat?: number,
 	purple_lum?: number,
 	skin_lum?: number,
+	/**  Skin saturation and hue (Lightroom's Orange saturation and hue), −100…100. */
+	skin_sat?: number,
+	skin_hue?: number,
 	mask?: Mask_Deserialize | null,
 	/**  Process 3: local contrast through the subject mask (Clarity), 0…100. */
 	pop?: number,
@@ -2821,6 +2844,9 @@ export type Look_Serialize = {
 	purple_sat: number,
 	purple_lum: number,
 	skin_lum: number,
+	/**  Skin saturation and hue (Lightroom's Orange saturation and hue), −100…100. */
+	skin_sat: number,
+	skin_hue: number,
 	mask: Mask_Serialize | null,
 	/**  Process 3: local contrast through the subject mask (Clarity), 0…100. */
 	pop: number,

@@ -31,6 +31,8 @@ struct U {
   psat: f32,
   plum: f32,
   slum: f32,
+  ssat: f32,            // Skin saturation and hue (grade::skin_tone), −1…1
+  shue: f32,
   // Process 3's presence (develop::presence); popTex / sheenTex are the blurred grids.
   popA: f32,
   sheenA: f32,

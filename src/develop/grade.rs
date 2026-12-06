@@ -265,6 +265,8 @@ pub struct Grade {
     psat: f32,
     plum: f32,
     slum: f32,
+    ssat: f32,
+    shue: f32,
 }
 
 impl Grade {
@@ -280,6 +282,8 @@ impl Grade {
             psat: e.purple_sat / 100.0,
             plum: e.purple_lum / 100.0,
             slum: e.skin_lum / 100.0,
+            ssat: e.skin_sat / 100.0,
+            shue: e.skin_hue / 100.0,
         }
     }
 
@@ -312,11 +316,14 @@ impl Grade {
 
     /// Display space (0…1 after contrast): purple saturation/value and skin value, hue kept.
     #[inline]
-    pub fn display(&self, c: [f32; 3]) -> [f32; 3] {
-        if self.psat == 0.0 && self.plum == 0.0 && self.slum == 0.0 {
-            return c;
+    pub fn display(&self, mut c: [f32; 3]) -> [f32; 3] {
+        if self.psat != 0.0 || self.plum != 0.0 || self.slum != 0.0 {
+            c = hsv_adjust(c.map(|v| v.clamp(0.0, 1.0)), self.psat, self.plum, self.slum);
         }
-        hsv_adjust(c.map(|v| v.clamp(0.0, 1.0)), self.psat, self.plum, self.slum)
+        if self.ssat != 0.0 || self.shue != 0.0 {
+            c = skin_tone(c.map(|v| v.clamp(0.0, 1.0)), self.ssat, self.shue);
+        }
+        c
     }
 }
 
@@ -346,11 +353,106 @@ pub fn hsv_adjust(c: [f32; 3], psat: f32, plum: f32, slum: f32) -> [f32; 3] {
     c.map(|ch| v2 - k * (mx - ch))
 }
 
+/// Skin hue at ±100 (degrees of HSV hue, times the colour's [`skin_tone_weight`]).
+pub const SKIN_HUE_DEG: f32 = 15.0;
+
+/// How much a display colour (HSV hue `h` in degrees, saturation `s`) is skin for Skin saturation and
+/// Skin hue: centred on 18° (skin on the owner's golden-hour frames measured 10–33°; the vectorscope's
+/// skin line, 123°, is about 17° of HSV hue), 30° each way, and only with real saturation (full from
+/// 0.4: those frames' skin measured 0.38–0.68), so a pale warm sky or sand moves less than skin does,
+/// and only out of the shadows (HSV value `v` full from 0.35, none under 0.15: dark warm browns read as
+/// saturated, and greying them washed the frame out; lit skin measured 0.4–0.75).
+/// Skin luminance keeps its own band (`skin_weight`): process 2's, never retuned.
+pub fn skin_tone_weight(h: f32, s: f32, v: f32) -> f32 {
+    band(h, 18.0, 30.0) * ((s - 0.2) / 0.2).clamp(0.0, 1.0) * ((v - 0.15) / 0.2).clamp(0.0, 1.0)
+}
+
+/// Skin saturation and hue on a display colour (0…1): saturation scaled by `1 + ssat·w` and hue turned
+/// by `shue·SKIN_HUE_DEG·w` degrees, value kept, `w` the colour's [`skin_tone_weight`]. Mirrored in
+/// develop::gpu's shaders (`skinTone`).
+pub fn skin_tone(c: [f32; 3], ssat: f32, shue: f32) -> [f32; 3] {
+    let mx = c[0].max(c[1]).max(c[2]);
+    let mn = c[0].min(c[1]).min(c[2]);
+    let d = mx - mn + 1e-9;
+    let h = if mx == c[0] {
+        ((c[1] - c[2]) / d).rem_euclid(6.0)
+    } else if mx == c[1] {
+        (c[2] - c[0]) / d + 2.0
+    } else {
+        (c[0] - c[1]) / d + 4.0
+    } * 60.0;
+    let s = if mx > 0.0 { (mx - mn) / (mx + 1e-9) } else { 0.0 };
+    let w = skin_tone_weight(h, s, mx);
+    if w <= 0.0 {
+        return c;
+    }
+    let s2 = (s * (1.0 + ssat * w)).clamp(0.0, 1.0);
+    let h2 = (h + shue * SKIN_HUE_DEG * w).rem_euclid(360.0) / 60.0;
+    let ch = mx * s2;
+    let x = ch * (1.0 - (h2.rem_euclid(2.0) - 1.0).abs());
+    let m = mx - ch;
+    let (r, g, b) = match (h2.floor() as i32).rem_euclid(6) {
+        0 => (ch, x, 0.0),
+        1 => (x, ch, 0.0),
+        2 => (0.0, ch, x),
+        3 => (0.0, x, ch),
+        4 => (x, 0.0, ch),
+        _ => (ch, 0.0, x),
+    };
+    [r + m, g + m, b + m]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::develop::{Edit, PROCESS, process, tone};
     use image::RgbImage;
+
+    fn hsv(c: [f32; 3]) -> (f32, f32, f32) {
+        let mx = c[0].max(c[1]).max(c[2]);
+        let mn = c[0].min(c[1]).min(c[2]);
+        let d = mx - mn + 1e-9;
+        let h = if mx == c[0] {
+            ((c[1] - c[2]) / d).rem_euclid(6.0)
+        } else if mx == c[1] {
+            (c[2] - c[0]) / d + 2.0
+        } else {
+            (c[0] - c[1]) / d + 4.0
+        } * 60.0;
+        (h, (mx - mn) / mx.max(1e-9), mx)
+    }
+
+    /// Skin saturation and hue (golden hour, 2026-12-06): zero changes nothing; orange skin loses
+    /// saturation and turns towards red with its value kept; blue sky, grey, white and dark warm
+    /// shadows are left alone; the weight fades out towards yellow and with little saturation.
+    #[test]
+    fn skin_tone_moves_skin_only() {
+        let orange = [0.82, 0.52, 0.30]; // golden-hour skin: hue ≈ 25°, saturation ≈ 0.63
+        assert_eq!(skin_tone(orange, 0.0, 0.0), orange);
+        let (h0, s0, v0) = hsv(orange);
+        let (h1, s1, v1) = hsv(skin_tone(orange, -0.5, 0.0));
+        assert!((h1 - h0).abs() < 0.1 && (v1 - v0).abs() < 1e-5 && s1 < s0 * 0.7, "{h0} {s0} → {h1} {s1}");
+        let (h2, s2, v2) = hsv(skin_tone(orange, 0.0, -0.6));
+        let w = skin_tone_weight(h0, s0, v0);
+        assert!((h2 - (h0 - 0.6 * SKIN_HUE_DEG * w)).abs() < 0.05 && (s2 - s0).abs() < 1e-4 && (v2 - v0).abs() < 1e-5, "{h0} → {h2}");
+        for c in [[0.35, 0.55, 0.85], [0.5, 0.5, 0.5], [0.98, 0.97, 0.96], [0.12, 0.07, 0.04]] {
+            assert_eq!(skin_tone(c, -0.6, -0.6), c, "{c:?} isn't skin");
+        }
+        // The weight: full on skin's hues once saturated and lit, less towards yellow, none at 50°.
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-5;
+        assert!(near(skin_tone_weight(18.0, 0.5, 0.6), 1.0) && near(skin_tone_weight(33.0, 0.5, 0.6), 0.5));
+        assert_eq!(skin_tone_weight(48.0, 0.5, 0.6), 0.0);
+        assert!(near(skin_tone_weight(18.0, 0.3, 0.6), 0.5));
+        assert!(near(skin_tone_weight(18.0, 0.5, 0.25), 0.5));
+        // Through an edit's render: only with the sliders set, and as process 2's grading.
+        let e = Edit { skin_sat: -40.0, ..Default::default() };
+        assert!(e.uses_grade() && e.sanitize().process >= crate::develop::GRADE_PROCESS);
+        let img = RgbImage::from_pixel(4, 4, image::Rgb(orange.map(|v| (v * 255.0) as u8)));
+        let mut out = img.clone();
+        tone(&mut out, &e);
+        let (_, so, _) = hsv(out.get_pixel(1, 1).0.map(|v| v as f32 / 255.0));
+        assert!(so < s0 * 0.75, "rendered saturation {so} from {s0}");
+    }
 
     /// The prototype's `grade()` (docs/research/aiedit/prototype-grade.py), line for line in Rust:
     /// the reference the develop maths must match. Its parameters, as the prototype names them.

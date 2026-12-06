@@ -93,6 +93,8 @@ pub const SLIDERS: &[Slider] = &[
     slider("purple_sat", "Purple saturation", "Colour", 100.0, 1.0, 0, ""),
     slider("purple_lum", "Purple luminance", "Colour", 100.0, 1.0, 0, ""),
     slider("skin_lum", "Skin luminance", "Colour", 100.0, 1.0, 0, ""),
+    slider("skin_sat", "Skin saturation", "Colour", 100.0, 1.0, 0, ""),
+    slider("skin_hue", "Skin hue", "Colour", 100.0, 1.0, 0, ""),
     slider("vignette", "Amount", "Vignette", 100.0, 1.0, 0, ""),
     slider("vignette_mid", "Midpoint", "Vignette", 100.0, 1.0, 0, ""),
     slider("vignette_round", "Roundness", "Vignette", 100.0, 1.0, 0, ""),
@@ -375,6 +377,16 @@ pub struct Edit {
     #[serde(skip_serializing_if = "is_zero")]
     #[specta(optional)]
     pub skin_lum: f32,
+    /// Process 2: saturation of skin tones (Lightroom's Orange saturation, `grade::skin_tone`),
+    /// −100…100. Zero changes nothing, so no process version of its own.
+    #[serde(skip_serializing_if = "is_zero")]
+    #[specta(optional)]
+    pub skin_sat: f32,
+    /// Process 2: hue of skin tones (Lightroom's Orange hue): negative turns them towards red, positive
+    /// towards yellow, ±`grade::SKIN_HUE_DEG` at ±100. Zero changes nothing.
+    #[serde(skip_serializing_if = "is_zero")]
+    #[specta(optional)]
+    pub skin_hue: f32,
     /// Process 2: the subject mask, in the coordinates of the cropped output (`grade::Mask`).
     #[serde(skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
@@ -506,6 +518,8 @@ impl Default for Edit {
             purple_sat: 0.0,
             purple_lum: 0.0,
             skin_lum: 0.0,
+            skin_sat: 0.0,
+            skin_hue: 0.0,
             mask: None,
             pop: 0.0,
             sheen: 0.0,
@@ -559,6 +573,8 @@ impl Edit {
             "purple_sat" => self.purple_sat,
             "purple_lum" => self.purple_lum,
             "skin_lum" => self.skin_lum,
+            "skin_sat" => self.skin_sat,
+            "skin_hue" => self.skin_hue,
             "pop" => self.pop,
             "sheen" => self.sheen,
             "mist" => self.mist,
@@ -593,6 +609,8 @@ impl Edit {
             "purple_sat" => &mut self.purple_sat,
             "purple_lum" => &mut self.purple_lum,
             "skin_lum" => &mut self.skin_lum,
+            "skin_sat" => &mut self.skin_sat,
+            "skin_hue" => &mut self.skin_hue,
             "pop" => &mut self.pop,
             "sheen" => &mut self.sheen,
             "mist" => &mut self.mist,
@@ -660,6 +678,8 @@ impl Edit {
             || self.purple_sat != 0.0
             || self.purple_lum != 0.0
             || self.skin_lum != 0.0
+            || self.skin_sat != 0.0
+            || self.skin_hue != 0.0
             || self.mask.is_some()
     }
 

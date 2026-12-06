@@ -665,6 +665,8 @@ fn every_field() -> Edit {
         purple_sat: -25.0,
         purple_lum: 5.0,
         skin_lum: 12.0,
+        skin_sat: -30.0,
+        skin_hue: -20.0,
         mask: Some(crate::develop::grade::Mask {
             ellipses: vec![crate::develop::grade::Ellipse { cx: 0.55, cy: 0.47, rx: 0.26, ry: 0.32, feather: 0.6, angle: 0.0 }],
             ev: 1.4,
@@ -907,6 +909,8 @@ fn grading_tools_map_to_lightroom_fields() {
         "crs:SaturationAdjustmentMagenta=\"-25\"",
         "crs:LuminanceAdjustmentPurple=\"+5\"",
         "crs:LuminanceAdjustmentOrange=\"+12\"",
+        "crs:SaturationAdjustmentOrange=\"-30\"",
+        "crs:HueAdjustmentOrange=\"-20\"",
     ] {
         assert!(xml.contains(f), "{f} in {xml}");
     }

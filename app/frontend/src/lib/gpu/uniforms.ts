@@ -62,7 +62,7 @@ export function sanitize(e: Edit): Edit {
   const presence = !!(o.pop || o.sheen);
   o.mask = cleanMask(e.mask, presence) ?? undefined;
   let p = Math.min(Math.max(e.process ?? 1, 1), PROCESSES.length);
-  const grade = !!(o.blacks || o.rolloff || o.purple_sat || o.purple_lum || o.skin_lum || o.mask);
+  const grade = !!(o.blacks || o.rolloff || o.purple_sat || o.purple_lum || o.skin_lum || o.skin_sat || o.skin_hue || o.mask);
   const first = (k: (q: Process) => boolean) => PROCESSES.find(k)?.version ?? p;
   if (grade) p = Math.max(p, first((q) => q.grade));
   if (presence) p = Math.max(p, first((q) => q.pop_radius > 0));
@@ -91,7 +91,7 @@ function ellipses(list: readonly Ell[]): [number[], number[]] {
 export function hdrScale(e: Edit & { hdr?: number }, p: Process, h: { plane_max: number; headroom: number }) {
   const w = 1 + Math.min(Math.max(e.hdr ?? 0, -100), 100) / 100;
   const plane = (h.plane_max / 255) * CONSTANTS.GAIN_STOPS;
-  const graded = p.grade && !!(e.blacks || e.rolloff || e.purple_sat || e.purple_lum || e.skin_lum || e.mask);
+  const graded = p.grade && !!(e.blacks || e.rolloff || e.purple_sat || e.purple_lum || e.skin_lum || e.skin_sat || e.skin_hue || e.mask);
   const rolls = graded && e.rolloff ? Math.log2(CONSTANTS.HDR_ROOM) : 0;
   const peak = Math.min(Math.max(plane, rolls) * w, CONSTANTS.HDR_MAX_STOPS);
   return peak <= 0 ? 1 : Math.min(Math.log2(Math.max(h.headroom, 1)) / peak, 1);
@@ -133,7 +133,7 @@ export function plan(edit: Edit, src: Source): Plan {
     con: [e.contrast / 100], hi: [e.highlights / 100], sh: [e.shadows / 100], sat: [e.saturation / 100], vib: [e.vibrance / 100],
   });
   // Process 2's grading; the ellipses also say where Pop and Sheen act; the face keep-outs in this output.
-  const graded = p.grade && !!(e.blacks || e.rolloff || e.purple_sat || e.purple_lum || e.skin_lum || e.mask);
+  const graded = p.grade && !!(e.blacks || e.rolloff || e.purple_sat || e.purple_lum || e.skin_lum || e.skin_sat || e.skin_hue || e.mask);
   const mask = p.grade ? e.mask ?? null : null;
   const [ell, ellx] = ellipses(mask?.ellipses ?? []);
   const faces = mask ? keepoutsInOutput(mask, q, e.angle, e.crop, w / h) : [];
@@ -143,6 +143,7 @@ export function plan(edit: Edit, src: Source): Plan {
     maskEv: [mask?.ev ?? 0], people: [mask?.subject === "people" && src.matte ? 1 : 0],
     blacks: [(e.blacks ?? 0) / 100], rolloff: [(e.rolloff ?? 0) / 100], knee: [p.knee], floorL: [p.floor],
     psat: [(e.purple_sat ?? 0) / 100], plum: [(e.purple_lum ?? 0) / 100], slum: [(e.skin_lum ?? 0) / 100],
+    ssat: [(e.skin_sat ?? 0) / 100], shue: [(e.skin_hue ?? 0) / 100],
   });
   // Process 3's presence: the Pop grid is also Sheen's backdrop, so it's built for either.
   const on = p.pop_radius > 0;

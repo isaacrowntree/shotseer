@@ -765,7 +765,7 @@ const TONE: &[&str] = &["Exposure2012", "Contrast2012", "Highlights2012", "Shado
 const WB: &[&str] = &["WhiteBalance", "Temperature", "Tint"];
 const CROP: &[&str] = &["HasCrop", "CropTop", "CropLeft", "CropBottom", "CropRight", "CropAngle"];
 /// Process 2's tools Lightroom has a field for (stream AIEDIT), written only when set (or once set):
-/// Blacks, and HSL purple/magenta saturation and luminance, orange luminance for skin. Highlight
+/// Blacks, and HSL purple/magenta saturation and luminance, orange luminance, saturation and hue for skin. Highlight
 /// roll-off and the subject mask have no clean Lightroom equivalent: `shotseer:Edit` carries them.
 /// Not part of the "Lightroom's settings untouched" check: Lightroom's defaults set Blacks per camera.
 const GRADE: &[&str] = &[
@@ -775,6 +775,8 @@ const GRADE: &[&str] = &[
     "LuminanceAdjustmentPurple",
     "LuminanceAdjustmentMagenta",
     "LuminanceAdjustmentOrange",
+    "SaturationAdjustmentOrange",
+    "HueAdjustmentOrange",
 ];
 
 /// Process 3's Pop and Sheen as Lightroom's Clarity and Texture (stream POP): written only without a
@@ -1105,8 +1107,8 @@ fn develop(d: &mut Doc, want: &Want, force: Force, m: &mut Merged) -> Result<()>
     put("Shadows2012", fmt_int(e.shadows as f64));
     put("Vibrance", fmt_int(e.vibrance as f64));
     put("Saturation", fmt_int(e.saturation as f64));
-    // In GRADE's order: Blacks, purple and magenta saturation, purple and magenta luminance, orange (skin).
-    for (k, v) in GRADE.iter().zip([e.blacks, e.purple_sat, e.purple_sat, e.purple_lum, e.purple_lum, e.skin_lum]) {
+    // In GRADE's order: Blacks, purple and magenta saturation, purple and magenta luminance, orange (skin) luminance, saturation and hue.
+    for (k, v) in GRADE.iter().zip([e.blacks, e.purple_sat, e.purple_sat, e.purple_lum, e.purple_lum, e.skin_lum, e.skin_sat, e.skin_hue]) {
         if v != 0.0 || had(k) {
             put(k, fmt_int(v as f64));
         }

@@ -34,6 +34,9 @@ pub struct Look {
     pub purple_sat: f32,
     pub purple_lum: f32,
     pub skin_lum: f32,
+    /// Skin saturation and hue (Lightroom's Orange saturation and hue), −100…100.
+    pub skin_sat: f32,
+    pub skin_hue: f32,
     pub mask: Option<Mask>,
     /// Process 3: local contrast through the subject mask (Clarity), 0…100.
     pub pop: f32,
@@ -65,6 +68,8 @@ impl Look {
             purple_sat: e.purple_sat,
             purple_lum: e.purple_lum,
             skin_lum: e.skin_lum,
+            skin_sat: e.skin_sat,
+            skin_hue: e.skin_hue,
             mask: e.mask,
             pop: e.pop,
             sheen: e.sheen,
@@ -90,6 +95,8 @@ impl Look {
             purple_sat: self.purple_sat,
             purple_lum: self.purple_lum,
             skin_lum: self.skin_lum,
+            skin_sat: self.skin_sat,
+            skin_hue: self.skin_hue,
             mask: self.mask.clone(),
             pop: self.pop,
             sheen: self.sheen,
@@ -599,10 +606,23 @@ pub enum Style {
     Natural,
     Club,
     ClubSoft,
+    /// Golden hour through a Black Pro-Mist (the owner's Bali sunset, 2026-12-06): into the sun or
+    /// with the sun behind the camera, told per frame ([`Light::of`]).
+    GoldenHour,
+    /// [`Style::GoldenHour`] as if shooting into the sun, whatever the frame says.
+    GoldenBacklit,
+    /// [`Style::GoldenHour`] as if the sun were behind the camera, whatever the frame says.
+    GoldenFrontlit,
+}
+
+impl Style {
+    fn golden(self) -> bool {
+        matches!(self, Style::GoldenHour | Style::GoldenBacklit | Style::GoldenFrontlit)
+    }
 }
 
 /// [`auto`] in a style: deterministic, from the frame's stats and its faces (or marked subjects).
-/// The club style keeps faces out of Pop and Sheen: the heads `develop::autoface` finds in the frame
+/// The club and golden-hour styles keep faces out of Pop and Sheen: the heads `develop::autoface` finds in the frame
 /// developed with the natural look (lifted where still dark, looked at four ways, `all_faces` from the
 /// cull among them), as keep-outs in the upright photo; without an engine, the detected faces.
 pub fn auto_styled(
@@ -616,7 +636,7 @@ pub fn auto_styled(
     let (look, why) = auto(&s.edit, &s.stats, &s.subjects, s.marked);
     Some(match style {
         Style::Natural => (look, why),
-        Style::Club | Style::ClubSoft => {
+        Style::Club | Style::ClubSoft | Style::GoldenHour | Style::GoldenBacklit | Style::GoldenFrontlit => {
             let keepouts = match super::autoface::detect(file, &look.onto(&s.edit), all_faces, engine) {
                 Some(d) => d.keepouts,
                 None => {
@@ -625,6 +645,21 @@ pub fn auto_styled(
                     out.iter().map(|e| super::keepout::to_source(e, s.edit.quarter, &s.edit.geometry_of(), a)).collect()
                 }
             };
+            if style.golden() {
+                let light = match style {
+                    Style::GoldenBacklit => (Light::IntoTheSun, "into the sun (chosen)".to_string()),
+                    Style::GoldenFrontlit => (Light::SunBehind, "sun behind you (chosen)".to_string()),
+                    _ => Light::of(&s.stats, !s.faces.is_empty() || s.marked),
+                };
+                let (look, why) = golden(look, light, &keepouts);
+                // Skin measured on the look's own render, then brought to the skin line (`skin_fix`).
+                // The lift stays the soft ellipses: against a bright sunset sky the people's outline
+                // drew a grey halo round hair and shoulders.
+                return Some(match see_with(file, &look.onto(&s.edit), faces, 640).and_then(|r| skin_of(&r.image, &r.faces)) {
+                    Some(sk) => skin_fix(look, &why, sk),
+                    None => (look, why),
+                });
+            }
             let (mut look, why) = if style == Style::ClubSoft { club_soft(look, &why, &keepouts) } else { club(look, &why, &keepouts) };
             // The lift follows the people's outline where Vision outlines them (`matte`), else the
             // ellipses as before.
@@ -718,6 +753,200 @@ pub fn club_soft(look: Look, why: &str, keepouts: &[Ellipse]) -> (Look, String) 
     }
     let ev = look.exposure;
     (look, format!("club, soft: the people {ev:+.2} EV, a lighter mist and halation, the dark around them eased, colour as shot ({why})"))
+}
+
+// ---------- golden hour through a Black Pro-Mist (the owner's Bali sunset, 2026-12-06) ----------
+//
+// Research behind it (2026-12-06): a Black Pro-Mist already blooms the lights, lifts the shadows and
+// lowers contrast at the lens (Digital Camera World's 1/4 review: "raises shadows", highlights softened,
+// skin barely touched), so the look adds no Mist or Halation and gives back some contrast and black
+// density (Fstoppers, "Why raising the blacks can make a Lightroom sunset glow": the glow lives in the
+// lifted blacks round the light, so the floor comes down only part way). Golden light makes skin read
+// orange; colourists keep the warmth in the scene and tame the skin instead (Lightroom: Orange
+// saturation down, Orange luminance up, hue nudged towards red; white balance cooled only a little),
+// skin on the vectorscope's skin line (I-line, 123°). Backlit subjects are lifted with a subject mask
+// while the sky and the sun's roll-off are held (Adobe's and Fstoppers' backlit-portrait guides).
+
+/// Where the sun is, for the golden-hour look.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Light {
+    /// Shooting into the sun: the people backlit against a bright sky, the sun in or near the frame.
+    IntoTheSun,
+    /// The sun behind the camera: the people lit by it.
+    SunBehind,
+}
+
+/// The share of clipped pixels that says the sun (or its glare) is in the frame: the owner's backlit
+/// picks measured 0.002–0.04, the sun-lit ones 0 (white dresses and skies included, the mist keeping
+/// them under white).
+pub const SUN_CLIPPED: f32 = 0.002;
+
+impl Light {
+    /// From a frame's stats: the sun in the frame (some of it clipped), or no face to be found in a
+    /// frame whose lights are bright (a silhouette against the sky), is into the sun; otherwise the
+    /// sun is behind the camera. `people`: faces were found or subjects marked.
+    pub fn of(st: &Stats, people: bool) -> (Light, String) {
+        if st.clipped_bright >= SUN_CLIPPED {
+            (Light::IntoTheSun, format!("into the sun ({:.1}% of the frame at white)", st.clipped_bright * 100.0))
+        } else if !people && st.p95 >= 0.8 {
+            (Light::IntoTheSun, "into the sun (a silhouette against a bright sky)".into())
+        } else {
+            (Light::SunBehind, "sun behind you".into())
+        }
+    }
+}
+
+/// How far the golden look takes exposure (EV, from the natural look's exposure on the faces): down
+/// as far as −GOLDEN_MAX_EV, up to GOLDEN_MAX_EV with the sun behind you but only GOLDEN_INTO_MAX_EV into
+/// the sun, where any more spread the sun's bloom over the heads (DSC01879, DSC01904 at +0.6 EV): the
+/// people are lifted by Shadows and the mask instead, the sky and the sun's roll-off left to carry the frame.
+pub const GOLDEN_MAX_EV: f32 = 0.6;
+pub const GOLDEN_INTO_MAX_EV: f32 = 0.15;
+/// Highlight roll-off into the sun: low. The raw holds the Black Pro-Mist's bloom above white round the
+/// sun; a roll-off of 60–70 brought it back into range as a wide flat glare over the heads (DSC01904,
+/// DSC01808), where 0–20 keeps the compact disc the camera drew.
+pub const GOLDEN_INTO_ROLLOFF: f32 = 15.0;
+
+/// The subject mask's falloff in the golden look (EV under the people): into the sun, and with the sun
+/// behind you. Soft (feather [`GOLDEN_FEATHER`]) and on the ellipses only, so a bright sky darkens as a
+/// gentle gradient, never as a halo round the people.
+pub const GOLDEN_LIFT: [f32; 2] = [0.6, 0.35];
+pub const GOLDEN_FEATHER: f32 = 0.7;
+
+/// The golden-hour look over a natural one (`look`, made by [`auto`]: its exposure and its mask on the
+/// people), for `light` (with its words): no Mist or Halation (the filter on the lens made them),
+/// contrast and part of the black floor given back, the sky's gradient held by Highlights and the
+/// roll-off, a touch of vibrance for sea and sky, skin a little lighter (Lightroom's Orange luminance).
+/// Into the sun: the people lifted by Shadows and the subject mask, the sun's disc kept (a low roll-off,
+/// [`GOLDEN_INTO_ROLLOFF`]), the sky darkened by Highlights, rim-lit hair given some
+/// sheen, white balance as shot (the warmth is the picture). Sun behind you: a gentler lift, the warm
+/// cast eased a little. Skin saturation and hue are set afterwards from the skin measured on the
+/// render ([`skin_fix`]). `keepouts` are the faces kept out of Pop and Sheen, in the upright photo.
+pub fn golden(mut look: Look, light: (Light, String), keepouts: &[Ellipse]) -> (Look, String) {
+    let into = light.0 == Light::IntoTheSun;
+    look.exposure = look.exposure.clamp(-GOLDEN_MAX_EV, if into { GOLDEN_INTO_MAX_EV } else { GOLDEN_MAX_EV });
+    look.contrast = if into { 10.0 } else { 8.0 };
+    look.highlights = if into { -35.0 } else { -10.0 };
+    look.shadows = if into { 25.0 } else { 0.0 };
+    look.blacks = if into { -30.0 } else { -22.0 };
+    look.rolloff = if into { GOLDEN_INTO_ROLLOFF } else { 40.0 };
+    look.temp = if into { 0.0 } else { -5.0 };
+    look.tint = 0.0;
+    look.saturation = 0.0;
+    look.vibrance = if into { 8.0 } else { 5.0 };
+    look.purple_sat = 0.0;
+    look.purple_lum = 0.0;
+    look.skin_lum = if into { 10.0 } else { 6.0 };
+    look.skin_sat = 0.0;
+    look.skin_hue = 0.0;
+    look.pop = if into { 10.0 } else { 8.0 };
+    look.sheen = if into { 25.0 } else { 10.0 };
+    look.mist = 0.0;
+    look.halation = 0.0;
+    if let Some(m) = look.mask.as_mut() {
+        m.ev = GOLDEN_LIFT[usize::from(!into)];
+        m.faces = vec![];
+        m.keepouts = keepouts.to_vec();
+        m.subject = super::grade::SubjectShape::Ellipses;
+        m.people.clear();
+        for e in &mut m.ellipses {
+            e.feather = GOLDEN_FEATHER;
+        }
+    }
+    let ev = look.exposure;
+    let what = if into {
+        "the people lifted out of the shadows against the sky, the sun kept as the camera drew it, rim light on the hair, warmth as shot"
+    } else {
+        "a gentle lift, the warm cast eased"
+    };
+    (
+        look,
+        format!(
+            "golden hour, {}: exposure {ev:+.2} EV, {what}, contrast and blacks given back to the mist, no added mist or halation",
+            light.1
+        ),
+    )
+}
+
+/// Skin measured on a render: mean HSV hue (degrees) and saturation of the skin pixels in the faces,
+/// the mean weight Skin saturation and hue give them (`grade::skin_tone_weight`), how many.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Skin {
+    pub hue: f32,
+    pub sat: f32,
+    pub weight: f32,
+    pub n: usize,
+}
+
+/// The skin in `faces` (boxes in `img`'s frame): the middle of each box (cheeks and nose, not hair or
+/// the background), pixels of skin's hues (red to yellow) with some saturation, neither black nor white.
+/// None with fewer than 50 such pixels.
+pub fn skin_of(img: &image::RgbImage, faces: &[FaceBox]) -> Option<Skin> {
+    let (w, h) = (img.width() as f32, img.height() as f32);
+    let (mut hs, mut hc, mut sat, mut wt, mut n) = (0f64, 0f64, 0f64, 0f64, 0usize);
+    for f in faces {
+        let x0 = ((f.x + f.w * 0.2) * w).max(0.0) as u32;
+        let x1 = (((f.x + f.w * 0.8) * w).max(0.0) as u32).min(img.width());
+        let y0 = ((f.y + f.h * 0.3) * h).max(0.0) as u32;
+        let y1 = (((f.y + f.h * 0.85) * h).max(0.0) as u32).min(img.height());
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let c = img.get_pixel(x, y).0.map(|v| v as f32 / 255.0);
+                let mx = c[0].max(c[1]).max(c[2]);
+                let (hh, s) = hue_sat(c);
+                if (hh <= 55.0 || hh >= 340.0) && s > 0.1 && s < 0.9 && mx > 0.15 && mx < 0.98 {
+                    let r = (hh as f64).to_radians();
+                    hs += r.sin();
+                    hc += r.cos();
+                    sat += s as f64;
+                    wt += super::grade::skin_tone_weight(hh, s, mx) as f64;
+                    n += 1;
+                }
+            }
+        }
+    }
+    (n >= 50).then(|| Skin {
+        hue: (hs.atan2(hc).to_degrees() as f32).rem_euclid(360.0),
+        sat: (sat / n as f64) as f32,
+        weight: (wt / n as f64) as f32,
+        n,
+    })
+}
+
+/// Where natural skin sits after the golden look: saturation of sun-kissed but not orange skin (the
+/// owner's "too orange" group of four measured 0.65–0.71; skin the light left alone on those frames
+/// 0.38–0.50), and the band of HSV hue that reads as skin rather than orange (yellow) or pink (red),
+/// round the vectorscope's skin line (123°, about 17° of hue in sRGB): 10…20°.
+pub const SKIN_SAT: f32 = 0.45;
+pub const SKIN_HUE: [f32; 2] = [10.0, 20.0];
+
+/// Skin saturation and hue for the look from the skin measured on its render: saturation brought down
+/// to [`SKIN_SAT`] (never raised), hue turned back into [`SKIN_HUE`] (2° inside it) when outside, both
+/// through the weight those pixels get; saturation held to −60…0, hue to −100…+40.
+pub fn skin_fix(mut look: Look, why: &str, sk: Skin) -> (Look, String) {
+    let w = sk.weight.max(0.25);
+    let mut said = vec![];
+    if sk.sat > SKIN_SAT {
+        look.skin_sat = ((SKIN_SAT / sk.sat - 1.0) / w * 100.0).clamp(-60.0, 0.0).round();
+        said.push(format!("skin saturation {:.2} → {SKIN_SAT}", sk.sat));
+    }
+    let to = if sk.hue > SKIN_HUE[1] && sk.hue < 180.0 {
+        Some(SKIN_HUE[1] - 2.0)
+    } else if sk.hue < SKIN_HUE[0] || sk.hue >= 180.0 {
+        Some(SKIN_HUE[0] + 2.0)
+    } else {
+        None
+    };
+    if let Some(to) = to {
+        let dh = (to - sk.hue + 180.0).rem_euclid(360.0) - 180.0;
+        look.skin_hue = (dh / (super::grade::SKIN_HUE_DEG * w) * 100.0).clamp(-100.0, 40.0).round();
+        said.push(format!("skin hue {:.0}° → {to:.0}°", sk.hue));
+    }
+    if said.is_empty() {
+        return (look, why.to_string());
+    }
+    (look, format!("{why}; {}", said.join(", ")))
 }
 
 // ---------- the whole suggestion, shared by `suggest-edit` and the app's looks ----------
@@ -1029,6 +1258,95 @@ mod tests {
         assert_eq!(club(natural.clone(), &why, &faces).0, c, "deterministic");
         // The edit it makes renders with process 5 (Pop, Sheen, Mist and Halation).
         assert_eq!(c.onto(&Edit::default()).process, crate::develop::HALATION_PROCESS);
+    }
+
+    fn golden_stats(clipped: f32, subject: Option<f32>) -> Stats {
+        Stats { mean: 0.5, median: 0.55, p95: 0.93, clipped_bright: clipped, clipped_dark: 0.0, purple: 0.0, rb: 1.2, g: 0.97, subject }
+    }
+
+    /// Into the sun or with the sun behind: the sun in the frame (some of it clipped), or a silhouette
+    /// with no face against a bright sky, is backlit; as the owner's picks of 2026-12-06 measured
+    /// (DSC01887 3.3% clipped, DSC01705 no face and lights at 0.87; DSC01913 and DSC01841 nothing clipped).
+    #[test]
+    fn golden_tells_into_the_sun_from_sun_behind() {
+        assert_eq!(Light::of(&golden_stats(0.033, Some(0.56)), true).0, Light::IntoTheSun);
+        assert_eq!(Light::of(&golden_stats(0.004, Some(0.48)), true).0, Light::IntoTheSun);
+        assert_eq!(Light::of(&golden_stats(0.0, Some(0.29)), true).0, Light::SunBehind);
+        assert_eq!(Light::of(&Stats { median: 0.17, p95: 0.87, ..golden_stats(0.001, None) }, false).0, Light::IntoTheSun);
+        assert_eq!(Light::of(&Stats { p95: 0.57, ..golden_stats(0.0, None) }, false).0, Light::SunBehind, "no face, no bright sky");
+        assert_eq!(Light::of(&golden_stats(0.0, None), true).0, Light::SunBehind, "marked subjects, sun behind");
+    }
+
+    /// The golden look: no Mist or Halation (the Black Pro-Mist on the lens made them), contrast and
+    /// blacks given back, the sun's roll-off held, exposure kept low (into the sun barely raised), the people lifted
+    /// by soft ellipses (never their outline: it haloed against the sky), white balance as shot into the
+    /// sun and a little cooler with the sun behind; the same on every frame.
+    #[test]
+    fn golden_adds_no_mist_and_gives_contrast_back() {
+        let face = [Subject { x: 0.5, y: 0.3, r: 0.04 }];
+        let (natural, _) = auto(&Edit::default(), &golden_stats(0.0, Some(0.1)), &face, false);
+        assert!(natural.exposure > GOLDEN_MAX_EV, "a dark face lifts the natural look: {}", natural.exposure);
+        let keep = face_keepouts(&[FaceBox { x: 0.45, y: 0.2, w: 0.1, h: 0.15, score: 0.9 }], 600, 400);
+        let mut natural_people = natural.clone();
+        natural_people.mask.as_mut().unwrap().subject = super::super::grade::SubjectShape::People;
+        for (light, lift, temp, ev) in
+            [(Light::IntoTheSun, GOLDEN_LIFT[0], 0.0, GOLDEN_INTO_MAX_EV), (Light::SunBehind, GOLDEN_LIFT[1], -5.0, GOLDEN_MAX_EV)]
+        {
+            let (g, why) = golden(natural_people.clone(), (light, "test".into()), &keep);
+            assert_eq!((g.mist, g.halation), (0.0, 0.0), "the filter made them");
+            assert!(g.contrast > 0.0 && g.blacks < 0.0 && g.highlights < 0.0, "{g:?}");
+            assert_eq!(g.rolloff, if light == Light::IntoTheSun { GOLDEN_INTO_ROLLOFF } else { 40.0 });
+            assert_eq!(g.exposure, ev, "held: into the sun the people rise by Shadows, not exposure");
+            assert_eq!(g.shadows > 0.0, light == Light::IntoTheSun);
+            assert_eq!((g.temp, g.tint, g.saturation), (temp, 0.0, 0.0));
+            assert_eq!((g.skin_sat, g.skin_hue), (0.0, 0.0), "set by skin_fix from the render");
+            let m = g.mask.clone().unwrap();
+            assert!(m.ev == lift && m.subject == super::super::grade::SubjectShape::Ellipses && m.keepouts == keep, "{m:?}");
+            assert!(m.ellipses.iter().all(|e| e.feather == GOLDEN_FEATHER));
+            assert!(why.starts_with("golden hour, test:") && why.contains("no added mist"), "{why}");
+            assert_eq!(golden(natural_people.clone(), (light, "test".into()), &keep).0, g, "deterministic");
+            assert_eq!(g.onto(&Edit::default()).process, PROCESS);
+        }
+    }
+
+    /// Skin brought to natural from what the render measured: the owner's "too orange" group of four
+    /// (DSC01913: saturation 0.74 under the look, hue 14° on the skin line) loses saturation only; the
+    /// sun-glared skin of DSC01887 (27°, towards yellow) turns back to red too; skin already natural is
+    /// left alone, and pale skin never gains saturation.
+    #[test]
+    fn skin_fix_brings_skin_to_the_line() {
+        let (four, why) = skin_fix(Look::default(), "golden", Skin { hue: 13.7, sat: 0.74, weight: 0.8, n: 30_000 });
+        assert!(four.skin_sat < -40.0 && four.skin_sat >= -60.0 && four.skin_hue == 0.0, "{four:?}");
+        assert!(why.contains("skin saturation 0.74"), "{why}");
+        let w = 0.8;
+        assert!(((1.0 + four.skin_sat / 100.0 * w) * 0.74 - SKIN_SAT).abs() < 0.01, "lands on SKIN_SAT through the weight");
+        let (glare, _) = skin_fix(Look::default(), "", Skin { hue: 27.0, sat: 0.62, weight: 0.6, n: 10_000 });
+        assert!(glare.skin_sat < 0.0 && glare.skin_hue < 0.0, "{glare:?}");
+        let (red, _) = skin_fix(Look::default(), "", Skin { hue: 4.0, sat: 0.4, weight: 0.8, n: 10_000 });
+        assert!(red.skin_hue > 0.0 && red.skin_sat == 0.0, "{red:?}");
+        let (wrapped, _) = skin_fix(Look::default(), "", Skin { hue: 355.0, sat: 0.4, weight: 0.8, n: 10_000 });
+        assert!(wrapped.skin_hue > 0.0 && wrapped.skin_hue <= 40.0, "magenta-red skin turns towards orange: {wrapped:?}");
+        let (ok, why) = skin_fix(Look::default(), "golden", Skin { hue: 16.0, sat: 0.4, weight: 0.8, n: 10_000 });
+        assert_eq!((ok.skin_sat, ok.skin_hue, why.as_str()), (0.0, 0.0, "golden"));
+    }
+
+    /// Skin is measured in the middle of the face boxes, on skin's hues only: hair, the background and a
+    /// blue sky around the face don't count.
+    #[test]
+    fn skin_is_measured_in_the_faces() {
+        let img = image::RgbImage::from_fn(200, 100, |x, y| {
+            if (40..80).contains(&x) && (20..80).contains(&y) {
+                image::Rgb([210, 140, 95]) // orange skin, hue ≈ 23°
+            } else if y < 20 {
+                image::Rgb([30, 20, 15]) // dark hair
+            } else {
+                image::Rgb([90, 150, 230]) // sky
+            }
+        });
+        let face = FaceBox { x: 0.15, y: 0.05, w: 0.3, h: 0.8, score: 0.9 };
+        let sk = skin_of(&img, &[face]).unwrap();
+        assert!((sk.hue - 23.0).abs() < 1.0 && (sk.sat - 0.548).abs() < 0.01 && sk.weight > 0.8, "{sk:?}");
+        assert!(skin_of(&img, &[FaceBox { x: 0.8, y: 0.5, w: 0.1, h: 0.1, score: 0.9 }]).is_none(), "sky only");
     }
 
     /// The owner's grading of a real night (2026-11-30): in a dark room the exposure follows the median

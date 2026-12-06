@@ -588,7 +588,9 @@ pub(crate) enum Cmd {
         auto: bool,
         /// The look --auto makes: natural (corrects, the colour tamed) or club (lean into the darkness,
         /// the people lifted and popped, a black mist's glow, a warm halation round the lights, colour as shot: premium club photos)
-        /// or club-soft (the club look held back). With a people lift the check also runs the lift check
+        /// or club-soft (the club look held back) or golden-hour (sunset through a Black Pro-Mist: no added mist,
+        /// contrast and blacks given back, skin brought to the skin line; into the sun or sun behind you, told
+        /// per frame) or golden-backlit / golden-frontlit (the same, the light chosen). With a people lift the check also runs the lift check
         /// (hard edges, holes, split skin: "check.lift").
         #[arg(long, value_enum, default_value_t = StyleArg::Natural, requires = "auto")]
         style: StyleArg,
@@ -1108,6 +1110,9 @@ pub(crate) enum StyleArg {
     Natural,
     Club,
     ClubSoft,
+    GoldenHour,
+    GoldenBacklit,
+    GoldenFrontlit,
 }
 
 /// `tether --source`.
@@ -1854,6 +1859,9 @@ fn run(cmd: Cmd) -> Result<()> {
                 StyleArg::Natural => shotseer::develop::suggest::Style::Natural,
                 StyleArg::Club => shotseer::develop::suggest::Style::Club,
                 StyleArg::ClubSoft => shotseer::develop::suggest::Style::ClubSoft,
+                StyleArg::GoldenHour => shotseer::develop::suggest::Style::GoldenHour,
+                StyleArg::GoldenBacklit => shotseer::develop::suggest::Style::GoldenBacklit,
+                StyleArg::GoldenFrontlit => shotseer::develop::suggest::Style::GoldenFrontlit,
             };
             cli::aiedit::suggest_edit(file, params, auto, style, reason, !no_check, !no_fix, dry_run, yes)
         }
