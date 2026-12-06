@@ -555,6 +555,7 @@ export const events = {
 	lightroomHeld: makeEvent<LightroomHeldEvent, LightroomHeldEvent>("lightroom-held"),
 	looksProgress: makeEvent<LooksProgressEvent_Serialize, LooksProgressEvent_Deserialize>("looks-progress"),
 	mainFound: makeEvent<MainFoundEvent, MainFoundEvent>("main-found"),
+	matteReady: makeEvent<MatteReadyEvent, MatteReadyEvent>("matte-ready"),
 	menu: makeEvent<MenuEvent, MenuEvent>("menu"),
 	mergeDone: makeEvent<MergeDoneEvent_Serialize, MergeDoneEvent_Deserialize>("merge-done"),
 	mergeProgress: makeEvent<MergeProgressEvent, MergeProgressEvent>("merge-progress"),
@@ -3136,6 +3137,12 @@ export type Matched_Serialize = {
 	before: Edit_Serialize,
 	after: Edit_Serialize,
 };
+
+/**
+ *  A photo's person mask was settled in the background (the person cut-out landed, or failed
+ *  for good, ADR 0033): the photo; its person matte may have changed.
+ */
+export type MatteReadyEvent = string;
 
 /**  A tray or Mac menu item the UI handles (its id). */
 export type MenuEvent = string;

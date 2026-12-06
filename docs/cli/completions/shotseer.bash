@@ -592,6 +592,9 @@ _shotseer() {
             shotseer__subcmd__help__subcmd__tools,fake)
                 cmd="shotseer__subcmd__help__subcmd__tools__subcmd__fake"
                 ;;
+            shotseer__subcmd__help__subcmd__tools,fake-masks)
+                cmd="shotseer__subcmd__help__subcmd__tools__subcmd__fake__subcmd__masks"
+                ;;
             shotseer__subcmd__help__subcmd__tools,install)
                 cmd="shotseer__subcmd__help__subcmd__tools__subcmd__install"
                 ;;
@@ -1051,6 +1054,9 @@ _shotseer() {
             shotseer__subcmd__tools,fake)
                 cmd="shotseer__subcmd__tools__subcmd__fake"
                 ;;
+            shotseer__subcmd__tools,fake-masks)
+                cmd="shotseer__subcmd__tools__subcmd__fake__subcmd__masks"
+                ;;
             shotseer__subcmd__tools,help)
                 cmd="shotseer__subcmd__tools__subcmd__help"
                 ;;
@@ -1071,6 +1077,9 @@ _shotseer() {
                 ;;
             shotseer__subcmd__tools__subcmd__help,fake)
                 cmd="shotseer__subcmd__tools__subcmd__help__subcmd__fake"
+                ;;
+            shotseer__subcmd__tools__subcmd__help,fake-masks)
+                cmd="shotseer__subcmd__tools__subcmd__help__subcmd__fake__subcmd__masks"
                 ;;
             shotseer__subcmd__tools__subcmd__help,help)
                 cmd="shotseer__subcmd__tools__subcmd__help__subcmd__help"
@@ -3377,7 +3386,7 @@ _shotseer() {
             return 0
             ;;
         shotseer__subcmd__help__subcmd__tools)
-            opts="list describe install run check fake"
+            opts="list describe install run check fake fake-masks"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3419,6 +3428,20 @@ _shotseer() {
             return 0
             ;;
         shotseer__subcmd__help__subcmd__tools__subcmd__fake)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        shotseer__subcmd__help__subcmd__tools__subcmd__fake__subcmd__masks)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -6487,7 +6510,7 @@ _shotseer() {
             return 0
             ;;
         shotseer__subcmd__tools)
-            opts="-h --help list describe install run check fake help"
+            opts="-h --help list describe install run check fake fake-masks help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -6542,8 +6565,22 @@ _shotseer() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        shotseer__subcmd__tools__subcmd__fake__subcmd__masks)
+            opts="-h --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         shotseer__subcmd__tools__subcmd__help)
-            opts="list describe install run check fake help"
+            opts="list describe install run check fake fake-masks help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -6585,6 +6622,20 @@ _shotseer() {
             return 0
             ;;
         shotseer__subcmd__tools__subcmd__help__subcmd__fake)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        shotseer__subcmd__tools__subcmd__help__subcmd__fake__subcmd__masks)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
