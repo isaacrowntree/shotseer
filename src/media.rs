@@ -452,9 +452,10 @@ pub fn read_meta(path: &Path) -> Option<Meta> {
 /// Sony's maker note (an IFD whose offsets are the file's, after a `SONY DSC \0\0\0` header on older
 /// bodies, straight away on newer ones such as the A7 V): a frame of the A7 V's Shooting for HDR and NR
 /// Shooting sets is shot in Continuous release mode (0xb049 = 2) with its place in the sequence
-/// (0xb04a ≥ 1), and tag 0x2025's first byte is 5. Tag 0x2025 alone is no sign: on the owner's A7 V
-/// (firmware 1.00) ordinary single shots carry 0, 2, 4, 5 and 7 there, so two shots a second apart
-/// were merged as a set. All three must agree.
+/// (0xb04a ≥ 1), and the sequence's length in the enciphered block 0x9400 (byte 0x1e, ExifTool's
+/// `SequenceLength`) is the set's: 4 on every set the owner's A7 V shot, where a plain burst says 0
+/// (continuous) and a single shot 1. Tag 0x2025 is no sign either way: the owner's sets carry 0, 5 and
+/// 7 there, and so do single shots (a rule on it merged two shots a second apart and missed sets).
 fn sony_multi_frame<R: Read + Seek>(r: &mut R, t: &Tiff, note: &Entry) -> bool {
     let off = t.u32(note.val);
     let mut head = [0u8; 12];
@@ -464,10 +465,30 @@ fn sony_multi_frame<R: Read + Seek>(r: &mut R, t: &Tiff, note: &Entry) -> bool {
     let at = if head.starts_with(b"SONY DSC ") { off + 12 } else { off };
     let ifd = t.ifd(r, at);
     let tag = |id: u16| ifd.iter().find(|e| e.tag == id);
-    let marked = tag(0x2025).is_some_and(|e| e.count == 4 && e.val[0] == 5);
     let continuous = tag(0xb049).is_some_and(|e| t.int(e) == 2);
     let in_sequence = tag(0xb04a).is_some_and(|e| (1..0xffff).contains(&t.int(e)));
-    marked && continuous && in_sequence
+    let length = tag(0x9400).and_then(|e| sony_sequence_length(r, t, e));
+    continuous && in_sequence && length.is_some_and(|n| (2..=64).contains(&n))
+}
+
+/// Byte 0x1e of Sony's block 0x9400, deciphered (Sony's substitution: a byte `b` below 249 is stored as
+/// `b³ mod 249`, others as they are).
+fn sony_sequence_length<R: Read + Seek>(r: &mut R, t: &Tiff, e: &Entry) -> Option<u8> {
+    const AT: u64 = 0x1e;
+    if e.count <= AT as u32 {
+        return None;
+    }
+    let mut b = [0u8];
+    r.seek(SeekFrom::Start(t.base + t.u32(e.val) as u64 + AT)).ok()?;
+    r.read_exact(&mut b).ok()?;
+    Some(sony_decipher(b[0]))
+}
+
+fn sony_decipher(c: u8) -> u8 {
+    if c >= 249 {
+        return c;
+    }
+    (0..249u32).find(|&b| b * b * b % 249 == c as u32).map_or(c, |b| b as u8)
 }
 
 /// The head of a file read by `craft-metadata` (see [`craft_meta`]); also the lens step's identity of such files.
@@ -879,8 +900,9 @@ mod sony_set_tests {
     use super::*;
 
     /// A little-endian TIFF with an Exif IFD whose maker note is a bare Sony IFD (as the A7 V writes it)
-    /// holding 0x2025 (four bytes), 0xb049 (release mode) and 0xb04a (sequence number).
-    fn sony_tiff(tag_2025: [u8; 4], release: u16, sequence: u16) -> Vec<u8> {
+    /// holding 0x2025 (four bytes), 0xb049 (release mode), 0xb04a (sequence number) and 0x9400 (48 bytes,
+    /// enciphered, the sequence length at 0x1e).
+    fn sony_tiff(tag_2025: [u8; 4], release: u16, sequence: u16, length: u8) -> Vec<u8> {
         let entry = |tag: u16, ty: u16, count: u32, val: [u8; 4]| {
             let mut e = vec![];
             e.extend(tag.to_le_bytes());
@@ -898,15 +920,26 @@ mod sony_set_tests {
             b.extend(0u32.to_le_bytes());
             b
         };
-        // Layout: header (8), IFD0 at 8 (1 entry: 18 bytes), Exif IFD at 26 (1 entry), maker note at 44.
+        // Layout: header (8), IFD0 at 8 (1 entry: 18 bytes), Exif IFD at 26 (1 entry), maker note at 44
+        // (4 entries: 54 bytes), the 0x9400 block after it.
         let (exif_at, note_at) = (26u32, 44u32);
-        let note = ifd(vec![entry(0x2025, 1, 4, tag_2025), entry(0xb049, 3, 1, short(release)), entry(0xb04a, 3, 1, short(sequence))]);
+        let block_at = note_at + 54;
+        let mut block = vec![0u8; 48];
+        block[0x1e] = ((length as u32).pow(3) % 249) as u8;
+        let note = ifd(vec![
+            entry(0x2025, 1, 4, tag_2025),
+            entry(0x9400, 7, block.len() as u32, block_at.to_le_bytes()),
+            entry(0xb049, 3, 1, short(release)),
+            entry(0xb04a, 3, 1, short(sequence)),
+        ]);
         let mut b = b"II*\0".to_vec();
         b.extend(8u32.to_le_bytes());
         b.extend(ifd(vec![entry(0x8769, 4, 1, exif_at.to_le_bytes())]));
-        b.extend(ifd(vec![entry(0x927C, 7, note.len() as u32, note_at.to_le_bytes())]));
+        b.extend(ifd(vec![entry(0x927C, 7, note.len() as u32 + 48, note_at.to_le_bytes())]));
         assert_eq!(b.len() as u32, note_at);
         b.extend(note);
+        assert_eq!(b.len() as u32, block_at);
+        b.extend(block);
         b
     }
 
@@ -936,17 +969,31 @@ mod sony_set_tests {
     }
 
     #[test]
-    fn a_set_frame_is_continuous_numbered_and_marked() {
-        assert!(multi(sony_tiff([5, 0, 0, 0], 2, 3)));
+    fn sony_cipher_round_trips() {
+        for b in 0..=255u8 {
+            let c = if b < 249 { ((b as u32).pow(3) % 249) as u8 } else { b };
+            assert_eq!(sony_decipher(c), b);
+        }
+        assert_eq!(sony_decipher(0x40), 4, "the byte the owner's sets carry");
     }
 
     #[test]
-    fn ordinary_shots_are_never_a_set_whatever_0x2025_says() {
-        // Seen on the owner's A7 V on single shots: 0x2025 at 2, 5 and 7 with Normal release.
-        for first in [0, 2, 4, 5, 7] {
-            assert!(!multi(sony_tiff([first, 1, 0, 0], 0, 0)), "0x2025 first byte {first}, Normal, Single");
+    fn a_set_frame_is_continuous_numbered_and_of_a_sets_length() {
+        // The owner's A7 V sets: 0x2025 at 5 (2026-12-05), 7 and 0 (2026-12-06), all four frames long.
+        for first in [0, 5, 7] {
+            assert!(multi(sony_tiff([first, 3, 0, 0], 2, 3, 4)), "0x2025 first byte {first}");
         }
-        assert!(!multi(sony_tiff([2, 0, 0, 0], 2, 1)), "continuous but not marked");
-        assert!(!multi(sony_tiff([5, 0, 0, 0], 2, 0)), "marked and continuous but no place in a sequence");
+        assert!(multi(sony_tiff([0, 0, 0, 0], 2, 1, 16)), "a 16-frame NR set");
+    }
+
+    #[test]
+    fn ordinary_shots_and_bursts_are_never_a_set_whatever_0x2025_says() {
+        // Seen on the owner's A7 V on single shots: 0x2025 at 0, 2, 4, 5 and 7 with Normal release.
+        for first in [0, 2, 4, 5, 7] {
+            assert!(!multi(sony_tiff([first, 1, 0, 0], 0, 0, 1)), "0x2025 first byte {first}, Normal, Single");
+        }
+        assert!(!multi(sony_tiff([5, 0, 0, 0], 2, 1, 0)), "a plain continuous burst");
+        assert!(!multi(sony_tiff([5, 0, 0, 0], 2, 0, 4)), "no place in a sequence");
+        assert!(!multi(sony_tiff([5, 0, 0, 0], 0, 1, 4)), "not continuous");
     }
 }
