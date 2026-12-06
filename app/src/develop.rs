@@ -130,6 +130,8 @@ pub(crate) fn watch_saved_edits(app: &AppHandle) {
 /// Edit view fetches its photo's person matte again (`matte-ready`).
 pub(crate) fn watch_mattes(app: &AppHandle) {
     shotseer::masks::work_in_background(true);
+    // The matte and people caches forget a photo before the Edit view is told to fetch it again.
+    shotseer::develop::matte::follow_landings();
     let app = app.clone();
     shotseer::masks::on_landed(move |file| {
         let _ = MatteReadyEvent(file.display().to_string()).emit(&app);

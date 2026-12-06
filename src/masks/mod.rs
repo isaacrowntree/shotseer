@@ -128,7 +128,13 @@ pub fn on_landed(f: impl Fn(&Path) + Send + Sync + 'static) {
     LISTENERS.lock().unwrap_or_else(|p| p.into_inner()).push(Box::new(f));
 }
 
-fn landed(origin: &Path) {
+/// As [`on_landed`], called before every listener added with it: caches made from masks forget
+/// the photo before anyone is told to fetch it again.
+pub(crate) fn on_landed_first(f: impl Fn(&Path) + Send + Sync + 'static) {
+    LISTENERS.lock().unwrap_or_else(|p| p.into_inner()).insert(0, Box::new(f));
+}
+
+pub(crate) fn landed(origin: &Path) {
     for f in LISTENERS.lock().unwrap_or_else(|p| p.into_inner()).iter() {
         f(origin);
     }

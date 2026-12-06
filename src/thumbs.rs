@@ -626,6 +626,13 @@ impl Thumbs {
     }
 }
 
+/// Whether an edited thumbnail is kept: not when it was drawn with a stand-in people mask
+/// (`provisional`), nor when a people mask landed for the photo while it was drawn (`landings`
+/// before and after, `develop::matte::landings`).
+fn keep_edited(provisional: bool, before: u64, after: u64) -> bool {
+    !provisional && before == after
+}
+
 impl Thumbs {
     /// The thumbnail for a request of `w` px drawn with the photo's effective edit
     /// (`develop::effective_edit`: crop, straighten, rotate, tone, WB, dust, lens), asked for with the
@@ -637,12 +644,15 @@ impl Thumbs {
     pub fn get_edited(&self, path: &Path, w: u32, stamp: &str) -> Option<(Arc<Vec<u8>>, Source, bool)> {
         let rung = rung_for(w);
         let fp = self.fps.key(path)?;
+        // What a `people` lift's mask comes from (the cut-out component or Vision alone): a
+        // thumbnail drawn with one isn't the other's.
+        let masks = crate::masks::person_tag();
         let name = |s: &str| {
             let r = match rung {
                 Rung::Px(r) => r.to_string(),
                 Rung::Full => "full".into(),
             };
-            blake3::hash(format!("t5|e|{fp}|{r}|{s}").as_bytes()).to_hex()[..32].to_string()
+            blake3::hash(format!("t5|e|{fp}|{r}|{s}|{masks}").as_bytes()).to_hex()[..32].to_string()
         };
         let in_mem = !matches!(rung, Rung::Px(r) if r < 1280);
         let cached = |n: &str| {
@@ -678,12 +688,20 @@ impl Thumbs {
             Rung::Full => w.min(8192),
         };
         let edit = crate::develop::effective_edit(path);
+        let key_file = crate::develop::edit_key(path);
+        let landings = crate::develop::matte::landings(&key_file);
         // Thumbnails start from the camera's picture (fast), never a raw develop (ADR 0023).
         let img =
             crate::develop::render_sized_from(path, &edit, &crate::develop::export::Size::LongEdge { px }, crate::develop::Base::Camera)?;
         let mut bytes = preview::encode_jpeg(&img, 82)?;
         bytes.shrink_to_fit();
         let b = Arc::new(bytes);
+        self.stats.rendered.fetch_add(1, Relaxed);
+        if !keep_edited(crate::develop::matte::provisional(path), landings, crate::develop::matte::landings(&key_file)) {
+            // Drawn with a stand-in people mask (the cut-out is still being made, or landed while
+            // this was drawn): shown, never kept, so the next request draws it with the cut-out.
+            return Some((b, Source::Rendered, false));
+        }
         let n = name(&now);
         if matches!(rung, Rung::Px(_)) {
             self.disk.put(&n, &b);
@@ -691,7 +709,6 @@ impl Thumbs {
         if in_mem {
             self.mem.insert(&n, b.clone());
         }
-        self.stats.rendered.fetch_add(1, Relaxed);
         Some((b, Source::Rendered, fresh))
     }
 }
@@ -856,6 +873,13 @@ pub fn with_orientation(jpeg: &[u8], orientation: u16) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edited_thumbnails_drawn_with_a_stand_in_mask_are_not_kept() {
+        assert!(keep_edited(false, 0, 0));
+        assert!(!keep_edited(true, 0, 0), "the cut-out is still being made");
+        assert!(!keep_edited(false, 0, 1), "it landed while this was drawn");
+    }
 
     fn q() -> Queue<u32> {
         Queue::new([2, 2, 3, 3])

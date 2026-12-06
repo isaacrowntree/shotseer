@@ -1354,7 +1354,7 @@ fn key(file: &Path) -> Option<String> {
     Some(blake3::hash(format!("{}|{}|{t}|{}|{source}", file.display(), m.len(), super::matte::EDGE).as_bytes()).to_hex().to_string())
 }
 
-static MEMORY: Mutex<Option<HashMap<String, Option<Arc<Layout>>>>> = Mutex::new(None);
+static MEMORY: Mutex<Option<HashMap<String, super::matte::Held<Layout>>>> = Mutex::new(None);
 
 /// Drop what's held in memory for `file` (its people mask changed: `masks::on_landed`).
 pub fn forget(file: &Path) {
@@ -1363,6 +1363,12 @@ pub fn forget(file: &Path) {
     {
         m.remove(&k);
     }
+}
+
+/// Whether the people held in memory for  (the shot's key file) are a stand-in.
+pub(crate) fn provisional(file: &Path) -> bool {
+    let Some(k) = key(file) else { return false };
+    MEMORY.lock().unwrap_or_else(|p| p.into_inner()).as_ref().and_then(|m| m.get(&k)).is_some_and(|h| h.provisional)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1383,10 +1389,18 @@ pub fn for_photo(file: &Path) -> Option<Arc<Layout>> {
     let k = key(&file)?;
     {
         let mut mem = MEMORY.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(m) = mem.get_or_insert_with(HashMap::new).get(&k) {
-            return m.clone();
+        let mem = mem.get_or_insert_with(HashMap::new);
+        let stale = match mem.get(&k) {
+            Some(h) if h.current(&file) => return h.value.clone(),
+            Some(_) => true,
+            None => false,
+        };
+        if stale {
+            // A stand-in whose cut-out has landed since: found again from it.
+            mem.remove(&k);
         }
     }
+    let begun = super::matte::landings(&file);
     let (png, json) = (cache_dir().join(format!("{k}.png")), cache_dir().join(format!("{k}.json")));
     let cached = (|| {
         let s: Stored = serde_json::from_slice(&std::fs::read(&json).ok()?).ok()?;
@@ -1407,7 +1421,11 @@ pub fn for_photo(file: &Path) -> Option<Arc<Layout>> {
             if provisional {
                 // A stand-in while the people mask is made: memory only.
                 let m = m.map(Arc::new);
-                MEMORY.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashMap::new).insert(k, m.clone());
+                MEMORY
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .get_or_insert_with(HashMap::new)
+                    .insert(k, super::matte::Held::new(m.clone(), true, begun));
                 return m;
             }
             let _ = std::fs::create_dir_all(cache_dir());
@@ -1437,7 +1455,7 @@ pub fn for_photo(file: &Path) -> Option<Arc<Layout>> {
     if mem.len() > 64 {
         mem.clear();
     }
-    mem.insert(k, made.clone());
+    mem.insert(k, super::matte::Held::new(made.clone(), false, begun));
     made
 }
 

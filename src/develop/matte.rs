@@ -398,7 +398,36 @@ fn key(file: &Path) -> Option<String> {
     Some(blake3::hash(format!("{}|{}|{t}|{EDGE}|{SOFT}|{source}", file.display(), m.len()).as_bytes()).to_hex().to_string())
 }
 
-static MEMORY: Mutex<Option<HashMap<String, Option<Arc<Matte>>>>> = Mutex::new(None);
+/// Something made from a photo's people mask, held in memory, with what it was made from: a
+/// stand-in (`provisional`: the cut-out was still being made, or failed this session) is only good
+/// until a people mask lands for that photo, counted from when its making began ([`landings`]),
+/// so a cut-out that lands while the stand-in is still being computed replaces it.
+pub(crate) struct Held<T> {
+    pub(crate) value: Option<Arc<T>>,
+    pub(crate) provisional: bool,
+    landings: u64,
+}
+
+impl<T> Held<T> {
+    /// `begun`: [`landings`] of the photo before its mask was asked for.
+    pub(crate) fn new(value: Option<Arc<T>>, provisional: bool, begun: u64) -> Held<T> {
+        Held { value, provisional, landings: begun }
+    }
+
+    /// Still what the photo's mask makes: final, or no mask has landed for it since.
+    pub(crate) fn current(&self, file: &Path) -> bool {
+        !self.provisional || landings(file) == self.landings
+    }
+}
+
+static LANDINGS: Mutex<Option<HashMap<PathBuf, u64>>> = Mutex::new(None);
+
+/// How many people masks have landed for `file` (its shot's key file) this session.
+pub(crate) fn landings(file: &Path) -> u64 {
+    LANDINGS.lock().unwrap_or_else(|p| p.into_inner()).as_ref().and_then(|m| m.get(file).copied()).unwrap_or(0)
+}
+
+static MEMORY: Mutex<Option<HashMap<String, Held<Matte>>>> = Mutex::new(None);
 
 /// Drop what's held in memory for `file` (its people mask changed: `masks::on_landed`).
 pub fn forget(file: &Path) {
@@ -411,11 +440,22 @@ pub fn forget(file: &Path) {
     }
 }
 
-/// Matte and people forget a photo when its people mask lands (once per process).
-pub(crate) fn follow_landings() {
+/// Whether the photo's matte or people held in memory are a stand-in for a people mask still
+/// being made (what's drawn with them now isn't to be kept: the edited thumbnails).
+pub fn provisional(file: &Path) -> bool {
+    let file = super::edit_key(file);
+    let Some(k) = key(&file) else { return false };
+    MEMORY.lock().unwrap_or_else(|p| p.into_inner()).as_ref().and_then(|m| m.get(&k)).is_some_and(|h| h.provisional)
+        || super::people::provisional(&file)
+}
+
+/// Matte and people forget a photo when its people mask lands (once per process), before anyone
+/// else hears of it (the app's `matte-ready`, which fetches the matte again).
+pub fn follow_landings() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        crate::masks::on_landed(|f| {
+        crate::masks::on_landed_first(|f| {
+            *LANDINGS.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashMap::new).entry(f.to_path_buf()).or_insert(0) += 1;
             forget(f);
             super::people::forget(f);
         })
@@ -436,10 +476,19 @@ pub fn for_photo(file: &Path) -> Option<Arc<Matte>> {
     let k = key(&file)?;
     {
         let mut mem = MEMORY.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(m) = mem.get_or_insert_with(HashMap::new).get(&k) {
-            return m.clone();
+        let mem = mem.get_or_insert_with(HashMap::new);
+        let stale = match mem.get(&k) {
+            Some(h) if h.current(&file) => return h.value.clone(),
+            Some(_) => true,
+            None => false,
+        };
+        if stale {
+            // A stand-in whose cut-out has landed since: made again from it.
+            mem.remove(&k);
         }
     }
+    let begun = landings(&file);
+    let mut provisional = false;
     let (path, guide) = (cache_dir().join(format!("{k}.png")), cache_dir().join(format!("{k}-guide.png")));
     let made: Option<Arc<Matte>> = match std::fs::read(&path) {
         // An empty file: looked, no one there.
@@ -449,7 +498,8 @@ pub fn for_photo(file: &Path) -> Option<Arc<Matte>> {
             Arc::new(Matte { guide: g, bright: vec![], ..Matte::from_rgb(&i.to_rgb8()) })
         }),
         Err(_) => {
-            let (m, provisional) = compute(&file, aspect)?;
+            let (m, stand_in) = compute(&file, aspect)?;
+            provisional = stand_in;
             // A stand-in while the people mask is made stays in memory only.
             if !provisional {
                 let _ = std::fs::create_dir_all(cache_dir());
@@ -467,7 +517,7 @@ pub fn for_photo(file: &Path) -> Option<Arc<Matte>> {
     if mem.len() > 64 {
         mem.clear();
     }
-    mem.insert(k, made.clone());
+    mem.insert(k, Held::new(made.clone(), provisional, begun));
     made
 }
 
@@ -498,7 +548,10 @@ fn compute(file: &Path, aspect: f32) -> Option<(Option<Matte>, bool)> {
     None
 }
 
-static SELECTED: Mutex<Option<HashMap<String, Arc<Matte>>>> = Mutex::new(None);
+/// The selections made, with the matte and people they were made from (a stand-in replaced since
+/// makes it again).
+type Selection = (Arc<Matte>, Arc<super::people::Layout>, Arc<Matte>);
+static SELECTED: Mutex<Option<HashMap<String, Selection>>> = Mutex::new(None);
 
 /// The matte a `people` mask lifts: the photo's ([`for_photo`]) over the people `people` lift
 /// (`people::selected`: subjects and partners, not the crowd; everyone when `people` is empty),
@@ -510,14 +563,17 @@ pub fn for_edit(file: &Path, people: &[super::people::PersonRole]) -> Option<Arc
     let k = format!("{}|{}", key(&super::edit_key(file)).unwrap_or_default(), serde_json::to_string(people).unwrap_or_default());
     let mut mem = SELECTED.lock().unwrap_or_else(|p| p.into_inner());
     let mem = mem.get_or_insert_with(HashMap::new);
-    if let Some(m) = mem.get(&k) {
-        return Some(m.clone());
+    if let Some((m, l, sel)) = mem.get(&k)
+        && Arc::ptr_eq(m, &matte)
+        && Arc::ptr_eq(l, &layout)
+    {
+        return Some(sel.clone());
     }
     let sel = Arc::new(super::people::selected(&matte, &layout, people));
     if mem.len() > 64 {
         mem.clear();
     }
-    mem.insert(k, sel.clone());
+    mem.insert(k, (matte, layout, sel.clone()));
     Some(sel)
 }
 
@@ -546,6 +602,27 @@ pub fn resolve(file: &Path, e: &super::Edit, upright_aspect: f32) -> super::Edit
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stand-in made while the cut-out was on its way (its landing told before the stand-in was
+    /// held, so `forget` found nothing to drop) is made again; a final one stays.
+    #[test]
+    fn a_stand_in_gives_way_to_a_cut_out_that_landed_while_it_was_made() {
+        follow_landings();
+        let file = Path::new("/nonexistent/held-test/DSC00001.ARW");
+        let begun = landings(file);
+        // The cut-out lands while the matte is still being computed…
+        crate::masks::landed(file);
+        // …and the stand-in is held afterwards, with the count from before.
+        let stand_in = Held::new(Some(Arc::new(1u8)), true, begun);
+        let final_one = Held::new(Some(Arc::new(2u8)), false, begun);
+        assert!(!stand_in.current(file), "replaced on the next ask");
+        assert!(final_one.current(file), "made from the cut-out: kept");
+        let after = Held::new(Some(Arc::new(3u8)), true, landings(file));
+        assert!(after.current(file), "a stand-in begun after the landing waits for the next one");
+        assert_eq!(landings(Path::new("/nonexistent/held-test/other.ARW")), 0, "counted per photo");
+        crate::masks::landed(file);
+        assert!(!after.current(file));
+    }
 
     /// The owner's hair test: a dark-hair fringe just outside a tight matte (Vision stopping at the
     /// hair) is lifted after refining, while a lit object just beyond the fringe is not; the person

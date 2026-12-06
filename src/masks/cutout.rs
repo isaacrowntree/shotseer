@@ -30,10 +30,38 @@ pub const WEIGHTS_BYTES: u64 = 884_878_856;
 pub const WEIGHTS_FILE: &str = "birefnet-portrait.safetensors";
 pub const WORKER_FILE: &str = "birefnet_worker.py";
 pub const MODEL_FILE: &str = "birefnet_torch.py";
-/// The Python packages, pinned; `uv pip compile --generate-hashes` pins their dependencies and the
-/// install refuses a wheel whose hash isn't the one PyPI publishes.
+/// The Python packages, pinned (as `assets/masks/requirements/requirements.in` lists them).
 pub const PACKAGES: &[&str] = &["torch==2.15.0", "torchvision==0.29.2", "numpy==2.5.5", "pillow==13.0.0"];
+/// The packages and every dependency of theirs, locked with their hashes per platform and committed,
+/// so an install gets exactly these wheels (`uv pip install --require-hashes`). After changing
+/// [`PACKAGES`] (and `requirements.in`), regenerate all three in `assets/masks/requirements`:
+///
+/// ```sh
+/// MACOSX_DEPLOYMENT_TARGET=14.0 uv pip compile requirements.in --generate-hashes --python-version 3.12 \
+///     --python-platform aarch64-apple-darwin --no-header --quiet -o macos-arm64.txt
+/// uv pip compile requirements.in --generate-hashes --python-version 3.12 \
+///     --python-platform x86_64-unknown-linux-gnu --no-header --quiet -o linux-x86_64.txt
+/// uv pip compile requirements.in --generate-hashes --python-version 3.12 \
+///     --python-platform x86_64-pc-windows-msvc --no-header --quiet -o windows-x86_64.txt
+/// ```
+pub const LOCKED: &[(&str, &str)] = &[
+    ("macos-arm64", include_str!("../../assets/masks/requirements/macos-arm64.txt")),
+    ("linux-x86_64", include_str!("../../assets/masks/requirements/linux-x86_64.txt")),
+    ("windows-x86_64", include_str!("../../assets/masks/requirements/windows-x86_64.txt")),
+];
+/// The Python the packages are locked for (uv's own build).
 pub const PYTHON: &str = "3.12";
+
+/// This machine's locked requirements, if there are some for it.
+fn locked() -> Option<&'static str> {
+    let platform = match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("macos", "aarch64") => "macos-arm64",
+        ("linux", "x86_64") => "linux-x86_64",
+        ("windows", "x86_64") => "windows-x86_64",
+        _ => return None,
+    };
+    LOCKED.iter().find(|(p, _)| *p == platform).map(|(_, t)| *t)
+}
 /// The packages' rough download size (torch for Apple silicon, torchvision, numpy, Pillow).
 pub const PACKAGES_BYTES: u64 = 180_000_000;
 /// What's installed, as the components list shows it (bump with the weights or the packages).
@@ -108,7 +136,7 @@ pub(crate) fn uv_env(c: &mut Command) {
         .env_remove("PYTHONHOME");
 }
 
-/// Install the Python side into `stage`: uv's Python, the pinned packages with their hashes in
+/// Install the Python side into `stage`: uv's Python, the locked packages ([`LOCKED`]) with their hashes in
 /// `stage/site`, and the worker's two files. `say` gets a line at a time; `cancelled` stops it.
 pub(crate) fn install_python(uv: &Path, stage: &Path, cancelled: &dyn Fn() -> bool, say: &mut dyn FnMut(&str)) -> Result<()> {
     let run = |args: &[&std::ffi::OsStr], say: &mut dyn FnMut(&str)| -> Result<()> {
@@ -157,24 +185,10 @@ pub(crate) fn install_python(uv: &Path, stage: &Path, cancelled: &dyn Fn() -> bo
     };
     say("Getting Python");
     run(&["python".as_ref(), "install".as_ref(), PYTHON.as_ref()], say)?;
-    let (inp, txt, site) = (stage.join("requirements.in"), stage.join("requirements.txt"), stage.join("site"));
-    std::fs::write(&inp, PACKAGES.join("\n") + "\n")?;
-    say("Pinning the packages");
-    run(
-        &[
-            "pip".as_ref(),
-            "compile".as_ref(),
-            inp.as_os_str(),
-            "--python-version".as_ref(),
-            PYTHON.as_ref(),
-            "--generate-hashes".as_ref(),
-            "--no-header".as_ref(),
-            "--quiet".as_ref(),
-            "-o".as_ref(),
-            txt.as_os_str(),
-        ],
-        say,
-    )?;
+    let lock = locked()
+        .ok_or_else(|| anyhow!("person cut-outs have no locked packages for {} {}", std::env::consts::OS, std::env::consts::ARCH))?;
+    let (txt, site) = (stage.join("requirements.txt"), stage.join("site"));
+    std::fs::write(&txt, lock)?;
     say("Installing PyTorch");
     run(
         &[
@@ -267,17 +281,42 @@ impl Worker {
         let stdin = self.stdin.as_mut().ok_or_else(|| anyhow!("the worker's input is closed"))?;
         stdin.write_all(line.as_bytes()).and_then(|_| stdin.flush()).context("writing to the worker")?;
         loop {
-            let v = self.read(ANSWER_WITHIN)?;
+            let v = self.read(answer_within())?;
             if v.get("id").and_then(|i| i.as_u64()) != Some(id) {
                 continue;
             }
             self.used = Instant::now();
             if let Some(e) = v.get("error").and_then(|e| e.as_str()) {
-                bail!("{e}");
+                return Err(PictureError(e.to_string()).into());
             }
             return Ok(());
         }
     }
+
+    /// Stop it now, whatever state it's in (hung, mid-picture), and reap it.
+    fn kill(mut self) {
+        drop(self.stdin.take());
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        // Drop finds it ended.
+    }
+}
+
+/// The worker answered that one picture failed: the worker itself is fine and stays.
+#[derive(Debug)]
+struct PictureError(String);
+
+impl std::fmt::Display for PictureError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for PictureError {}
+
+/// How long a picture may take (`SHOTSEER_TEST_MASK_ANSWER_MS` in tests).
+fn answer_within() -> Duration {
+    std::env::var("SHOTSEER_TEST_MASK_ANSWER_MS").ok().and_then(|v| v.parse().ok()).map_or(ANSWER_WITHIN, Duration::from_millis)
 }
 
 impl Drop for Worker {
@@ -300,8 +339,9 @@ static WORKER: Mutex<Option<Worker>> = Mutex::new(None);
 /// When a worker last failed to start (not tried again for [`RETRY_AFTER`]).
 static BROKEN: Mutex<Option<Instant>> = Mutex::new(None);
 
-/// Run `f` with the worker, starting it if needed; a worker that fails is dropped (the next call
-/// starts a new one).
+/// Run `f` with the worker, starting it if needed. Any failure but a picture the worker said it
+/// couldn't do (no answer in time, a closed pipe, a stray answer) kills the worker, hung or not, and
+/// the next call starts a new one: a stuck worker would make every later picture wait it out.
 fn with_worker<R>(f: impl FnOnce(&mut Worker) -> Result<R>) -> Result<R> {
     let mut g = WORKER.lock().unwrap_or_else(|p| p.into_inner());
     if g.is_none() {
@@ -319,8 +359,11 @@ fn with_worker<R>(f: impl FnOnce(&mut Worker) -> Result<R>) -> Result<R> {
     }
     let Some(w) = g.as_mut() else { bail!("no person cut-out worker") };
     let r = f(w);
-    if r.is_err() && g.as_mut().is_some_and(|w| w.child.try_wait().ok().flatten().is_some()) {
-        *g = None;
+    if let Err(e) = &r
+        && e.downcast_ref::<PictureError>().is_none()
+        && let Some(w) = g.take()
+    {
+        w.kill();
     }
     r
 }
@@ -387,25 +430,30 @@ fn failed(k: &str) -> bool {
     FAILED.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|s| s.contains(k))
 }
 
-/// Make the cut-out of `img` (key `k`) now and keep it.
+/// Make the cut-out of `img` (key `k`) now and keep it. Whatever goes wrong (the worker, or what it
+/// wrote: unreadable, the wrong size), the picture is marked failed for the session and nothing is
+/// kept, so it isn't asked for again and again.
 fn make(img: &RgbImage, k: &str) -> Result<GrayImage> {
     let dir = cache_dir();
-    std::fs::create_dir_all(&dir)?;
-    let (input, out) = (dir.join(format!("{k}.in.png")), dir.join(format!("{k}.png")));
-    img.save(&input)?;
-    let r = with_worker(|w| w.cut(&input, &out));
-    let _ = std::fs::remove_file(&input);
-    if let Err(e) = r {
+    let out = dir.join(format!("{k}.png"));
+    let r = (|| {
+        std::fs::create_dir_all(&dir)?;
+        let input = dir.join(format!("{k}.in.png"));
+        img.save(&input)?;
+        let r = with_worker(|w| w.cut(&input, &out));
+        let _ = std::fs::remove_file(&input);
+        r?;
+        let m = image::open(&out).context("reading the cut-out")?.to_luma8();
+        if m.dimensions() != img.dimensions() {
+            bail!("the cut-out is {:?}, the picture {:?}", m.dimensions(), img.dimensions());
+        }
+        Ok(m)
+    })();
+    if r.is_err() {
         FAILED.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashSet::new).insert(k.to_string());
         let _ = std::fs::remove_file(&out);
-        return Err(e);
     }
-    let m = image::open(&out).context("reading the cut-out")?.to_luma8();
-    if m.dimensions() != img.dimensions() {
-        let _ = std::fs::remove_file(&out);
-        bail!("the cut-out is {:?}, the picture {:?}", m.dimensions(), img.dimensions());
-    }
-    Ok(m)
+    r
 }
 
 /// What [`get`] has for a picture.
@@ -531,4 +579,61 @@ fn start_queue() {
             })
             .ok();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each requirement (`name==version`) with its `--hash=…` values.
+    fn requirements(text: &str) -> Vec<(String, Vec<String>)> {
+        let mut out: Vec<(String, Vec<String>)> = vec![];
+        for l in text.lines() {
+            let t = l.trim().trim_end_matches('\\').trim();
+            if t.is_empty() || t.starts_with('#') {
+                continue;
+            }
+            if let Some(h) = t.strip_prefix("--hash=") {
+                let Some(last) = out.last_mut() else { panic!("a hash before any requirement: {t}") };
+                last.1.push(h.to_string());
+            } else {
+                out.push((t.to_string(), vec![]));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn every_locked_requirement_is_pinned_and_hashed() {
+        assert_eq!(LOCKED.len(), 3);
+        for (platform, text) in LOCKED {
+            let reqs = requirements(text);
+            assert!(reqs.len() > PACKAGES.len(), "{platform}: the dependencies are locked too");
+            for (r, hashes) in &reqs {
+                assert!(r.contains("=="), "{platform}: {r} is pinned to one version");
+                assert!(!hashes.is_empty(), "{platform}: {r} has hashes");
+                for h in hashes {
+                    let Some(hex) = h.strip_prefix("sha256:") else { panic!("{platform}: {r}: {h} isn't a sha256") };
+                    assert!(hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit()), "{platform}: {r}: {h}");
+                }
+            }
+            for p in PACKAGES {
+                assert!(reqs.iter().any(|(r, _)| r == p), "{platform}: {p} is in the lock");
+            }
+        }
+    }
+
+    #[test]
+    fn the_lock_is_made_from_the_packages() {
+        let input = include_str!("../../assets/masks/requirements/requirements.in");
+        let listed: Vec<&str> = input.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
+        assert_eq!(listed, PACKAGES, "requirements.in and PACKAGES agree (regenerate the locks: see LOCKED)");
+    }
+
+    #[test]
+    fn this_machine_has_a_lock_where_the_component_is_offered() {
+        if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            assert!(locked().is_some_and(|t| t.contains("torch==2.15.0")));
+        }
+    }
 }

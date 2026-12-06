@@ -2,7 +2,8 @@
 //! `SHOTSEER_TEST_MASK_WORKER` runs it): the same JSON lines as `birefnet_worker.py`, no model. Its
 //! "cut-out" is every pixel whose red is over half. `SHOTSEER_FAKE_MASKS` changes its behaviour
 //! (comma-separated): `no-model` (says it couldn't load and exits 3), `slow=<ms>` per picture,
-//! `die-after=<n>` (exits after n pictures, mid-session). Each answer carries its process id, so a
+//! `die-after=<n>` (exits after n pictures, mid-session), `hang` (never answers a picture),
+//! `garbage` (writes a file that isn't a picture), `bad-size` (a mask half the picture's size). Each answer carries its process id, so a
 //! test sees whether the worker stayed loaded.
 
 use serde_json::json;
@@ -43,6 +44,11 @@ pub fn main() -> i32 {
         if let Some(ms) = value("slow") {
             std::thread::sleep(std::time::Duration::from_millis(ms));
         }
+        if flags().iter().any(|f| f == "hang") {
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(60));
+            }
+        }
         let r = (|| -> anyhow::Result<()> {
             let input = req.get("image").and_then(|v| v.as_str()).ok_or_else(|| anyhow::anyhow!("no image"))?;
             let out = req.get("out").and_then(|v| v.as_str()).ok_or_else(|| anyhow::anyhow!("no out"))?;
@@ -51,7 +57,14 @@ pub fn main() -> i32 {
                 image::Luma([if img.get_pixel(x, y)[0] > 127 { 255 } else { 0 }])
             });
             let part = format!("{out}.part");
-            m.save_with_format(&part, image::ImageFormat::Png)?;
+            if flags().iter().any(|f| f == "garbage") {
+                std::fs::write(&part, b"not a picture")?;
+            } else if flags().iter().any(|f| f == "bad-size") {
+                image::imageops::resize(&m, (m.width() / 2).max(1), (m.height() / 2).max(1), image::imageops::FilterType::Nearest)
+                    .save_with_format(&part, image::ImageFormat::Png)?;
+            } else {
+                m.save_with_format(&part, image::ImageFormat::Png)?;
+            }
             std::fs::rename(&part, out)?;
             Ok(())
         })();

@@ -92,6 +92,36 @@ fn the_worker_stays_loaded_queues_and_degrades() {
     assert!(matches!(cutout::get(&picture(1, 9, 7), None), cutout::Cut::Ready(_)), "a new worker");
     assert_ne!(cutout::worker_pid(), first);
 
+    // What the worker wrote can't be used (not a picture, the wrong size): that picture is failed
+    // for the session, not asked for again and again, and the worker stays.
+    // (The worker exits on its next picture, so asking it again would show as a new worker.)
+    for (flag, seed) in [("garbage", 20u8), ("bad-size", 21)] {
+        cutout::stop();
+        set("SHOTSEER_FAKE_MASKS", format!("{flag},die-after=1"));
+        let p = picture(3, 12, seed);
+        assert!(matches!(cutout::get(&p, None), cutout::Cut::Failed), "{flag}");
+        let pid = cutout::worker_pid();
+        assert!(pid.is_some(), "{flag}: the worker answered, so it stays");
+        assert!(matches!(cutout::get(&p, None), cutout::Cut::Failed), "{flag}: not tried again this session");
+        assert_eq!(cutout::worker_pid(), pid, "{flag}: the worker wasn't asked again");
+    }
+
+    // A worker that hangs: the picture fails after the answer timeout, the worker is killed and
+    // reaped, and the next picture gets a new one at once instead of waiting it out too.
+    cutout::stop();
+    set("SHOTSEER_TEST_MASK_ANSWER_MS", "500");
+    set("SHOTSEER_FAKE_MASKS", "hang");
+    let t = Instant::now();
+    assert!(matches!(cutout::get(&picture(4, 14, 30), None), cutout::Cut::Failed));
+    let hung = cutout::worker_pid();
+    assert!(t.elapsed() < Duration::from_secs(10), "within the timeout");
+    assert_eq!(hung, None, "the hung worker is gone");
+    set("SHOTSEER_FAKE_MASKS", "");
+    let t = Instant::now();
+    assert!(matches!(cutout::get(&picture(4, 14, 31), None), cutout::Cut::Ready(_)), "a new worker");
+    assert!(t.elapsed() < Duration::from_secs(10));
+    set("SHOTSEER_TEST_MASK_ANSWER_MS", "120000");
+
     // A model that won't load: every picture fails, quickly (not retried for a while).
     cutout::stop();
     set("SHOTSEER_FAKE_MASKS", "no-model");
