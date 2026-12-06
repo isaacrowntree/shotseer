@@ -71,7 +71,8 @@ const MIN_PIECE: f32 = 0.003;
 /// of, DSC01033).
 pub const LIMB_GROW: f32 = 0.15;
 /// The bump when how people are found or scored changes (cache key). 2: limbs kept. 3: hands kept.
-const VERSION: u32 = 3;
+/// 4: the segmentation from `masks` (ADR 0032).
+const VERSION: u32 = 4;
 
 /// What someone is to the photo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type, schemars::JsonSchema)]
@@ -385,6 +386,24 @@ fn claim(b: &Body, w: f32, h: f32) -> Option<Claim> {
         }
     }
     Some(Claim { segs, quad, head_box, legs_from, legs_x, head: size / w.max(h), reach: width * 0.5, limbs, hands })
+}
+
+/// Where the bodies reach, for bounding a person cut-out (`masks::combine`): each body's skeleton
+/// shapes and its limbs carried on to the hands, and its head, as capsules in fractions of a
+/// `w`×`h` picture (radius a share of the long edge).
+pub fn reach(bodies: &[Body], w: f32, h: f32) -> Vec<crate::masks::combine::Capsule> {
+    let l = w.max(h).max(1.0);
+    let frac = |(a, b, r): &([f32; 2], [f32; 2], f32)| ([a[0] / w, a[1] / h], [b[0] / w, b[1] / h], r / l);
+    let mut out = vec![];
+    for c in bodies.iter().filter_map(|b| claim(b, w, h)) {
+        out.extend(c.segs.iter().chain(&c.limbs).map(frac));
+        out.extend(c.hands.iter().map(|p| frac(&(*p, *p, c.reach * 0.4))));
+        if let Some(b) = c.head_box {
+            let (cx, r) = (b[0] + b[2] / 2.0, b[2].max(b[3]) * 0.6);
+            out.push(frac(&([cx, b[1] + b[3] * 0.3], [cx, b[1] + b[3] * 0.7], r)));
+        }
+    }
+    out
 }
 
 /// The people from Vision's layers, all at the matte's size `w`×`h`: `segment` the person
@@ -1331,10 +1350,20 @@ fn cache_dir() -> PathBuf {
 fn key(file: &Path) -> Option<String> {
     let m = std::fs::metadata(file).ok()?;
     let t = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
-    Some(blake3::hash(format!("{}|{}|{t}|{}", file.display(), m.len(), super::matte::EDGE).as_bytes()).to_hex().to_string())
+    let source = crate::masks::person_tag();
+    Some(blake3::hash(format!("{}|{}|{t}|{}|{source}", file.display(), m.len(), super::matte::EDGE).as_bytes()).to_hex().to_string())
 }
 
 static MEMORY: Mutex<Option<HashMap<String, Option<Arc<Layout>>>>> = Mutex::new(None);
+
+/// Drop what's held in memory for `file` (its people mask changed: `masks::on_landed`).
+pub fn forget(file: &Path) {
+    if let Some(k) = key(&super::edit_key(file))
+        && let Some(m) = MEMORY.lock().unwrap_or_else(|p| p.into_inner()).as_mut()
+    {
+        m.remove(&k);
+    }
+}
 
 #[derive(Serialize, Deserialize)]
 struct Stored {
@@ -1350,6 +1379,7 @@ pub fn for_photo(file: &Path) -> Option<Arc<Layout>> {
         return None;
     }
     let file = super::edit_key(file);
+    super::matte::follow_landings();
     let k = key(&file)?;
     {
         let mut mem = MEMORY.lock().unwrap_or_else(|p| p.into_inner());
@@ -1373,7 +1403,13 @@ pub fn for_photo(file: &Path) -> Option<Arc<Layout>> {
     let made = match cached {
         Some(m) => m,
         None => {
-            let m = compute(&file)?;
+            let (m, provisional) = compute(&file)?;
+            if provisional {
+                // A stand-in while the people mask is made: memory only.
+                let m = m.map(Arc::new);
+                MEMORY.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashMap::new).insert(k, m.clone());
+                return m;
+            }
             let _ = std::fs::create_dir_all(cache_dir());
             let stored = Stored {
                 w: m.as_ref().map_or(0, |l| l.w),
@@ -1444,10 +1480,11 @@ pub fn bodies_of(seen: &crate::faces::heads::Seen, img: &image::RgbImage) -> Vec
     out
 }
 
-/// Vision's layers of the photo's camera picture, lifted, as the matte sees it. Some(None): looked,
-/// no one; None: can't look.
+/// Vision's layers of the photo's camera picture, lifted, as the matte sees it, with the people
+/// mask from `masks`, and whether that is a stand-in (not to be kept). (None, _): looked, no one;
+/// None: can't look.
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
-fn compute(file: &Path) -> Option<Option<Layout>> {
+fn compute(file: &Path) -> Option<(Option<Layout>, bool)> {
     #[cfg(target_os = "macos")]
     {
         if matches!(std::env::var("SHOTSEER_FACES").as_deref(), Ok("onnx") | Ok("off")) || !crate::faces::vision::available() {
@@ -1456,8 +1493,9 @@ fn compute(file: &Path) -> Option<Option<Layout>> {
         let aspect = super::subjects::aspect_of(file)?;
         let d = super::decode_base(file, 1024, super::Base::Camera)?;
         let img = super::autoface::lift(&crate::preview::orient(d.image, d.orientation));
-        let seg = crate::faces::vision::person_matte(&img).ok()?;
-        let Some(seg) = seg.filter(|g| g.pixels().any(|p| p[0] > 127)) else { return Some(None) };
+        let Some(found) = crate::masks::mask(&img, crate::masks::Concept::Person, Some(file)) else { return Some((None, false)) };
+        let provisional = found.provisional;
+        let Some(seg) = Some(found.mask).filter(|g| g.pixels().any(|p| p[0] > 127)) else { return Some((None, provisional)) };
         let saliency = crate::faces::vision::saliency(&img).ok().flatten();
         // Four turns, as the keep-outs look (a tilted dancer is upright in one of them).
         let seen = crate::faces::heads::look(&img, None)?;
@@ -1466,7 +1504,7 @@ fn compute(file: &Path) -> Option<Option<Layout>> {
         let sal = saliency.as_ref().map(|g| image::imageops::resize(g, w, h, image::imageops::FilterType::Triangle));
         let bodies = bodies_of(&seen, &img);
         let l = layout(&seg, sal.as_ref(), &bodies);
-        Some((!l.people.is_empty()).then_some(l))
+        Some(((!l.people.is_empty()).then_some(l), provisional))
     }
     #[cfg(not(target_os = "macos"))]
     None

@@ -8,7 +8,9 @@
 //! it (`autoface::lift`). Run another segmenter on those and write `DIR/<stem>.png` (grey, 0…255,
 //! any size); run again with `--mask NAME=DIR` to add it. Per photo: `<stem>-compare.jpg` (one column
 //! per source in the order stdout's `sources` line gives, Vision first: as it comes above, refined below), `<stem>-<source>.png` (the refined matte) and the
-//! area, agreement with Vision (IoU at 0.5) and Vision's time on stdout.
+//! area, agreement with Vision (IoU at 0.5) and Vision's time on stdout. A `masks` column is what
+//! the matte uses (`masks::Concept::Person`) when that isn't Vision's alone: the person-cutout
+//! component installed (`SHOTSEER_COMPONENTS`) or `SHOTSEER_TEST_MASK_WORKER` set.
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a check run by hand: a panic is its error report")]
 
 use image::{GrayImage, Rgb, RgbImage, imageops};
@@ -57,6 +59,15 @@ fn one(out: &Path, f: &Path, masks: &[(String, PathBuf)]) {
             println!("{stem}: vision {:.0} ms at {}x{}", t.elapsed().as_secs_f64() * 1e3, g.width(), g.height());
             sources.push(("vision".into(), g));
         }
+    }
+    // What the matte uses now (`masks`, ADR 0032): with the person-cutout component installed (or
+    // SHOTSEER_TEST_MASK_WORKER), BiRefNet's cut-out kept to Vision's people along the limbs.
+    let t = std::time::Instant::now();
+    if let Some(found) = shotseer::masks::mask(&img, shotseer::masks::Concept::Person, None)
+        && found.source != "vision"
+    {
+        println!("{stem}: masks ({}) {:.0} ms", found.source, t.elapsed().as_secs_f64() * 1e3);
+        sources.push(("masks".into(), found.mask));
     }
     for (name, dir) in masks {
         match image::open(dir.join(format!("{stem}.png"))) {

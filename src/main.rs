@@ -1075,6 +1075,9 @@ pub(crate) enum ToolsCmd {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
+    /// A stand-in for the person cut-out worker (`masks::fake`; for tests).
+    #[command(hide = true)]
+    FakeMasks,
 }
 
 #[derive(Subcommand)]
@@ -1761,6 +1764,7 @@ fn run(cmd: Cmd) -> Result<()> {
             }
             ToolsCmd::Check { tool, .. } => cli::tools::check(&tool),
             ToolsCmd::Fake { args } => cli::tools::fake(args),
+            ToolsCmd::FakeMasks => std::process::exit(shotseer::masks::fake::main()),
         },
         Cmd::Publish { to: PublishTo::Nexxara { server, cmd } } => match cmd {
             NexxaraCmd::Signin { no_browser, .. } => cli::publish::signin(server, no_browser),

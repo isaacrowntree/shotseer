@@ -1325,6 +1325,12 @@ _arguments "${_arguments_options[@]}" : \
 '*::args:_default' \
 && ret=0
 ;;
+(fake-masks)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
 (help)
 _arguments "${_arguments_options[@]}" : \
 ":: :_shotseer__subcmd__tools__subcmd__help_commands" \
@@ -1358,6 +1364,10 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (fake)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(fake-masks)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -2693,6 +2703,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(fake-masks)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
         esac
     ;;
 esac
@@ -3923,6 +3937,7 @@ _shotseer__subcmd__help__subcmd__tools_commands() {
 'run:Run a tool over photos; outputs are new files next to them, recorded against their originals' \
 'check:The tool contract'\''s conformance check\: describe, a preview, a run, a cancel' \
 'fake:Shotseer'\''s own test tool (follows the contract; for tests)' \
+'fake-masks:A stand-in for the person cut-out worker (\`masks\:\:fake\`; for tests)' \
     )
     _describe -t commands 'shotseer help tools commands' commands "$@"
 }
@@ -3940,6 +3955,11 @@ _shotseer__subcmd__help__subcmd__tools__subcmd__describe_commands() {
 _shotseer__subcmd__help__subcmd__tools__subcmd__fake_commands() {
     local commands; commands=()
     _describe -t commands 'shotseer help tools fake commands' commands "$@"
+}
+(( $+functions[_shotseer__subcmd__help__subcmd__tools__subcmd__fake-masks_commands] )) ||
+_shotseer__subcmd__help__subcmd__tools__subcmd__fake-masks_commands() {
+    local commands; commands=()
+    _describe -t commands 'shotseer help tools fake-masks commands' commands "$@"
 }
 (( $+functions[_shotseer__subcmd__help__subcmd__tools__subcmd__install_commands] )) ||
 _shotseer__subcmd__help__subcmd__tools__subcmd__install_commands() {
@@ -5058,6 +5078,7 @@ _shotseer__subcmd__tools_commands() {
 'run:Run a tool over photos; outputs are new files next to them, recorded against their originals' \
 'check:The tool contract'\''s conformance check\: describe, a preview, a run, a cancel' \
 'fake:Shotseer'\''s own test tool (follows the contract; for tests)' \
+'fake-masks:A stand-in for the person cut-out worker (\`masks\:\:fake\`; for tests)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'shotseer tools commands' commands "$@"
@@ -5077,6 +5098,11 @@ _shotseer__subcmd__tools__subcmd__fake_commands() {
     local commands; commands=()
     _describe -t commands 'shotseer tools fake commands' commands "$@"
 }
+(( $+functions[_shotseer__subcmd__tools__subcmd__fake-masks_commands] )) ||
+_shotseer__subcmd__tools__subcmd__fake-masks_commands() {
+    local commands; commands=()
+    _describe -t commands 'shotseer tools fake-masks commands' commands "$@"
+}
 (( $+functions[_shotseer__subcmd__tools__subcmd__help_commands] )) ||
 _shotseer__subcmd__tools__subcmd__help_commands() {
     local commands; commands=(
@@ -5086,6 +5112,7 @@ _shotseer__subcmd__tools__subcmd__help_commands() {
 'run:Run a tool over photos; outputs are new files next to them, recorded against their originals' \
 'check:The tool contract'\''s conformance check\: describe, a preview, a run, a cancel' \
 'fake:Shotseer'\''s own test tool (follows the contract; for tests)' \
+'fake-masks:A stand-in for the person cut-out worker (\`masks\:\:fake\`; for tests)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'shotseer tools help commands' commands "$@"
@@ -5104,6 +5131,11 @@ _shotseer__subcmd__tools__subcmd__help__subcmd__describe_commands() {
 _shotseer__subcmd__tools__subcmd__help__subcmd__fake_commands() {
     local commands; commands=()
     _describe -t commands 'shotseer tools help fake commands' commands "$@"
+}
+(( $+functions[_shotseer__subcmd__tools__subcmd__help__subcmd__fake-masks_commands] )) ||
+_shotseer__subcmd__tools__subcmd__help__subcmd__fake-masks_commands() {
+    local commands; commands=()
+    _describe -t commands 'shotseer tools help fake-masks commands' commands "$@"
 }
 (( $+functions[_shotseer__subcmd__tools__subcmd__help__subcmd__help_commands] )) ||
 _shotseer__subcmd__tools__subcmd__help__subcmd__help_commands() {

@@ -42,6 +42,7 @@ pub mod keywords;
 pub mod lens;
 pub mod library;
 pub mod lightroom;
+pub mod masks;
 pub mod matchset;
 pub mod media;
 pub mod merge;

@@ -1026,6 +1026,7 @@ Register-ArgumentCompleter -Native -CommandName 'shotseer' -ScriptBlock {
             [CompletionResult]::new('run', 'run', [CompletionResultType]::ParameterValue, 'Run a tool over photos; outputs are new files next to them, recorded against their originals')
             [CompletionResult]::new('check', 'check', [CompletionResultType]::ParameterValue, 'The tool contract''s conformance check: describe, a preview, a run, a cancel')
             [CompletionResult]::new('fake', 'fake', [CompletionResultType]::ParameterValue, 'Shotseer''s own test tool (follows the contract; for tests)')
+            [CompletionResult]::new('fake-masks', 'fake-masks', [CompletionResultType]::ParameterValue, 'A stand-in for the person cut-out worker (`masks::fake`; for tests)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -1071,6 +1072,11 @@ Register-ArgumentCompleter -Native -CommandName 'shotseer' -ScriptBlock {
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
+        'shotseer;tools;fake-masks' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
         'shotseer;tools;help' {
             [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'Tools that can run here, and the ones Shotseer can install')
             [CompletionResult]::new('describe', 'describe', [CompletionResultType]::ParameterValue, 'What a tool takes, its parameters and presets, and what hardware it can use here')
@@ -1078,6 +1084,7 @@ Register-ArgumentCompleter -Native -CommandName 'shotseer' -ScriptBlock {
             [CompletionResult]::new('run', 'run', [CompletionResultType]::ParameterValue, 'Run a tool over photos; outputs are new files next to them, recorded against their originals')
             [CompletionResult]::new('check', 'check', [CompletionResultType]::ParameterValue, 'The tool contract''s conformance check: describe, a preview, a run, a cancel')
             [CompletionResult]::new('fake', 'fake', [CompletionResultType]::ParameterValue, 'Shotseer''s own test tool (follows the contract; for tests)')
+            [CompletionResult]::new('fake-masks', 'fake-masks', [CompletionResultType]::ParameterValue, 'A stand-in for the person cut-out worker (`masks::fake`; for tests)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -1097,6 +1104,9 @@ Register-ArgumentCompleter -Native -CommandName 'shotseer' -ScriptBlock {
             break
         }
         'shotseer;tools;help;fake' {
+            break
+        }
+        'shotseer;tools;help;fake-masks' {
             break
         }
         'shotseer;tools;help;help' {
@@ -2084,6 +2094,7 @@ Register-ArgumentCompleter -Native -CommandName 'shotseer' -ScriptBlock {
             [CompletionResult]::new('run', 'run', [CompletionResultType]::ParameterValue, 'Run a tool over photos; outputs are new files next to them, recorded against their originals')
             [CompletionResult]::new('check', 'check', [CompletionResultType]::ParameterValue, 'The tool contract''s conformance check: describe, a preview, a run, a cancel')
             [CompletionResult]::new('fake', 'fake', [CompletionResultType]::ParameterValue, 'Shotseer''s own test tool (follows the contract; for tests)')
+            [CompletionResult]::new('fake-masks', 'fake-masks', [CompletionResultType]::ParameterValue, 'A stand-in for the person cut-out worker (`masks::fake`; for tests)')
             break
         }
         'shotseer;help;tools;list' {
@@ -2102,6 +2113,9 @@ Register-ArgumentCompleter -Native -CommandName 'shotseer' -ScriptBlock {
             break
         }
         'shotseer;help;tools;fake' {
+            break
+        }
+        'shotseer;help;tools;fake-masks' {
             break
         }
         'shotseer;help;publish' {
