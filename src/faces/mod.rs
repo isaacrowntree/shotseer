@@ -539,6 +539,16 @@ const DETAIL_VS_NOISE: f32 = 3.0;
 /// …and at least this many grey levels per pixel step whatever the noise.
 const DETAIL_MIN: f32 = 2.0;
 
+/// A box with more than this share of its pixels clipped (at most [`CRUSHED`] or at least [`BLOWN`]
+/// grey)…
+const CLIPPED_SHARE: f32 = 0.5;
+const CRUSHED: u8 = 4;
+const BLOWN: u8 = 251;
+/// …or a mean step under this (grey levels: a blown sky, a smooth backdrop) has no noise to measure,
+/// so it's left out of the face's noise floor. Counted, its zero let the noise of the rest (skin and
+/// hair at a high ISO) pass for detail, and noise reads sharper than eyes in focus.
+const FLAT_DETAIL: f32 = 0.5;
+
 /// The face's grey picture blurred along each axis (a 5-tap mean), for [`reblur`].
 struct Blurred {
     g: GrayImage,
@@ -588,6 +598,20 @@ impl Blurred {
         }
         if all <= 0.0 { (0.0, 0.0) } else { (lost / all, all / n) }
     }
+
+    /// Whether the box at (`x0`, `y0`), `side` px square, is mostly clipped: blown or crushed.
+    fn clipped(&self, x0: u32, y0: u32, side: u32) -> bool {
+        let w = self.g.width() as usize;
+        let px = self.g.as_raw();
+        let (mut out, mut n) = (0u32, 0u32);
+        for y in y0 as usize..(y0 + side) as usize {
+            for &v in &px[y * w + x0 as usize..y * w + (x0 + side) as usize] {
+                out += u32::from(v <= CRUSHED || v >= BLOWN);
+                n += 1;
+            }
+        }
+        out as f32 > CLIPPED_SHARE * n as f32
+    }
 }
 
 /// Eye-region sharpness against the head (E-A4: "focus on the ear, not the eye"). The head box (the
@@ -601,6 +625,12 @@ impl Blurred {
 /// eye points, so both engines measure the same regions. None for faces too small or too far turned
 /// to judge, and for eyes without detail enough to judge (deep shade, a flat lens).
 fn regions(img: &RgbImage, f: &RawFace) -> Option<(f32, f32)> {
+    measure_regions(img, f).map(|(eyes, head, _)| (eyes, head))
+}
+
+/// [`regions`] and the face's noise floor: the mean step of its flattest box that has one, boxes
+/// mostly clipped or without a step ([`FLAT_DETAIL`]) left out; 0 when none is left.
+fn measure_regions(img: &RgbImage, f: &RawFace) -> Option<(f32, f32, f32)> {
     let iod = dist(f.eye_r, f.eye_l);
     if iod * 2.0 < SHARP_PX as f32 || (turn(f) - 0.5).abs() > MAX_TURN {
         return None;
@@ -633,7 +663,12 @@ fn regions(img: &RgbImage, f: &RawFace) -> Option<(f32, f32)> {
             (sharp, detail, [bx, by])
         })
         .collect();
-    let noise = boxes.iter().map(|b| b.1).fold(f32::INFINITY, f32::min);
+    let noise = boxes
+        .iter()
+        .filter(|&&(_, detail, [bx, by])| detail >= FLAT_DETAIL && !b.clipped(bx, by, side))
+        .map(|bx| bx.1)
+        .fold(f32::INFINITY, f32::min);
+    let noise = if noise.is_finite() { noise } else { 0.0 };
     let enough = (noise * DETAIL_VS_NOISE).max(DETAIL_MIN);
     let at = |p: [f32; 2]| {
         let a = sharp_at(((p[0] - x0 as f32) * s - side as f32 / 2.0) as i64, ((p[1] - y0 as f32) * s - side as f32 / 2.0) as i64);
@@ -658,7 +693,7 @@ fn regions(img: &RgbImage, f: &RawFace) -> Option<(f32, f32)> {
         head.1,
         head.2
     );
-    Some((eyes.0, head.0))
+    Some((eyes.0, head.0, noise))
 }
 
 /// Mean luma, luma spread (standard deviation) and mean chroma (max − min of R, G, B) of the box
@@ -684,29 +719,33 @@ fn box_stats(img: &RgbImage, c: [f32; 2], hw: f32, hh: f32) -> Option<[f32; 3]> 
     Some([m as f32, (sq / n - m * m).max(0.0).sqrt() as f32, (ch / n) as f32])
 }
 
-/// A sunglasses lens, against the face's skin: at most this bright…
-const LENS_DARK: f32 = 0.5;
-/// …this flat (luma spread over the skin's luma: an open eye's white beside its iris is far more)…
-const LENS_FLAT: f32 = 0.12;
-/// …and this colourful (mean chroma over the skin's: the lens is grey or brown, the skin is not).
-const LENS_GREY: f32 = 0.7;
-/// Against the light (the face in its own shade, the lens glazed by the sky) a lens is no darker than
-/// the skin, but flatter than any eye: at most this bright, this flat and this colourful, on faces with
-/// eyes at least [`GLARE_MIN_PX`] apart (smaller eyes are flat too).
-const GLARE_LENS: [f32; 3] = [0.9, 0.04, 0.6];
-const GLARE_MIN_PX: f32 = 30.0;
+/// A sunglasses lens, each eye box against its own brightness, never the skin's (a cap's brim shades
+/// the eyes far below the sunlit cheeks, and shaded eyes are still eyes): at most this flat (luma spread
+/// over the box's own mean luma: an open eye's white beside its iris, or a shut lid's lashes and crease,
+/// keep their share in shade as in sun)…
+const LENS_FLAT: f32 = 0.15;
+/// …and at most this tinted (the box's chroma over its luma, as a share of the skin's chroma over its
+/// luma). Shade dims skin but keeps that ratio; a lens is grey or brown glass, far greyer than skin.
+const LENS_GREY: f32 = 0.5;
+/// Eyes closer than this (px) are flat at any focus, so their boxes must be flatter still
+/// ([`LENS_FLAT_SMALL`]).
+const SMALL_EYES_PX: f32 = 30.0;
+const LENS_FLAT_SMALL: f32 = 0.06;
+/// Skin less tinted than this (chroma over luma) can't tell glass from skin: a black-and-white picture,
+/// a face under coloured stage light gone grey.
+const SKIN_TINT_MIN: f32 = 0.1;
 
-/// Whether the eyes are behind sunglasses: both eye boxes (inside where a lens would be) dark, flat and
-/// colourless against the skin beside them (the nose and both cheeks: the brightest of the three, so a
-/// cheek in shade doesn't make the lens look light), or, against the light, flatter than an eye ever
-/// is ([`GLARE_LENS`]). Measured in the picture's own pixels from the eye and nose points, so both
-/// engines judge the same regions. False when the face is too small to tell.
+/// Whether the eyes are behind sunglasses: both eye boxes (inside where a lens would be) flat for their
+/// own brightness and greyer than the skin beside them (the nose and both cheeks; chroma over luma, so
+/// shade doesn't count), whatever the light: dark lenses in the sun, lenses glazed by the sky against
+/// it. Never against the skin's brightness: eyes shaded by a cap or a hat's brim are darker than the
+/// sunlit skin, and taking them for sunglasses hid real blinks and missed focus. Measured in the
+/// picture's own pixels from the eye and nose points, so both engines judge the same regions. False
+/// when the face is too small to tell, or its skin has no colour to compare.
 ///
-/// Chosen on 237 faces of a day at the beach (2026-12-06, sun and sunset, many against the light),
-/// each looked at: 53 of the 84 behind sunglasses found, none of the 153 open or closed eyes taken for
-/// sunglasses (the missed ones: lenses glazed white by flare, or Vision's eye points off the lenses on
-/// close-ups). A miss costs little: a flat lens has too little detail for the eyes' focus to be
-/// judged ([`regions`]); a false find would hide a real blink.
+/// A lens tinted like skin (brown glass on a matching skin tone) is missed. A miss costs little: a flat
+/// lens has too little detail for the eyes' focus to be judged ([`regions`]); a false find would hide a
+/// real blink.
 fn eyewear(img: &RgbImage, f: &RawFace) -> bool {
     let iod = dist(f.eye_r, f.eye_l);
     if iod < EYES_MIN_PX || (turn(f) - 0.5).abs() > MAX_TURN {
@@ -717,35 +756,39 @@ fn eyewear(img: &RgbImage, f: &RawFace) -> bool {
     let down = if (f.nose[0] - f.eye_r[0]) * -uy + (f.nose[1] - f.eye_r[1]) * ux >= 0.0 { [-uy, ux] } else { [uy, -ux] };
     let below = |p: [f32; 2], k: f32| [p[0] + down[0] * k * iod, p[1] + down[1] * k * iod];
     let patch = |p: [f32; 2]| box_stats(img, p, 0.1 * iod, 0.1 * iod);
-    let skin = [patch(f.nose), patch(below(f.eye_r, 0.75)), patch(below(f.eye_l, 0.75))];
-    let Some(skin) = skin.into_iter().flatten().max_by(|a, b| a[0].total_cmp(&b[0])) else { return false };
-    if skin[0] < 12.0 {
-        return false; // a silhouette: nothing to compare
+    // The skin's tint: chroma over luma of the patches neither near black nor blown, the middle one.
+    let mut tints: Vec<f32> = [patch(f.nose), patch(below(f.eye_r, 0.75)), patch(below(f.eye_l, 0.75))]
+        .into_iter()
+        .flatten()
+        .filter(|s| (12.0..=240.0).contains(&s[0]))
+        .map(|s| s[2] / s[0])
+        .collect();
+    tints.sort_by(f32::total_cmp);
+    let Some(&skin) = tints.get(tints.len() / 2) else { return false }; // a silhouette or blown out
+    if skin < SKIN_TINT_MIN {
+        return false;
     }
     let lens = |p: [f32; 2]| box_stats(img, p, 0.2 * iod, 0.1 * iod);
     let (Some(r), Some(l)) = (lens(f.eye_r), lens(f.eye_l)) else { return false };
-    let grey = skin[2].max(8.0);
-    // Each eye box against the skin: luma, spread, chroma.
-    let rel = |e: [f32; 3]| [e[0] / skin[0], e[1] / skin[0], e[2] / grey];
-    let (r, l) = (rel(r), rel(l));
-    let glare = iod >= GLARE_MIN_PX;
-    let covered = |e: [f32; 3]| {
-        (e[0] <= LENS_DARK && e[1] <= LENS_FLAT && e[2] <= LENS_GREY) || (glare && e.iter().zip(GLARE_LENS).all(|(v, most)| *v <= most))
+    // Each eye box against itself: spread over luma; and its tint against the skin's.
+    let rel = |e: [f32; 3]| {
+        let m = e[0].max(1.0);
+        [e[1] / m, e[2] / m / skin]
     };
+    let (r, l) = (rel(r), rel(l));
+    let flat = if iod >= SMALL_EYES_PX { LENS_FLAT } else { LENS_FLAT_SMALL };
+    let covered = |e: [f32; 2]| e[0] <= flat && e[1] <= LENS_GREY;
     let yes = covered(r) && covered(l);
     tracing::debug!(
-        "eyewear: at {:.4} {:.4} {:.4} {:.4} iod {iod:.0} skin {:.0} eyes [{:.2} {:.2} {:.2}] [{:.2} {:.2} {:.2}] -> {yes}",
+        "eyewear: at {:.4} {:.4} {:.4} {:.4} iod {iod:.0} skin tint {skin:.2} eyes [{:.2} {:.2}] [{:.2} {:.2}] -> {yes}",
         f.eye_r[0] / img.width() as f32,
         f.eye_r[1] / img.height() as f32,
         f.eye_l[0] / img.width() as f32,
         f.eye_l[1] / img.height() as f32,
-        skin[0],
         r[0],
         r[1],
-        r[2],
         l[0],
         l[1],
-        l[2],
     );
     yes
 }
@@ -1027,6 +1070,81 @@ mod tests {
         // Too small to tell: not sunglasses.
         let small = RawFace { eye_r: [390.0, 290.0], eye_l: [410.0, 290.0], ..f.clone() };
         assert!(!eyewear(&shades([35, 32, 30]), &small));
+    }
+
+    /// A cap's brim shades the eyes far below the sunlit nose and cheeks: still skin (its hue, only
+    /// darker), so open eyes, shut eyes and bare skin in that shade are never sunglasses, and a blink
+    /// there is still read.
+    #[test]
+    fn eyes_shaded_by_a_cap_are_not_sunglasses() {
+        let f = RawFace { closed: Some([0.9, 0.8]), ..head_face() };
+        let brim = |img: &mut RgbImage| {
+            for y in 230..320 {
+                for x in 300..500 {
+                    let p = img.get_pixel_mut(x, y);
+                    p.0 = p.0.map(|v| (v as f32 * 0.3).round() as u8);
+                }
+            }
+        };
+        let shut = |img: &mut RgbImage| {
+            for (ex, ey) in [(350i32, 290i32), (450, 290)] {
+                for dx in -26i32..=26 {
+                    let y = ey + 2 + (dx * dx) / 160; // the lid's lashes, curving down at the corners
+                    for dy in 0..3 {
+                        img.put_pixel((ex + dx) as u32, (y + dy) as u32, image::Rgb([45, 30, 25]));
+                    }
+                }
+            }
+        };
+        let open = |img: &mut RgbImage| draw_eyes(img, 1.0);
+        let cases: [(&str, &dyn Fn(&mut RgbImage)); 3] = [("open eyes", &open), ("shut eyes", &shut), ("bare skin", &|_| {})];
+        for (what, draw) in cases {
+            let mut img = skin_head();
+            draw(&mut img);
+            brim(&mut img);
+            assert!(!eyewear(&img, &f), "{what} in a cap's shade aren't sunglasses");
+            let face = to_face(&f, 1.0, 800.0, 600.0, Sharpness::of(&img, &f));
+            assert!(!face.eyewear && face.closed == Some(0.8), "{what}: the blink is still read: {face:?}");
+        }
+        // Black and white: no skin colour to tell glass from skin, so never sunglasses.
+        let mut img = skin_head();
+        open(&mut img);
+        brim(&mut img);
+        let grey = image::DynamicImage::ImageLuma8(image::imageops::grayscale(&img)).to_rgb8();
+        assert!(!eyewear(&grey, &f));
+    }
+
+    /// Against the light at a high ISO: a blown sky beside the head has no noise, and counting it set
+    /// the face's noise floor to 0, so the noise on the skin passed for detail, measured sharper than
+    /// eyes in focus, and called the focus missed. Clipped and blank boxes are left out of the floor.
+    #[test]
+    fn a_blown_sky_is_not_the_noise_floor() {
+        let mut img = skin_head();
+        for y in 0..600 {
+            for x in 0..800 {
+                if !(300..500).contains(&x) || !(200..450).contains(&y) {
+                    img.put_pixel(x, y, image::Rgb([255, 255, 255])); // the sky all round the head
+                }
+            }
+        }
+        draw_eyes(&mut img, 1.0);
+        // The sensor's noise on the face: ±12 grey, the same pattern every run.
+        let mut seed = 0x2545_f491_u32;
+        for y in 200..450 {
+            for x in 300..500 {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                let n = (seed % 25) as i32 - 12;
+                let p = img.get_pixel_mut(x, y);
+                p.0 = p.0.map(|v| (v as i32 + n).clamp(0, 255) as u8);
+            }
+        }
+        let f = head_face();
+        let (eyes, head, noise) = measure_regions(&img, &f).expect("judged");
+        assert!(noise >= 1.0, "the floor is the skin's noise, not the sky's nothing: {noise}");
+        // With the sky's zero for a floor the skin's noise measured sharpest (0.83 against eyes at 0.67).
+        assert!(eyes >= 0.9 * head, "eyes in focus in a noisy backlit face: eyes {eyes}, sharpest {head}, noise {noise}");
     }
 
     #[test]
