@@ -281,20 +281,27 @@ fn foreign_names_are_kept_or_made_legal_everywhere() {
     main_settings(&cfg, Some(main.clone()), None);
     let trav = t.path().join("travel/Photos");
     write(&trav.join("2026/東京旅行/IMG1.JPG"), b"tokyo");
-    write(&trav.join("2026/2026-11-23 Vacances été/Photo 12:30.JPG"), b"ete");
-    write(&trav.join("2026/Été à Noël /DSC9.JPG"), b"noel");
+    // A travel Mac's names Windows can't even create (a colon, a folder ending in a space): only where
+    // they can exist. On Windows the travel side is Windows too, so they never arrive from it.
+    let mac_names = !cfg!(windows);
+    if mac_names {
+        write(&trav.join("2026/2026-11-23 Vacances été/Photo 12:30.JPG"), b"ete");
+        write(&trav.join("2026/Été à Noël /DSC9.JPG"), b"noel");
+    }
     let mut ts = travel_settings(trav.clone(), None);
     let srv = serve(&cfg, sync::IDLE_TIMEOUT);
     let peer = pair(&srv, &mut ts);
     let rep = push(&srv.addr, &peer, &ts).unwrap();
     assert!(rep.failed.is_empty(), "{:?}", rep.failed);
     assert_eq!(fs::read(main.join("2026/東京旅行/IMG1.JPG")).unwrap(), b"tokyo");
-    assert_eq!(fs::read(main.join("2026/2026-11-23 Vacances été/Photo 12_30.JPG")).unwrap(), b"ete");
-    assert_eq!(fs::read(main.join("2026/Été à Noël/DSC9.JPG")).unwrap(), b"noel");
-    let mains: Vec<&str> = rep.sent.iter().map(|s| s.main_rel.as_str()).collect();
-    assert!(mains.contains(&"2026/2026-11-23 Vacances été/Photo 12_30.JPG"), "the main library's name is what's remembered: {mains:?}");
+    if mac_names {
+        assert_eq!(fs::read(main.join("2026/2026-11-23 Vacances été/Photo 12_30.JPG")).unwrap(), b"ete");
+        assert_eq!(fs::read(main.join("2026/Été à Noël/DSC9.JPG")).unwrap(), b"noel");
+        let mains: Vec<&str> = rep.sent.iter().map(|s| s.main_rel.as_str()).collect();
+        assert!(mains.contains(&"2026/2026-11-23 Vacances été/Photo 12_30.JPG"), "the main library's name is what's remembered: {mains:?}");
+    }
     // …so freeing finds them all.
-    assert_eq!(sync::free(&srv.addr, &peer, &rep, Keep::Free, 30).unwrap().files, 3);
+    assert_eq!(sync::free(&srv.addr, &peer, &rep, Keep::Free, 30).unwrap().files, if mac_names { 3 } else { 1 });
 }
 
 #[test]
