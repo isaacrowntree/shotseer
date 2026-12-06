@@ -150,3 +150,36 @@ implied level line).
 
 The Lightroom convention holds end to end: Edit angle + = clockwise, a horizon running down to the
 right by t° is levelled by -t, CropAngle = -angle (`develop` and `horizon` tests, `xmp::lr_crop`).
+
+### Auto straighten, third round: the sea horizon (Dec 2026)
+The owner's golden-hour beach frames (2026-12-06, Sony A7 V, through a Black Pro-Mist filter)
+were refused on almost every frame with a plain sea horizon. Why, from `examples/horizon_debug.rs`
+(draws what the detector saw):
+- **A misty horizon makes no line segments.** The diffusion filter spreads the sky/sea edge over
+  several pixels at a few grey levels; the LSD-style segments need a gradient above ~2 levels per
+  pixel, so the horizon broke into short pieces or vanished. What remained was the surf and the
+  shoreline (bright water on dark sand: a far stronger edge).
+- **A person across the middle and the sun's glare on it** cut what was left into pieces that
+  covered under 35% of the width, or left a rival line (the surf) at another tilt: confidence ×0.4.
+- **When it did answer, it was often the shoreline** (DSC01707, 01808–01812: 0.3–0.6° off),
+  which recedes and isn't level.
+
+The fix is a second horizon route, `band_horizon`: in 40 strips down the frame, the steps between
+two bands (brightness and blue-against-red, 4 rows each side so a soft edge still steps) that have
+calm sky above them (nothing in the 10% of the height above steps a third as much); RANSAC over
+pairs of strips for the line most strips bear out with a like step; the highest well-supported
+line wins (the horizon is the top of the water; surf, shoreline and pool edges come below);
+refined column by column to sub-pixel and fitted with Tukey's biweight. Columns behind a person
+(Vision's person segmentation on a Mac, `diagnose_photo`) or in blown glare don't count against
+it. A sure sea horizon also outranks verticals it disagrees with (palms and people lean).
+`SHOTSEER_HORIZON_BANDS=0` runs the line route alone, for comparisons.
+
+On the 50 picks of that day with a visible sea horizon: before, 8 answered (5 of them on the
+shoreline or surf); after, 40 answered, every one checked level by eye on the levelled frame
+(horizon against a ruled line). Still refused: a horizon seen only along part of the frame
+(behind palms, a crowd), one past the 10° limit (DSC01780, 10.5°), and frames where the
+shoreline is far stronger than a faint front-lit horizon (DSC01691). No new answer on the day's
+frames without a horizon (photo booth, pool, bar). Apple's `VNDetectHorizonRequest` stays out
+(round two: 3° median error, nothing under 1°). A segmentation of sky and sea (SAM 3 or similar)
+would add a sky mask where the sky isn't calm (clouds, palm fronds) and tell the sea from a wall;
+the band route already covers the hazy, occluded case without it.
