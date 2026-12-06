@@ -119,7 +119,12 @@ fn sign_in_by_device_code_keeps_the_token_and_lists_only_galleries_the_user_may_
     let fake_url = w.fake.url.clone();
     std::thread::scope(|s| {
         s.spawn(|| {
-            std::thread::sleep(Duration::from_millis(150));
+            // Approve only once Shotseer has asked at least once, so it must wait and ask again (a fixed
+            // sleep raced a slow runner: its first ask came after the approval).
+            let start = std::time::Instant::now();
+            while w.fake.hits("/api/device/token") == 0 && start.elapsed() < Duration::from_secs(30) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
             assert!(w.fake.approve(&user_code.to_lowercase().replace('-', ""), true), "codes are case and hyphen blind");
         });
         let acc = n.finish_sign_in(&code, &Cancel::new()).unwrap();

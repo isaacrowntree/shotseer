@@ -38,6 +38,12 @@ fn model(a: &[String]) -> Model {
     }
 }
 
+#[cfg(not(unix))]
+fn peak_mb() -> f64 {
+    0.0 // getrusage is Unix's; Windows runs report no peak
+}
+
+#[cfg(unix)]
 fn peak_mb() -> f64 {
     // SAFETY: rusage is plain integers: all-zero is a valid value.
     let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
