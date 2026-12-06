@@ -180,6 +180,8 @@ pub enum Tool {
     Mask,
     /// The Vignette section (`develop::vignette`).
     Vignette,
+    /// The Face retouch section (`develop::retouch`, ADR 0032): Wrinkles, Under-eyes.
+    Retouch,
 }
 
 /// The copy dialog's rows (generated into bindings.ts as `COPY_TOOLS`): crop, dust and hand spots
@@ -197,6 +199,7 @@ pub const COPY_TOOLS: &[CopyTool] = &[
     CopyTool { tool: Tool::Colour, label: "Colour", on: true },
     CopyTool { tool: Tool::Lens, label: "Lens correction", on: true },
     CopyTool { tool: Tool::Vignette, label: "Vignette", on: true },
+    CopyTool { tool: Tool::Retouch, label: "Face retouch", on: true },
     CopyTool { tool: Tool::Straighten, label: "Straighten", on: true },
     CopyTool { tool: Tool::Crop, label: "Crop", on: false },
     CopyTool { tool: Tool::Dust, label: "Dust spots", on: false },
@@ -224,6 +227,7 @@ pub fn paste(onto: &Edit, from: &Edit, tools: &[Tool]) -> Edit {
             }
             Tool::Colour => group("Colour", &mut e),
             Tool::Vignette => group("Vignette", &mut e),
+            Tool::Retouch => group("Face retouch", &mut e),
             Tool::Straighten => e.angle = from.angle,
             // The crop is a share of the turned frame, so the turn goes with it.
             Tool::Crop => {

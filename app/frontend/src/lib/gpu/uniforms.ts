@@ -15,11 +15,13 @@ export type Source = {
   lens: [number, number] | null;
   matte: boolean;
   hdr: { plane_max: number; headroom: number } | null;
+  /** The facial-skin map is loaded (develop::skin::SkinWire): its main face's width over the photo's long edge. */
+  skin?: number | null;
 };
 export type Values = Record<string, number[]>;
 export type Level = { name: string; what: number; grid: [number, number]; sigma: number; r: number; n: number };
 export type Effect = { knee: number; levels: Level[]; pass: Values };
-export type Plan = { frame: [number, number]; out: [number, number]; develop: Values; presence: Level[]; mist: Effect | null; halation: Effect | null };
+export type Plan = { frame: [number, number]; out: [number, number]; develop: Values; presence: Level[]; mist: Effect | null; halation: Effect | null; retouch: Effect | null };
 type Process = (typeof PROCESSES)[number];
 
 const f32 = Math.fround;
@@ -68,6 +70,7 @@ export function sanitize(e: Edit): Edit {
   if (presence) p = Math.max(p, first((q) => q.pop_radius > 0));
   if (o.mist) p = Math.max(p, first((q) => q.mist_glow > 0));
   if (o.halation) p = Math.max(p, first((q) => q.halation_gain > 0));
+  if (o.retouch || o.retouch_eyes) p = Math.max(p, first((q) => q.retouch_coarse > 0));
   o.process = p;
   return o;
 }
@@ -85,6 +88,22 @@ function ellipses(list: readonly Ell[]): [number[], number[]] {
     b.splice(i * 4, 2, e.feather ?? 0.6, e.angle ?? 0);
   });
   return [a, b];
+}
+
+/** develop::retouch::grid_for: a grid giving about `cells` cells of sigma for a blur of `radius`. */
+function retouchGrid(w: number, h: number, radius: number, cells: number): [number, number] {
+  const long = Math.max(w, h, 1);
+  const g = radius > 0 ? Math.min(Math.max(Math.ceil(f32(f32(cells / radius) - 1e-3)), 1), long) : long;
+  return gridDims(w, h, g);
+}
+
+/** develop::skin::output_face: the main face's width over the output's long edge. */
+function outputFace(face: number, q: number, angle: number, crop: readonly number[] | null | undefined, upright: number): number {
+  const a = q % 2 ? 1 / Math.max(upright, 1e-3) : Math.max(upright, 1e-3);
+  const k = fillScale(a, 1, angle);
+  const [, , cw, ch] = crop ?? [0, 0, 1, 1];
+  const share = Math.max(cw * a, ch) / Math.max(a, 1);
+  return f32((face * k) / Math.max(share, 1e-3));
 }
 
 /** develop::gpu::hdr_scale: the share of an HDR rendition's stops a screen of `headroom` shows. */
@@ -187,5 +206,16 @@ export function plan(edit: Edit, src: Source): Plan {
       halSz: g, outSize: out, tint: p.halation_tint.map((t) => t * halK), knee: [p.halation_knee], share: [p.halation_near_share],
       core: [p.halation_core], hdrScale: [scale] } };
   }
-  return { frame: [fw, fh], out, develop: v, presence, mist, halation };
+  // Process 6's Face retouch, before Mist; only with the skin map loaded.
+  const ra = Math.min(Math.max((e.retouch ?? 0) / 100, 0), 1), re = Math.min(Math.max((e.retouch_eyes ?? 0) / 100, 0), 1);
+  let retouch: Effect | null = null;
+  if (src.skin != null && p.retouch_coarse > 0 && (ra > 0 || re > 0)) {
+    const face = outputFace(src.skin, q, e.angle, e.crop, w / h);
+    const rf = f32(p.retouch_fine * face), rc = f32(p.retouch_coarse * face);
+    const df = retouchGrid(out[0], out[1], rf, p.retouch_cells), dc = retouchGrid(out[0], out[1], rc, p.retouch_cells);
+    retouch = { knee: 0, levels: [level("fa", 0, df, rf, out), level("fm", 1, df, rf, out), level("ca", 0, dc, rc, out), level("cm", 1, dc, rc, out)], pass: {
+      fineSz: df, coarseSz: dc, outSize: out, amount: [ra], eyes: [re], fill: [p.retouch_fill], flatten: [p.retouch_flatten],
+      core: [p.retouch_core], hdrScale: [scale] } };
+  }
+  return { frame: [fw, fh], out, develop: v, presence, mist, halation, retouch };
 }

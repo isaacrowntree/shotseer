@@ -94,6 +94,24 @@ pub struct RawFace {
     pub pts5: Option<[[f32; 2]; 5]>,
     /// Every landmark the engine placed (Apple Vision's 76-point constellation), for calibrating.
     pub landmarks: Option<Vec<[f32; 2]>>,
+    /// The face's parts as outlines (`develop::skin`'s facial-skin mask), when the engine places them.
+    pub regions: Option<Regions>,
+}
+
+/// A face's parts as outlines, in the pixels of the image the engine was given: what the face
+/// retouch's skin mask (`develop::skin`) is drawn from.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Regions {
+    /// The face's outline: closed round the forehead (`closed`, the ONNX mesh's face oval), else the
+    /// jaw line from ear to ear through the chin (Vision's `faceContour`: the forehead is estimated).
+    pub contour: Vec<[f32; 2]>,
+    pub closed: bool,
+    /// Each eye's outline (image-left first), each eyebrow's line, the lips' outer outline, and the
+    /// lower nose (nostrils and wings).
+    pub eyes: [Vec<[f32; 2]>; 2],
+    pub brows: [Vec<[f32; 2]>; 2],
+    pub lips: Vec<[f32; 2]>,
+    pub nose: Vec<[f32; 2]>,
 }
 
 /// Whole-picture scores that some engines give (Apple Vision on macOS); absent elsewhere, so the
@@ -293,6 +311,15 @@ impl Engine {
         let mut v = self.detect(img, f32::INFINITY)?;
         let min = self.min_score();
         v.retain(|f| f.score >= min && f.pts5.is_some());
+        Ok(v)
+    }
+
+    /// Faces with their parts outlined ([`RawFace::regions`]), for the face retouch's skin mask
+    /// (`develop::skin`): every face the engine is sure of, however small (ONNX runs its mesh on all).
+    pub fn skin_faces(&self, img: &RgbImage) -> anyhow::Result<Vec<RawFace>> {
+        let mut v = self.detect(img, 0.0)?;
+        let min = self.min_score();
+        v.retain(|f| f.score >= min && f.regions.is_some());
         Ok(v)
     }
 
@@ -626,6 +653,7 @@ mod tests {
             quality: None,
             pts5: None,
             landmarks: None,
+            regions: None,
         }
     }
 
@@ -686,6 +714,7 @@ mod tests {
             quality: None,
             pts5: None,
             landmarks: None,
+            regions: None,
         };
         let (eyes, ear) = regions(&head(false), &f).expect("a face this big is judged");
         assert!(eyes < 0.1 * ear, "soft eyes beside a sharp ear: eyes {eyes}, sharpest {ear}");

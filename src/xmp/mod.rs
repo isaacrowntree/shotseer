@@ -1146,6 +1146,10 @@ fn develop(d: &mut Doc, want: &Want, force: Force, m: &mut Merged) -> Result<()>
     if e.halation != 0.0 {
         m.kept.push("Halation: in shotseer:Edit only (Lightroom has no equivalent)".into());
     }
+    // Nor process 6's Face retouch (Lightroom's nearest is a brush or a face-skin mask).
+    if e.uses_retouch() {
+        m.kept.push("Face retouch: in shotseer:Edit only (Lightroom has no equivalent)".into());
+    }
     // The HDR amount: Lightroom's HDR editing works on its own develop, not on a gain over SDR.
     if e.hdr != 0.0 {
         m.kept.push("HDR amount: in shotseer:Edit only".into());

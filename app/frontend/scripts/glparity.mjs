@@ -66,7 +66,7 @@ try {
   const g = await createDevelop(cv, { backends: ["${backend}"] });
   if (!g) throw new Error("unavailable");
   g.orientation = ${meta.orientation};
-  g.setImage(src); g.setLens(${JSON.stringify(meta.lens ?? null)}); g.setMatte(${JSON.stringify(meta.matte ?? null)});
+  g.setImage(src); g.setLens(${JSON.stringify(meta.lens ?? null)}); g.setMatte(${JSON.stringify(meta.matte ?? null)}); g.setSkin(${JSON.stringify(meta.skin ?? null)});
   if (${hdr}) {
     // HDR smoke (--hdr, WebGPU): a gain plane with no gain but one bright corner turns the HDR path
     // on; where the gain is 1 the extended canvas must show the SDR picture.

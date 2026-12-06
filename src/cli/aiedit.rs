@@ -372,7 +372,7 @@ pub fn suggest_edit(
                 })?);
             }
         }
-        look = Look::overlay(&look, &v).map_err(|e| fail_hint(Code::Usage, format!("{e:#}"), "Fields: exposure, contrast, highlights, shadows, blacks, rolloff, temp, tint, vibrance, saturation, purple_sat, purple_lum, skin_lum, mask {ellipses: [{cx, cy, rx, ry, feather}], ev, subject: ellipses|people}, keepouts [{cx, cy, rx, ry}] (faces Pop and Sheen leave alone, in the cropped frame: the whole list), people [{at: [x, y], role: subject|partner|crowd}] (who a people mask lifts, in the cropped frame), pop, sheen, mist, halation (0…100: local contrast inside the mask; sheen on long hair only; mist a Black Pro-Mist over the whole frame; halation a warm red fringe around the brightest lights). Never crop or angle."))?;
+        look = Look::overlay(&look, &v).map_err(|e| fail_hint(Code::Usage, format!("{e:#}"), "Fields: exposure, contrast, highlights, shadows, blacks, rolloff, temp, tint, vibrance, saturation, purple_sat, purple_lum, skin_lum, mask {ellipses: [{cx, cy, rx, ry, feather}], ev, subject: ellipses|people}, keepouts [{cx, cy, rx, ry}] (faces Pop and Sheen leave alone, in the cropped frame: the whole list), people [{at: [x, y], role: subject|partner|crowd}] (who a people mask lifts, in the cropped frame), pop, sheen, mist, halation (0…100: local contrast inside the mask; sheen on long hair only; mist a Black Pro-Mist over the whole frame; halation a warm red fringe around the brightest lights), retouch, retouch_eyes (0…100: the Face retouch, wrinkles on facial skin softened and under the eyes; pores and features kept). Never crop or angle."))?;
     }
     let reason = match (reason, auto) {
         (Some(r), _) if !r.trim().is_empty() => r,

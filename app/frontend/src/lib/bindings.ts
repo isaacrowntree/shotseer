@@ -385,6 +385,11 @@ export const commands = {
 	 *  `Mask::people`, stream AUTOFIX; empty: everyone); null where Vision doesn't run or finds no one.
 	 */
 	personMatte: (path: string, people: PersonRole[], options?: InvokeOptions) => __TAURI_INVOKE<Wire | null>("person_matte", { path, people }, options),
+	/**
+	 *  The photo's facial-skin map for the GPU preview of the Face retouch (`develop::skin`, ADR 0032);
+	 *  null where no face engine runs or no face is found (the retouch then does nothing, as in exports).
+	 */
+	skinMask: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<SkinWire | null>("skin_mask", { path }, options),
 	/**  Frontend marks, batched (`lib/perf.ts`). Ignored unless `SHOTSEER_PERF` is set. */
 	perfMarks: (marks: PerfMark_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<void>("perf_marks", { marks }, options),
 	/**  The view left `dir` (a day): its grid tiles and loupe prefetches still waiting are cancelled. */
@@ -578,17 +583,17 @@ export const events = {
 };
 
 /* Constants */
-export const COPY_TOOLS = [{"label":"Profile","on":true,"tool":"profile"},{"label":"Light","on":true,"tool":"light"},{"label":"Colour","on":true,"tool":"colour"},{"label":"Lens correction","on":true,"tool":"lens"},{"label":"Vignette","on":true,"tool":"vignette"},{"label":"Straighten","on":true,"tool":"straighten"},{"label":"Crop","on":false,"tool":"crop"},{"label":"Dust spots","on":false,"tool":"dust"},{"label":"Spots by hand","on":false,"tool":"spots"},{"label":"Subject mask","on":false,"tool":"mask"}] as const;
+export const COPY_TOOLS = [{"label":"Profile","on":true,"tool":"profile"},{"label":"Light","on":true,"tool":"light"},{"label":"Colour","on":true,"tool":"colour"},{"label":"Lens correction","on":true,"tool":"lens"},{"label":"Vignette","on":true,"tool":"vignette"},{"label":"Face retouch","on":true,"tool":"retouch"},{"label":"Straighten","on":true,"tool":"straighten"},{"label":"Crop","on":false,"tool":"crop"},{"label":"Dust spots","on":false,"tool":"dust"},{"label":"Spots by hand","on":false,"tool":"spots"},{"label":"Subject mask","on":false,"tool":"mask"}] as const;
 
 export const EXPORT_PRESETS = [{"id":"sharing","label":"Sharing","location":false,"note":"Email and messages: small files, place left out","quality":80,"sharpen":true,"size":{"kind":"long_edge","px":2048}},{"id":"instagram","label":"Instagram","location":false,"note":"Fits 1080 × 1350 (4:5 portrait)","quality":85,"sharpen":true,"size":{"h":1350,"kind":"fit","w":1080}},{"id":"web","label":"Web","location":true,"note":"Websites and galleries","quality":85,"sharpen":true,"size":{"kind":"long_edge","px":2560}},{"id":"full","label":"Full size","location":true,"note":"Every pixel, for keeping","quality":92,"sharpen":false,"size":{"kind":"full"}},{"id":"print","label":"Print","location":true,"note":"Every pixel, best quality","quality":95,"sharpen":false,"size":{"kind":"full"}}] as const;
 
 export const MEDIA_FORMATS = [{"exts":["dng"],"format":"dng","kind":"raw"},{"exts":["arw","srf","sr2","cr2","cr3","nef","nrw","raf","orf","rw2","pef","srw"],"format":"camera_raw","kind":"raw"},{"exts":["jpg","jpeg"],"format":"jpeg","kind":"jpeg"},{"exts":["heic","heif","hif"],"format":"heif","kind":"jpeg"},{"exts":["mp4","mov","m4v","mts","m2ts","avi"],"format":"video","kind":"video"},{"exts":["xml"],"format":"clip_xml","kind":"sidecar"},{"exts":["xmp"],"format":"xmp","kind":"xmp"},{"exts":["png"],"format":"png","kind":"rendered"},{"exts":["tif","tiff"],"format":"tiff","kind":"rendered"},{"exts":["psd","psb"],"format":"psd","kind":"rendered"}] as const;
 
-export const PROCESS = 5 as const;
+export const PROCESS = 6 as const;
 
-export const PROCESSES = [{"floor":0.019999999552965164,"grade":false,"halation_core":0.0,"halation_far_radius":0.0,"halation_gain":0.0,"halation_grid":0,"halation_knee":0.0,"halation_near_radius":0.0,"halation_near_share":0.0,"halation_tint":[0.0,0.0,0.0],"halo":0.0,"knee":0.550000011920929,"mist_compress":0.0,"mist_far_radius":0.0,"mist_glow":0.0,"mist_glow_grid":0,"mist_knee":0.0,"mist_micro":0.0,"mist_micro_grid":0,"mist_micro_radius":0.0,"mist_near_radius":0.0,"mist_near_share":0.0,"mist_veil":0.0,"pop_gain":0.0,"pop_grid":0,"pop_radius":0.0,"sheen_gain":0.0,"sheen_grid":0,"sheen_lift":0.0,"sheen_radius":0.0,"tone":0.3499999940395355,"version":1,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"halation_core":0.0,"halation_far_radius":0.0,"halation_gain":0.0,"halation_grid":0,"halation_knee":0.0,"halation_near_radius":0.0,"halation_near_share":0.0,"halation_tint":[0.0,0.0,0.0],"halo":0.0,"knee":0.550000011920929,"mist_compress":0.0,"mist_far_radius":0.0,"mist_glow":0.0,"mist_glow_grid":0,"mist_knee":0.0,"mist_micro":0.0,"mist_micro_grid":0,"mist_micro_radius":0.0,"mist_near_radius":0.0,"mist_near_share":0.0,"mist_veil":0.0,"pop_gain":0.0,"pop_grid":0,"pop_radius":0.0,"sheen_gain":0.0,"sheen_grid":0,"sheen_lift":0.0,"sheen_radius":0.0,"tone":0.3499999940395355,"version":2,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"halation_core":0.0,"halation_far_radius":0.0,"halation_gain":0.0,"halation_grid":0,"halation_knee":0.0,"halation_near_radius":0.0,"halation_near_share":0.0,"halation_tint":[0.0,0.0,0.0],"halo":0.11999999731779099,"knee":0.550000011920929,"mist_compress":0.0,"mist_far_radius":0.0,"mist_glow":0.0,"mist_glow_grid":0,"mist_knee":0.0,"mist_micro":0.0,"mist_micro_grid":0,"mist_micro_radius":0.0,"mist_near_radius":0.0,"mist_near_share":0.0,"mist_veil":0.0,"pop_gain":1.600000023841858,"pop_grid":256,"pop_radius":0.014999999664723873,"sheen_gain":3.5,"sheen_grid":1024,"sheen_lift":0.6000000238418579,"sheen_radius":0.0035000001080334187,"tone":0.3499999940395355,"version":3,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"halation_core":0.0,"halation_far_radius":0.0,"halation_gain":0.0,"halation_grid":0,"halation_knee":0.0,"halation_near_radius":0.0,"halation_near_share":0.0,"halation_tint":[0.0,0.0,0.0],"halo":0.11999999731779099,"knee":0.550000011920929,"mist_compress":0.25,"mist_far_radius":0.03500000014901161,"mist_glow":1.100000023841858,"mist_glow_grid":256,"mist_knee":0.5,"mist_micro":0.75,"mist_micro_grid":2048,"mist_micro_radius":0.0017999999690800905,"mist_near_radius":0.012000000104308128,"mist_near_share":0.6000000238418579,"mist_veil":0.0020000000949949026,"pop_gain":1.600000023841858,"pop_grid":256,"pop_radius":0.014999999664723873,"sheen_gain":3.5,"sheen_grid":1024,"sheen_lift":0.6000000238418579,"sheen_radius":0.0035000001080334187,"tone":0.3499999940395355,"version":4,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"halation_core":0.6000000238418579,"halation_far_radius":0.014000000432133675,"halation_gain":6.0,"halation_grid":640,"halation_knee":0.5,"halation_near_radius":0.004000000189989805,"halation_near_share":0.550000011920929,"halation_tint":[1.0,0.30000001192092896,0.10000000149011612],"halo":0.11999999731779099,"knee":0.550000011920929,"mist_compress":0.25,"mist_far_radius":0.03500000014901161,"mist_glow":1.100000023841858,"mist_glow_grid":256,"mist_knee":0.5,"mist_micro":0.75,"mist_micro_grid":2048,"mist_micro_radius":0.0017999999690800905,"mist_near_radius":0.012000000104308128,"mist_near_share":0.6000000238418579,"mist_veil":0.0020000000949949026,"pop_gain":1.600000023841858,"pop_grid":256,"pop_radius":0.014999999664723873,"sheen_gain":3.5,"sheen_grid":1024,"sheen_lift":0.6000000238418579,"sheen_radius":0.0035000001080334187,"tone":0.3499999940395355,"version":5,"wb":0.004000000189989805}] as const;
+export const PROCESSES = [{"floor":0.019999999552965164,"grade":false,"halation_core":0.0,"halation_far_radius":0.0,"halation_gain":0.0,"halation_grid":0,"halation_knee":0.0,"halation_near_radius":0.0,"halation_near_share":0.0,"halation_tint":[0.0,0.0,0.0],"halo":0.0,"knee":0.550000011920929,"mist_compress":0.0,"mist_far_radius":0.0,"mist_glow":0.0,"mist_glow_grid":0,"mist_knee":0.0,"mist_micro":0.0,"mist_micro_grid":0,"mist_micro_radius":0.0,"mist_near_radius":0.0,"mist_near_share":0.0,"mist_veil":0.0,"pop_gain":0.0,"pop_grid":0,"pop_radius":0.0,"retouch_cells":0.0,"retouch_coarse":0.0,"retouch_core":0.0,"retouch_fill":0.0,"retouch_fine":0.0,"retouch_flatten":0.0,"sheen_gain":0.0,"sheen_grid":0,"sheen_lift":0.0,"sheen_radius":0.0,"tone":0.3499999940395355,"version":1,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"halation_core":0.0,"halation_far_radius":0.0,"halation_gain":0.0,"halation_grid":0,"halation_knee":0.0,"halation_near_radius":0.0,"halation_near_share":0.0,"halation_tint":[0.0,0.0,0.0],"halo":0.0,"knee":0.550000011920929,"mist_compress":0.0,"mist_far_radius":0.0,"mist_glow":0.0,"mist_glow_grid":0,"mist_knee":0.0,"mist_micro":0.0,"mist_micro_grid":0,"mist_micro_radius":0.0,"mist_near_radius":0.0,"mist_near_share":0.0,"mist_veil":0.0,"pop_gain":0.0,"pop_grid":0,"pop_radius":0.0,"retouch_cells":0.0,"retouch_coarse":0.0,"retouch_core":0.0,"retouch_fill":0.0,"retouch_fine":0.0,"retouch_flatten":0.0,"sheen_gain":0.0,"sheen_grid":0,"sheen_lift":0.0,"sheen_radius":0.0,"tone":0.3499999940395355,"version":2,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"halation_core":0.0,"halation_far_radius":0.0,"halation_gain":0.0,"halation_grid":0,"halation_knee":0.0,"halation_near_radius":0.0,"halation_near_share":0.0,"halation_tint":[0.0,0.0,0.0],"halo":0.11999999731779099,"knee":0.550000011920929,"mist_compress":0.0,"mist_far_radius":0.0,"mist_glow":0.0,"mist_glow_grid":0,"mist_knee":0.0,"mist_micro":0.0,"mist_micro_grid":0,"mist_micro_radius":0.0,"mist_near_radius":0.0,"mist_near_share":0.0,"mist_veil":0.0,"pop_gain":1.600000023841858,"pop_grid":256,"pop_radius":0.014999999664723873,"retouch_cells":0.0,"retouch_coarse":0.0,"retouch_core":0.0,"retouch_fill":0.0,"retouch_fine":0.0,"retouch_flatten":0.0,"sheen_gain":3.5,"sheen_grid":1024,"sheen_lift":0.6000000238418579,"sheen_radius":0.0035000001080334187,"tone":0.3499999940395355,"version":3,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"halation_core":0.0,"halation_far_radius":0.0,"halation_gain":0.0,"halation_grid":0,"halation_knee":0.0,"halation_near_radius":0.0,"halation_near_share":0.0,"halation_tint":[0.0,0.0,0.0],"halo":0.11999999731779099,"knee":0.550000011920929,"mist_compress":0.25,"mist_far_radius":0.03500000014901161,"mist_glow":1.100000023841858,"mist_glow_grid":256,"mist_knee":0.5,"mist_micro":0.75,"mist_micro_grid":2048,"mist_micro_radius":0.0017999999690800905,"mist_near_radius":0.012000000104308128,"mist_near_share":0.6000000238418579,"mist_veil":0.0020000000949949026,"pop_gain":1.600000023841858,"pop_grid":256,"pop_radius":0.014999999664723873,"retouch_cells":0.0,"retouch_coarse":0.0,"retouch_core":0.0,"retouch_fill":0.0,"retouch_fine":0.0,"retouch_flatten":0.0,"sheen_gain":3.5,"sheen_grid":1024,"sheen_lift":0.6000000238418579,"sheen_radius":0.0035000001080334187,"tone":0.3499999940395355,"version":4,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"halation_core":0.6000000238418579,"halation_far_radius":0.014000000432133675,"halation_gain":6.0,"halation_grid":640,"halation_knee":0.5,"halation_near_radius":0.004000000189989805,"halation_near_share":0.550000011920929,"halation_tint":[1.0,0.30000001192092896,0.10000000149011612],"halo":0.11999999731779099,"knee":0.550000011920929,"mist_compress":0.25,"mist_far_radius":0.03500000014901161,"mist_glow":1.100000023841858,"mist_glow_grid":256,"mist_knee":0.5,"mist_micro":0.75,"mist_micro_grid":2048,"mist_micro_radius":0.0017999999690800905,"mist_near_radius":0.012000000104308128,"mist_near_share":0.6000000238418579,"mist_veil":0.0020000000949949026,"pop_gain":1.600000023841858,"pop_grid":256,"pop_radius":0.014999999664723873,"retouch_cells":0.0,"retouch_coarse":0.0,"retouch_core":0.0,"retouch_fill":0.0,"retouch_fine":0.0,"retouch_flatten":0.0,"sheen_gain":3.5,"sheen_grid":1024,"sheen_lift":0.6000000238418579,"sheen_radius":0.0035000001080334187,"tone":0.3499999940395355,"version":5,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"halation_core":0.6000000238418579,"halation_far_radius":0.014000000432133675,"halation_gain":6.0,"halation_grid":640,"halation_knee":0.5,"halation_near_radius":0.004000000189989805,"halation_near_share":0.550000011920929,"halation_tint":[1.0,0.30000001192092896,0.10000000149011612],"halo":0.11999999731779099,"knee":0.550000011920929,"mist_compress":0.25,"mist_far_radius":0.03500000014901161,"mist_glow":1.100000023841858,"mist_glow_grid":256,"mist_knee":0.5,"mist_micro":0.75,"mist_micro_grid":2048,"mist_micro_radius":0.0017999999690800905,"mist_near_radius":0.012000000104308128,"mist_near_share":0.6000000238418579,"mist_veil":0.0020000000949949026,"pop_gain":1.600000023841858,"pop_grid":256,"pop_radius":0.014999999664723873,"retouch_cells":4.0,"retouch_coarse":0.02500000037252903,"retouch_core":0.10000000149011612,"retouch_fill":1.0,"retouch_fine":0.003000000026077032,"retouch_flatten":0.550000011920929,"sheen_gain":3.5,"sheen_grid":1024,"sheen_lift":0.6000000238418579,"sheen_radius":0.0035000001080334187,"tone":0.3499999940395355,"version":6,"wb":0.004000000189989805}] as const;
 
-export const SLIDERS = [{"decimals":1,"group":"Straighten","id":"angle","label":"Angle","max":45.0,"min":-45.0,"step":0.1,"unit":"°"},{"decimals":2,"group":"Light","id":"exposure","label":"Exposure","max":4.0,"min":-4.0,"step":0.05,"unit":" EV"},{"decimals":0,"group":"Light","id":"contrast","label":"Contrast","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"highlights","label":"Highlights","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"shadows","label":"Shadows","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"blacks","label":"Blacks","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"rolloff","label":"Highlight roll-off","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"hdr","label":"HDR","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"pop","label":"Pop","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"sheen","label":"Sheen","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"mist","label":"Mist","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"halation","label":"Halation","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"temp","label":"Temperature","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"tint","label":"Tint","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"vibrance","label":"Vibrance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"saturation","label":"Saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"purple_sat","label":"Purple saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"purple_lum","label":"Purple luminance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"skin_lum","label":"Skin luminance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Vignette","id":"vignette","label":"Amount","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Vignette","id":"vignette_mid","label":"Midpoint","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Vignette","id":"vignette_round","label":"Roundness","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Vignette","id":"vignette_feather","label":"Feather","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Vignette","id":"vignette_highlights","label":"Highlights","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Merge","id":"merge_highlights","label":"Amount","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Merge","id":"merge_shadows","label":"Shadows","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Merge","id":"merge_smooth","label":"Smoothness","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Merge","id":"merge_ghost","label":"Ghosting","max":100.0,"min":-100.0,"step":1.0,"unit":""}] as const;
+export const SLIDERS = [{"decimals":1,"group":"Straighten","id":"angle","label":"Angle","max":45.0,"min":-45.0,"step":0.1,"unit":"°"},{"decimals":2,"group":"Light","id":"exposure","label":"Exposure","max":4.0,"min":-4.0,"step":0.05,"unit":" EV"},{"decimals":0,"group":"Light","id":"contrast","label":"Contrast","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"highlights","label":"Highlights","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"shadows","label":"Shadows","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"blacks","label":"Blacks","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"rolloff","label":"Highlight roll-off","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"hdr","label":"HDR","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"pop","label":"Pop","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"sheen","label":"Sheen","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"mist","label":"Mist","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"halation","label":"Halation","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Face retouch","id":"retouch","label":"Wrinkles","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Face retouch","id":"retouch_eyes","label":"Under-eyes","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"temp","label":"Temperature","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"tint","label":"Tint","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"vibrance","label":"Vibrance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"saturation","label":"Saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"purple_sat","label":"Purple saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"purple_lum","label":"Purple luminance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"skin_lum","label":"Skin luminance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Vignette","id":"vignette","label":"Amount","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Vignette","id":"vignette_mid","label":"Midpoint","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Vignette","id":"vignette_round","label":"Roundness","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Vignette","id":"vignette_feather","label":"Feather","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Vignette","id":"vignette_highlights","label":"Highlights","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Merge","id":"merge_highlights","label":"Amount","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Merge","id":"merge_shadows","label":"Shadows","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Merge","id":"merge_smooth","label":"Smoothness","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Merge","id":"merge_ghost","label":"Ghosting","max":100.0,"min":-100.0,"step":1.0,"unit":""}] as const;
 
 /* Types */
 /**  Who Shotseer is signed in as at a destination. */
@@ -1546,6 +1551,13 @@ export type Edit_Deserialize = {
 	 */
 	halation?: number,
 	/**
+	 *  Process 6's Face retouch (`retouch`, ADR 0032), 0…100 each: wrinkles on facial skin softened
+	 *  (the mid band taken back, creases lifted; pores and features kept), and the same again under
+	 *  the eyes.
+	 */
+	retouch?: number,
+	retouch_eyes?: number,
+	/**
 	 *  How much of the light above white an HDR rendition shows (ADR 0029), −100…100: 0 the default
 	 *  ([`hdr_stops`]), −100 none (SDR only), 100 twice the stops, up to [`HDR_MAX_STOPS`]. Never changes
 	 *  the SDR picture, so it needs no process version.
@@ -1644,6 +1656,13 @@ export type Edit_Serialize = {
 	 *  lights, never over skin, mid-tones or the blacks, 0…100.
 	 */
 	halation?: number,
+	/**
+	 *  Process 6's Face retouch (`retouch`, ADR 0032), 0…100 each: wrinkles on facial skin softened
+	 *  (the mid band taken back, creases lifted; pores and features kept), and the same again under
+	 *  the eyes.
+	 */
+	retouch?: number,
+	retouch_eyes?: number,
 	/**
 	 *  How much of the light above white an HDR rendition shows (ADR 0029), −100…100: 0 the default
 	 *  ([`hdr_stops`]), −100 none (SDR only), 100 twice the stops, up to [`HDR_MAX_STOPS`]. Never changes
@@ -2800,6 +2819,12 @@ export type Look_Deserialize = {
 	 *  mid-tones and blacks untouched), 0…100.
 	 */
 	halation?: number,
+	/**
+	 *  Process 6: the Face retouch (ADR 0032), 0…100 each: wrinkles on facial skin softened, and
+	 *  under the eyes. Unset (None): the photo's own retouch is kept.
+	 */
+	retouch?: number | null,
+	retouch_eyes?: number | null,
 };
 
 /**
@@ -2836,6 +2861,12 @@ export type Look_Serialize = {
 	 *  mid-tones and blacks untouched), 0…100.
 	 */
 	halation: number,
+	/**
+	 *  Process 6: the Face retouch (ADR 0032), 0…100 each: wrinkles on facial skin softened, and
+	 *  under the eyes. Unset (None): the photo's own retouch is kept.
+	 */
+	retouch?: number,
+	retouch_eyes?: number,
 };
 
 /**  How far "Apply a look" to a selection is. */
@@ -5449,6 +5480,18 @@ export type Size =
 /**  Inside a `w`×`h` box (Instagram's 1080×1350 portrait). */
 { kind: "fit"; w: number; h: number };
 
+/**
+ *  A photo's skin map for the Edit view's GPU preview: `w`×`h`, `data` base64 of RGB bytes (red the
+ *  skin, green the under-eyes), rows top first; `face` the main face's width as a share of the
+ *  upright photo's long edge.
+ */
+export type SkinWire = {
+	w: number,
+	h: number,
+	data: string,
+	face: number,
+};
+
 /**  One dust spot to take out, in sensor coordinates. */
 export type Spot = Spot_Serialize | Spot_Deserialize;
 
@@ -6256,7 +6299,9 @@ export type Tool = "light" | "colour" | "lens" | "straighten" | "crop" |
 /**  The subject mask (stream AIEDIT): placed for one frame's people. */
 "mask" | 
 /**  The Vignette section (`develop::vignette`). */
-"vignette";
+"vignette" | 
+/**  The Face retouch section (`develop::retouch`, ADR 0032): Wrinkles, Under-eyes. */
+"retouch";
 
 export type ToolControl = ToolControl_Serialize | ToolControl_Deserialize;
 

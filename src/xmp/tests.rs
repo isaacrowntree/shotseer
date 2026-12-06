@@ -676,6 +676,9 @@ fn every_field() -> Edit {
         sheen: 40.0,
         mist: 40.0,
         halation: 50.0,
+        retouch: 35.0,
+        retouch_eyes: 60.0,
+        skin: None,
         hdr: 40.0,
         profile: crate::develop::Profile::CameraJpeg,
     }
@@ -922,6 +925,12 @@ fn grading_tools_map_to_lightroom_fields() {
     let misted = run(None, &Want { edit: Edit { mist: 40.0, ..Default::default() }, ..Default::default() }, Force::default());
     assert!(misted.kept.iter().any(|k| k.contains("Mist")), "{:?}", misted.kept);
     assert!(misted.xml.unwrap().contains("shotseer"), "the whole edit travels in shotseer:Edit");
+    // Nor the Face retouch (ADR 0032): it travels in shotseer:Edit, said as kept.
+    let smooth =
+        run(None, &Want { edit: Edit { retouch: 35.0, retouch_eyes: 50.0, ..Default::default() }, ..Default::default() }, Force::default());
+    assert!(smooth.kept.iter().any(|k| k.contains("Face retouch")), "{:?}", smooth.kept);
+    let xml = smooth.xml.unwrap();
+    assert!(xml.contains("retouch") && xml.contains("retouch_eyes"), "{xml}");
     // An edit without them writes none of them.
     let plain =
         run(None, &Want { edit: Edit { exposure: 0.5, ..Default::default() }, ..Default::default() }, Force::default()).xml.unwrap();

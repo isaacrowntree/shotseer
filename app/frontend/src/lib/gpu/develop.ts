@@ -33,6 +33,10 @@ export class Develop {
   private spotKey = "";
   private spotCount = 0;
   private matte?: Tex;
+  private skin?: Tex;
+  private skinFace: number | null = null;
+  private geo?: Tex;
+  private retouched?: Tex;
   private gain?: Tex;
   private planeMax = 0;
   private lensLut: number[] | null = null;
@@ -82,6 +86,17 @@ export class Develop {
     this.matte = this.gpu.bytes(this.matte, m.w, m.h, rgba);
   }
 
+  /** The photo's facial-skin map (`commands.skinMask`: develop::skin::SkinWire), or null: the Face retouch
+   *  acts through it, and does nothing without one, as the Rust renderer. */
+  setSkin(m: { w: number; h: number; data: string; face: number } | null) {
+    if (!m) { this.gpu.free(this.skin); this.skin = undefined; this.skinFace = null; return; }
+    const rgb = Uint8Array.from(atob(m.data), (ch) => ch.charCodeAt(0));
+    const rgba = new Uint8Array(m.w * m.h * 4);
+    for (let i = 0; i < m.w * m.h; i++) rgba.set([rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2], 255], i * 4);
+    this.skin = this.gpu.bytes(this.skin, m.w, m.h, rgba);
+    this.skinFace = m.face;
+  }
+
   /** The photo's lens correction (`commands.lensCorrection`), or null. */
   setLens(c: LensCorrection | null) {
     this.lensLut = c && c.lut.length === 64 ? c.lut.flat() : null;
@@ -106,6 +121,7 @@ export class Develop {
     const source: Source = {
       w: this.w, h: this.h, with_crop: withCrop, lens: this.lensLut ? this.lensC : null, matte: !!this.matte,
       hdr: this.hdrOn && this.hdrAvailable && !this.viz ? { plane_max: this.planeMax, headroom: this.headroom } : null,
+      skin: this.skin ? this.skinFace : null,
     };
     const pl = plan(e, source);
     [this.fw, this.fh] = pl.frame;
@@ -116,28 +132,40 @@ export class Develop {
     this.spots(e);
     const m = markVecs(this.viz ? this.marks : [], this.w, this.h);
     const u: Uniforms = { ...pl.develop, mode: 0, flip: 0, hdr: 0, nSpots: this.spotCount, viz: this.viz ? 1 : 0, nMarks: m.count, marks: m.data, lens: this.lensLut ?? [] };
-    const tex: Record<string, Tex> = { src: this.src, spotTex: this.spotTex!, matteTex: pl.develop.people[0] ? this.matte! : g.blank, gainTex: this.gain ?? g.blank };
+    const tex: Record<string, Tex> = { src: this.src, spotTex: this.spotTex!, matteTex: pl.develop.people[0] ? this.matte! : g.blank, gainTex: this.gain ?? g.blank, skinTex: this.skin ?? g.blank };
     // Process 3's Pop and Sheen: each output pixel's luminance, each level's grid of it, blurred.
     if (pl.presence.length && !this.viz) {
       const luma = (this.luma = g.target(this.luma, ow, oh));
       g.run("develop", { ...u, mode: 1 }, tex, luma);
       for (const lv of pl.presence) tex[`${lv.name}Tex`] = this.grid(lv, "down", { W: [ow, oh] }, luma);
     }
-    const mist = this.viz ? null : pl.mist, hal = this.viz ? null : pl.halation;
+    const mist = this.viz ? null : pl.mist, hal = this.viz ? null : pl.halation, rt = this.viz ? null : pl.retouch;
     const canvas = { flip: g.flipCanvas ? 1 : 0, hdr: hdr ? 1 : 0 };
-    if (!mist && !hal) {
+    if (!mist && !hal && !rt) {
       g.run("develop", { ...u, ...canvas }, tex, null);
       return;
     }
-    // Mist acts on the developed picture: drawn into a texture first (its HDR stops in alpha), then
-    // filtered onto the canvas; Halation on the picture after Mist.
+    // The Face retouch, Mist and Halation act on the developed picture: drawn into a texture first (its
+    // HDR stops in alpha), then filtered onto the canvas, in that order.
     const intoTex = { flip: 0, hdr: hdr ? 2 : 0 };
     const pic = (this.pic = g.target(this.pic, ow, oh));
     g.run("develop", { ...u, ...intoTex }, tex, pic);
     let from = pic;
+    if (rt) {
+      // The skin map placed in the output (the develop pass in mode 2), the grids, then the retouch.
+      const geo = (this.geo = g.target(this.geo, ow, oh));
+      g.run("develop", { ...u, mode: 2, flip: 0, hdr: 0 }, tex, geo);
+      const rtex: Record<string, Tex> = { pic, geo };
+      rt.levels.forEach((lv, i) => {
+        rtex[CONSTANTS.RETOUCH_LEVELS[i]] = this.grid(lv, "rdown", { W: [ow, oh], what: lv.what }, pic, "retouch/", { geo });
+      });
+      const to = mist || hal ? (this.retouched = g.target(this.retouched, ow, oh)) : null;
+      g.run("retouch", { ...rt.pass, ...(to ? intoTex : canvas) }, rtex, to);
+      if (to) from = to;
+    }
     if (mist) {
       const to = hal ? (this.misted = g.target(this.misted, ow, oh)) : null;
-      this.effect("mdown", "mist", mist, pic, hal ? intoTex : canvas, to);
+      this.effect("mdown", "mist", mist, from, hal ? intoTex : canvas, to);
       if (to) from = to;
     }
     if (hal) this.effect("hdown", "hal", hal, from, canvas, null);
@@ -154,12 +182,12 @@ export class Develop {
   }
 
   /** A level's grid: the cell means of `from` (pass `down`), blurred horizontally then vertically. */
-  private grid(lv: Level, down: "down" | "mdown" | "hdown", extra: Uniforms, from: Tex, prefix = ""): Tex {
+  private grid(lv: Level, down: "down" | "mdown" | "hdown" | "rdown", extra: Uniforms, from: Tex, prefix = "", more: Record<string, Tex> = {}): Tex {
     const g = this.gpu, key = prefix + lv.name, [gw, gh] = lv.grid;
     const old = this.grids.get(key);
     const grid = { a: g.target(old?.a, gw, gh), b: g.target(old?.b, gw, gh) };
     this.grids.set(key, grid);
-    g.run(down, { gsz: lv.grid, n: lv.n, ...extra }, { t: from }, grid.a);
+    g.run(down, { gsz: lv.grid, n: lv.n, ...extra }, { t: from, ...more }, grid.a);
     const blur = { g: lv.grid, sigma: lv.sigma, r: lv.r };
     g.run("blur", { ...blur, dir: [1, 0] }, { t: grid.a }, grid.b);
     g.run("blur", { ...blur, dir: [0, 1] }, { t: grid.b }, grid.a);

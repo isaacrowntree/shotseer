@@ -155,6 +155,16 @@
     matteKey = k;
     commands.personMatte(s.view, people).then((m) => { if (glShot === s && gl) { gl.setMatte(m); queueRender(); } }).catch(() => {});
   });
+  // The facial-skin map the Face retouch works through (develop::skin, ADR 0032): fetched once per photo,
+  // the first time what's drawn uses the retouch (finding the faces takes a moment); none until it arrives.
+  let skinFor: unknown = null;
+  $effect(() => {
+    const s = glShot as Shot | null;
+    const drawn = (showSuggestion && suggestion ? suggestion.edit : null) ?? edit;
+    if (!s || !gl || skinFor === s || !(drawn.retouch || drawn.retouch_eyes)) return;
+    skinFor = s;
+    commands.skinMask(s.view).then((m) => { if (glShot === s && gl) { gl.setSkin(m); queueRender(); } }).catch(() => {});
+  });
   /** The GPU has drawn this photo (until then the edited picture stays up: no frame of another photo,
    *  nor of this one unedited, stream DESKUI). */
   let glDrawn = $state<unknown>(null);
@@ -284,7 +294,7 @@
     glFullFor = null; glFullAsked = null;
     im.onload = () => {
       if (shot !== s || !gl || glProfile !== p) return;
-      try { gl.setImage(im); gl.setLens(null); gl.setMatte(null); gl.setGain(null); hdrReady = false; lensCorr = null; glShot = s; queueRender(); } catch { glFailed = true; queueRender(); }
+      try { gl.setImage(im); gl.setLens(null); gl.setMatte(null); gl.setSkin(null); skinFor = null; gl.setGain(null); hdrReady = false; lensCorr = null; glShot = s; queueRender(); } catch { glFailed = true; queueRender(); }
       loadGain(s, p);
       matteKey = ""; // the person matte follows (the effect below)
       // Lens correction table for this photo (lib/glens.ts); none until it arrives.

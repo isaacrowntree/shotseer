@@ -118,7 +118,7 @@ fn generated_shaders_are_current() {
     }
     let constants = json!({
         "HDR_OFFSET": HDR_OFFSET, "HDR_ROOM": HDR_ROOM, "HDR_MAX_STOPS": HDR_MAX_STOPS, "GAIN_STOPS": crate::rawdev::GAIN_STOPS,
-        "MIST_LEVELS": MIST_LEVELS,
+        "MIST_LEVELS": MIST_LEVELS, "RETOUCH_LEVELS": RETOUCH_LEVELS,
     });
     let names: Vec<String> = Pass::ALL.iter().map(|p| format!("{:?}", p.name())).collect();
     let ts = format!(
@@ -150,8 +150,9 @@ fn uniforms_fit_the_develop_block() {
         lens: Some([0.5, 0.5]),
         matte: true,
         hdr: Some(HdrView { plane_max: 200, headroom: 4.0 }),
+        skin: Some(0.2),
     };
-    let e = Edit { pop: 30.0, sheen: 20.0, mist: 30.0, halation: 30.0, ..Default::default() };
+    let e = Edit { pop: 30.0, sheen: 20.0, mist: 30.0, halation: 30.0, retouch: 40.0, retouch_eyes: 20.0, ..Default::default() };
     let plan = uniforms(&e, &src);
     let len = |f: &Value| {
         let n = match f["type"].as_str().unwrap() {
@@ -165,7 +166,7 @@ fn uniforms_fit_the_develop_block() {
         assert!(!f.is_null(), "develop has no field {k}");
         assert_eq!(len(f), v.len(), "{k}");
     }
-    for (pass, effect) in [(Pass::Mist, &plan.mist), (Pass::Hal, &plan.halation)] {
+    for (pass, effect) in [(Pass::Mist, &plan.mist), (Pass::Hal, &plan.halation), (Pass::Retouch, &plan.retouch)] {
         let t = translate(pass);
         for (k, v) in &effect.as_ref().unwrap().pass {
             let f = &t.uniform["fields"][k];
@@ -186,7 +187,15 @@ fn hdr_scale_fits_the_peak_to_the_screen() {
     assert!((hdr_scale(&e, p, HdrView { plane_max: 255, headroom: 4.0 }) - 0.5).abs() < 1e-6);
     // HDR −50 halves the peak, so the same screen shows all of it.
     assert_eq!(hdr_scale(&Edit { hdr: -50.0, ..e.clone() }, p, HdrView { plane_max: 255, headroom: 4.0 }), 1.0);
-    let src = Source { w: 10, h: 10, with_crop: true, lens: None, matte: false, hdr: Some(HdrView { plane_max: 255, headroom: 4.0 }) };
+    let src = Source {
+        w: 10,
+        h: 10,
+        with_crop: true,
+        lens: None,
+        matte: false,
+        hdr: Some(HdrView { plane_max: 255, headroom: 4.0 }),
+        skin: None,
+    };
     assert_eq!(uniforms(&Edit { hdr: -100.0, ..e.clone() }, &src).develop["hdr"], vec![0.0], "−100: SDR only");
     assert_eq!(
         uniforms(&e, &Source { hdr: Some(HdrView { plane_max: 255, headroom: 1.0 }), ..src.clone() }).develop["hdr"],
@@ -206,7 +215,7 @@ fn hdr_scale_fits_the_peak_to_the_screen() {
 /// Edits covering every value the passes take, for `vectors.gen.json`.
 fn vector_cases() -> Vec<(Edit, Source)> {
     let ell = |cx, cy, rx, ry, angle| Ellipse { cx, cy, rx, ry, feather: 0.6, angle };
-    let src = |w, h| Source { w, h, with_crop: true, lens: None, matte: false, hdr: None };
+    let src = |w, h| Source { w, h, with_crop: true, lens: None, matte: false, hdr: None, skin: None };
     let mask = Mask { ellipses: vec![ell(0.4, 0.5, 0.2, 0.3, 15.0), ell(0.8, 0.2, 0.05, 0.08, 0.0)], ev: 1.3, ..Default::default() };
     vec![
         (Edit::default(), src(2560, 1707)),
@@ -263,6 +272,13 @@ fn vector_cases() -> Vec<(Edit, Source)> {
         // The vignette: darkened and round, lightened and boxy (develop::vignette).
         (Edit { vignette: -45.0, vignette_mid: 20.0, vignette_round: 60.0, vignette_feather: -30.0, ..Default::default() }, src(640, 427)),
         (Edit { vignette: 70.0, vignette_round: -80.0, crop: Some([0.1, 0.1, 0.6, 0.8]), ..Default::default() }, src(427, 640)),
+        // The Face retouch: cropped and straightened (the face's share grows), turned, and without its map.
+        (
+            Edit { retouch: 60.0, retouch_eyes: 30.0, angle: 3.0, crop: Some([0.2, 0.1, 0.5, 0.6]), ..Default::default() },
+            Source { skin: Some(0.21), ..src(2560, 1707) },
+        ),
+        (Edit { retouch_eyes: 80.0, quarter: 1, mist: 20.0, ..Default::default() }, Source { skin: Some(0.05), ..src(1707, 2560) }),
+        (Edit { retouch: 50.0, ..Default::default() }, src(2560, 1707)),
         (Edit { lens: crate::lens::LensMode::Off, ..Default::default() }, Source { lens: Some([0.48, 0.52]), ..src(2560, 1707) }),
         (Edit { exposure: 0.2, ..Default::default() }, Source { lens: Some([0.48, 0.52]), ..src(2560, 1707) }),
         (

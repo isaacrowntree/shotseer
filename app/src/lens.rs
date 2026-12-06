@@ -10,6 +10,7 @@ macro_rules! lens_commands {
             lens::lens_correction,
             lens::library_lenses,
             lens::person_matte,
+            lens::skin_mask,
         ] $($rest)*)
     };
 }
@@ -67,4 +68,12 @@ pub(crate) async fn person_matte(
         .await
         .ok()
         .flatten()
+}
+
+/// The photo's facial-skin map for the GPU preview of the Face retouch (`develop::skin`, ADR 0032);
+/// null where no face engine runs or no face is found (the retouch then does nothing, as in exports).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn skin_mask(path: String) -> Option<shotseer::develop::skin::SkinWire> {
+    tauri::async_runtime::spawn_blocking(move || local_path(&path).and_then(|p| shotseer::develop::skin::wire(&p))).await.ok().flatten()
 }

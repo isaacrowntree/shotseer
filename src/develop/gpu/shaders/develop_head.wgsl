@@ -5,7 +5,8 @@ struct U {
   fsize: vec2<f32>,     // the frame: the source turned by the edit's quarter turns
   outSize: vec2<f32>,   // output w, h
   quarter: i32,         // quarter turns clockwise, 0-3 (develop::Edit::quarter)
-  // 0: the picture; 1: each output pixel's luminance for presence's grids (texel row j = output row j)
+  // 0: the picture; 1: each output pixel's luminance for presence's grids (texel row j = output row j);
+  // 2: the facial-skin map (develop::skin) placed in the output, for the Face retouch (same rows)
   mode: i32,
   crop: vec4<f32>,      // x, y, w, h (0..1)
   wb: vec3<f32>,        // white balance gains (develop::tone_hdr's wr, wg, wb)
@@ -74,3 +75,4 @@ struct U {
 @group(0) @binding(5) var sheenTex: texture_2d<f32>;
 @group(0) @binding(6) var matteTex: texture_2d<f32>;
 @group(0) @binding(7) var gainTex: texture_2d<f32>;
+@group(0) @binding(8) var skinTex: texture_2d<f32>;

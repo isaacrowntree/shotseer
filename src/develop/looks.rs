@@ -29,7 +29,7 @@ pub const VERSION: u32 = 1;
 /// The Amount's range, percent (100: the look as made).
 pub const AMOUNT_MAX: f32 = 200.0;
 /// The tools a saved look may carry: never crop, straighten or spots (they belong to one frame).
-pub const LOOK_TOOLS: &[Tool] = &[Tool::Profile, Tool::Light, Tool::Colour, Tool::Lens, Tool::Vignette, Tool::Mask];
+pub const LOOK_TOOLS: &[Tool] = &[Tool::Profile, Tool::Light, Tool::Colour, Tool::Lens, Tool::Vignette, Tool::Retouch, Tool::Mask];
 
 /// A look of yours, as kept.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type, schemars::JsonSchema)]
