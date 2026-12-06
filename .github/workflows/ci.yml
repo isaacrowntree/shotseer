@@ -31,7 +31,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with: { components: "rustfmt, clippy" }
       - uses: Swatinem/rust-cache@v2
@@ -42,9 +42,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --workspace --exclude shotseer-app -- -D warnings
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with: { version: 9 }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: pnpm, cache-dependency-path: app/frontend/pnpm-lock.yaml }
       - run: pnpm --dir app/frontend install --frozen-lockfile
       - run: pnpm --dir app/frontend exec svelte-check --fail-on-warnings
@@ -56,14 +56,14 @@ jobs:
   licenses:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: taiki-e/install-action@v2
         with: { tool: cargo-deny }
       - run: cargo deny --log-level error check
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with: { version: 9 }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: pnpm, cache-dependency-path: app/frontend/pnpm-lock.yaml }
       - run: pnpm --dir app/frontend install --frozen-lockfile
       - run: cargo xtask notices --check
@@ -75,7 +75,7 @@ jobs:
         os: [windows-latest, macos-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with: { components: clippy }
       - uses: Swatinem/rust-cache@v2
@@ -90,9 +90,9 @@ jobs:
       - name: Metal toolchain (MLX compiles its GPU kernels)
         if: runner.os == 'macOS'
         run: xcodebuild -downloadComponent MetalToolchain || true
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with: { version: 9 }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: pnpm, cache-dependency-path: app/frontend/pnpm-lock.yaml }
       - run: pnpm --dir app/frontend install --frozen-lockfile && pnpm --dir app/frontend build
       # The cache can bring back mlx-sys built without the metallib its build recorded, so MLX can't load
