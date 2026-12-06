@@ -53,6 +53,11 @@ impl Drop for Opened {
         if let Some(c) = &self.copy
             && let Some(dir) = c.parent()
         {
+            // Close the copy before removing it: Windows won't delete a file that's still open, and the
+            // fields drop only after this.
+            if let Ok(nothing) = Connection::open_in_memory() {
+                drop(std::mem::replace(&mut self.conn, nothing));
+            }
             let _ = std::fs::remove_dir_all(dir);
         }
     }

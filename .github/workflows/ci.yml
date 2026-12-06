@@ -86,11 +86,12 @@ jobs:
         env: { MACOSX_DEPLOYMENT_TARGET: "14.0" }
         run: |
           find target -path '*mlx-sys*' -name mlx.metallib | grep -q . || cargo clean -p mlx-sys
-          cargo test --workspace --exclude shotseer-e2e --no-run
+          cargo test --workspace --exclude shotseer-e2e --no-run --message-format=json \
+            | jq -r 'select(.executable != null) | .executable' > test-programs.txt
           lib=$(find target -path '*mlx-sys*' -name mlx.metallib -print0 | xargs -0 ls -t | head -1)
           echo "metallib: $lib"
-          cp "$lib" target/debug/deps/mlx.metallib
-          cp "$lib" target/debug/mlx.metallib
+          xargs -n1 dirname < test-programs.txt | sort -u | while read -r d; do cp "$lib" "$d/mlx.metallib"; done
+          rm test-programs.txt
       - run: cargo test --workspace --exclude shotseer-e2e
         env: { MACOSX_DEPLOYMENT_TARGET: "14.0" }
       # The tests regenerate the frontend bindings (app/src/main.rs) and the CLI docs (src/cli/docs.rs).
