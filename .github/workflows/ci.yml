@@ -78,11 +78,19 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm, cache-dependency-path: app/frontend/pnpm-lock.yaml }
       - run: pnpm --dir app/frontend install --frozen-lockfile && pnpm --dir app/frontend build
-      # The cache can bring back mlx-sys built but without its metallib, and nothing rebuilds it: then MLX
-      # can't load its kernels. Rebuild mlx-sys whenever its metallib is missing.
-      - name: MLX's metallib is there
+      # The cache can bring back mlx-sys built without the metallib its build recorded, so MLX can't load
+      # its kernels. MLX looks beside the program first: build the tests, then put the newest metallib
+      # there (rebuilding mlx-sys if there is none at all).
+      - name: MLX's metallib beside the test programs
         if: runner.os == 'macOS'
-        run: find target -path '*mlx-sys*' -name mlx.metallib 2>/dev/null | grep -q . || cargo clean -p mlx-sys
+        env: { MACOSX_DEPLOYMENT_TARGET: "14.0" }
+        run: |
+          find target -path '*mlx-sys*' -name mlx.metallib | grep -q . || cargo clean -p mlx-sys
+          cargo test --workspace --exclude shotseer-e2e --no-run
+          lib=$(find target -path '*mlx-sys*' -name mlx.metallib -print0 | xargs -0 ls -t | head -1)
+          echo "metallib: $lib"
+          cp "$lib" target/debug/deps/mlx.metallib
+          cp "$lib" target/debug/mlx.metallib
       - run: cargo test --workspace --exclude shotseer-e2e
         env: { MACOSX_DEPLOYMENT_TARGET: "14.0" }
       # The tests regenerate the frontend bindings (app/src/main.rs) and the CLI docs (src/cli/docs.rs).
