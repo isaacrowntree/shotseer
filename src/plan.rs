@@ -1275,13 +1275,10 @@ pub fn drive_words(stream: Stream, drive: Drive, path: &Path) -> String {
 /// The name of the drive a path is on, when it isn't the system disk: the mounted volume's name
 /// (`/Volumes/T7/Photos` → "T7"), or the drive letter on Windows ("T:").
 pub fn drive_name(p: &Path) -> Option<String> {
-    #[cfg(windows)]
-    {
+    if cfg!(windows) {
         let s = p.display().to_string();
-        return (s.len() >= 2 && s.as_bytes()[1] == b':').then(|| s[..2].to_ascii_uppercase());
-    }
-    #[cfg(not(windows))]
-    {
+        (s.len() >= 2 && s.as_bytes()[1] == b':').then(|| s[..2].to_ascii_uppercase())
+    } else {
         mount_parents().iter().find_map(|parent| {
             let first = p.strip_prefix(parent).ok()?.components().next()?;
             let d = parent.join(first);
@@ -1311,13 +1308,10 @@ fn mount_parents() -> Vec<PathBuf> {
 /// (`/Volumes/PhotoSSD`, `T:\`). A plain folder that doesn't exist yet (a new library on a
 /// connected disk) isn't missing: it's created on import.
 pub fn missing_drive(p: &Path) -> Option<PathBuf> {
-    #[cfg(windows)]
-    {
+    if cfg!(windows) {
         let root = p.ancestors().last()?;
-        return (root.as_os_str().len() >= 2 && !root.exists()).then(|| root.to_path_buf());
-    }
-    #[cfg(not(windows))]
-    {
+        (root.as_os_str().len() >= 2 && !root.exists()).then(|| root.to_path_buf())
+    } else {
         missing_drive_in(p, &mount_parents())
     }
 }

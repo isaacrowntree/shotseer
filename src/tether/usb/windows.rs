@@ -280,7 +280,7 @@ unsafe fn download(dev: &IPortableDevice, object: &str, to: &Path) -> Result<Opt
         let mut buf = vec![0u8; (chunk as usize).clamp(64 << 10, 4 << 20)];
         loop {
             let mut got = 0u32;
-            stream.Read(buf.as_mut_ptr() as _, buf.len() as u32, Some(&mut got)).ok().map_err(|e| anyhow!("{name}: {e}"))?;
+            stream.Read(buf.as_mut_ptr().cast(), buf.len() as u32, Some(&mut got)).ok().map_err(|e| anyhow!("{name}: {e}"))?;
             if got == 0 {
                 break;
             }
