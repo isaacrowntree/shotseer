@@ -419,7 +419,7 @@ fn segments_split_a_tethered_day() {
     assert!(day_dir().join("01 Ceremony - St Mary's/DSC04002.ARW").is_file());
     send("DSC04003.ARW", 3);
     let b = r.batch();
-    let filed = day_dir().join("01 Ceremony - St Mary's/DSC04003.ARW");
+    let filed = day_dir().join("01 Ceremony - St Mary's").join("DSC04003.ARW");
     assert!(filed.is_file());
     // The batch says where each file went and how many shots the segment holds now.
     assert_eq!((b.paths.clone(), b.in_segment), (vec![filed.display().to_string()], Some(2)), "{b:?}");
