@@ -470,7 +470,11 @@ mod safe_card_tests {
         std::fs::rename(&slot, t.path().join("card-a")).unwrap();
         crate::testkit::Card::new(&slot).shot("DSC00001", "2026:11:08 12:00:00", true, "b");
         assert_ne!(volume_id(&slot).unwrap(), a, "card B isn't card A");
-        assert_eq!(volume_name(&slot), "SONY");
+        // A Mac or Linux card is named by its mount folder; Windows names a card by its drive letter
+        // (a folder like this test's is shown whole there).
+        if !cfg!(windows) {
+            assert_eq!(volume_name(&slot), "SONY");
+        }
     }
 
     #[test]

@@ -1687,9 +1687,13 @@ mod stop_tests {
         assert!(!p.fits(), "both together don't");
         let short = p.shortfalls();
         assert_eq!(short.len(), 1);
-        assert_eq!(short[0].drive, "photos drive and videos drive");
+        // Windows adds the drive's letter: "photos drive and videos drive (C:)".
+        let letter = drive_name(t.path()).map(|d| format!(" ({d})")).unwrap_or_default();
+        assert_eq!(short[0].drive, format!("photos drive and videos drive{letter}"));
         assert_eq!(p.preflight().unwrap_err(), short[0].sentence());
-        assert!(short[0].sentence().starts_with("Not enough space on the photos drive and videos drive: this import needs "));
+        assert!(
+            short[0].sentence().starts_with(&format!("Not enough space on the photos drive and videos drive{letter}: this import needs "))
+        );
         // A backup on the same disk counts too.
         let mut s = settings(&t.path().join("Photos"), Some(&t.path().join("Backup")));
         s.videos.enabled = false;
@@ -1699,7 +1703,7 @@ mod stop_tests {
         sum.backup_free_bytes = sum.free_bytes;
         assert!(sum.fits());
         assert!(!p.fits(), "photos and their backup on one disk need twice the room");
-        assert_eq!(p.shortfalls()[0].drive, "photos drive and backup drive");
+        assert_eq!(p.shortfalls()[0].drive, format!("photos drive and backup drive{letter}"));
     }
 
     #[test]
@@ -1724,7 +1728,8 @@ mod stop_tests {
         assert_eq!(
             p.preflight().unwrap_err(),
             format!(
-                "Your photos drive isn't connected ({}). Connect it to see what's new on the card and to import.",
+                "Your photos drive{} isn't connected ({}). Connect it to see what's new on the card and to import.",
+                drive_name(&volumes).map(|d| format!(" ({d})")).unwrap_or_default(),
                 volumes.join("PhotoSSD").display()
             )
         );

@@ -127,7 +127,8 @@ mod tests {
         let g = exact(&places, &|| false).unwrap();
         assert_eq!(g.len(), 1, "{g:?}");
         assert_eq!(g[0].files.len(), 3);
-        assert!(g[0].files[0].ends_with("2026-11-08/DSC00001.JPG"), "the library's copy first: {:?}", g[0].files);
+        let first = g[0].files[0].replace('\\', "/");
+        assert!(first.ends_with("2026-11-08/DSC00001.JPG"), "the library's copy first: {:?}", g[0].files);
         assert_eq!(g[0].keep, "in your library");
         // Overlapping places list a file once.
         let g2 = exact(&[lib.clone(), lib.join("2026"), old.clone()], &|| false).unwrap();
