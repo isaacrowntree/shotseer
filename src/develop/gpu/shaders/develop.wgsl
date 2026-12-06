@@ -101,6 +101,26 @@ fn hsvAdjust(c: vec3<f32>) -> vec3<f32> {
   if (vs <= 1e-9) { return vec3<f32>(v2); }
   return v2 - (v2 * s2 / vs) * (mx - c);
 }
+// develop::grade::skin_tone: skin saturation and hue (grade::skin_tone_weight), the value kept.
+fn skinTone(c: vec3<f32>) -> vec3<f32> {
+  let mx = max(c.r, max(c.g, c.b));
+  let hs = hueSat(c);
+  let w = band(hs.x, 18.0, 30.0) * clamp((hs.y - 0.2) / 0.2, 0.0, 1.0) * clamp((mx - 0.15) / 0.2, 0.0, 1.0);
+  if (w <= 0.0) { return c; }
+  let s2 = clamp(hs.y * (1.0 + u.ssat * w), 0.0, 1.0);
+  let h2 = fmod(hs.x + u.shue * 15.0 * w, 360.0) / 60.0;
+  let ch = mx * s2;
+  let x = ch * (1.0 - abs(fmod(h2, 2.0) - 1.0));
+  let m = mx - ch;
+  let i = i32(floor(h2)) % 6;
+  var o = vec3<f32>(ch, 0.0, x);
+  if (i == 0) { o = vec3<f32>(ch, x, 0.0); }
+  else if (i == 1) { o = vec3<f32>(x, ch, 0.0); }
+  else if (i == 2) { o = vec3<f32>(0.0, ch, x); }
+  else if (i == 3) { o = vec3<f32>(0.0, x, ch); }
+  else if (i == 4) { o = vec3<f32>(x, 0.0, ch); }
+  return o + m;
+}
 // Everything up to contrast (display space; develop::tone_hdr's base_g) from the source's linear light
 // after the lens, exposure and white balance, at output pixel centre px. `room` 1 is the SDR rendition;
 // HDR_ROOM the HDR one (grade::Grade::linear_in's roll-off eases into it; highlights and shadows act
@@ -244,6 +264,7 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
   var c = base;
   if (u.popA != 0.0 || u.sheenA != 0.0) { c = presence(c, px); }
   if (u.grade == 1 && (u.psat != 0.0 || u.plum != 0.0 || u.slum != 0.0)) { c = hsvAdjust(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0))); }
+  if (u.grade == 1 && (u.ssat != 0.0 || u.shue != 0.0)) { c = skinTone(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0))); }
   // Vibrance boosts muted colours more; saturation boosts all.
   let y = dot(c, LUM);
   let mx = max(c.r, max(c.g, c.b));

@@ -244,6 +244,8 @@ fn vector_cases() -> Vec<(Edit, Source)> {
                 purple_sat: -20.0,
                 purple_lum: 10.0,
                 skin_lum: 12.0,
+                skin_sat: -30.0,
+                skin_hue: -20.0,
                 mask: Some(mask.clone()),
                 ..Default::default()
             },

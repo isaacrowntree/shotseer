@@ -65,7 +65,7 @@ pub enum LookGroup {
 /// A look as listed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type, schemars::JsonSchema)]
 pub struct LookInfo {
-    /// "club", "club-soft", "natural", or "yours:<name>".
+    /// "club", "club-soft", "golden-hour", "golden-into-sun", "golden-sun-behind", "natural", or "yours:<name>".
     pub id: String,
     pub name: String,
     pub group: LookGroup,
@@ -86,6 +86,24 @@ const BUILT_IN: &[(&str, &str, Style, &str)] = &[
         "Dark club frames: the people lifted and popped, hair lit, a black mist's glow, a warm halation round the lights, deep blacks, colour as shot",
     ),
     ("club-soft", "Club soft", Style::ClubSoft, "The club look held back: less pop, mist and halation, a gentler falloff"),
+    (
+        "golden-hour",
+        "Golden hour",
+        Style::GoldenHour,
+        "Sunset through a Black Pro-Mist: into the sun or sun behind you, told per photo; no added mist, contrast and blacks given back, skin brought to natural",
+    ),
+    (
+        "golden-into-sun",
+        "Golden hour – into the sun",
+        Style::GoldenBacklit,
+        "Backlit at sunset: the people lifted against the sky, the sun rolled off, rim-lit hair, skin natural",
+    ),
+    (
+        "golden-sun-behind",
+        "Golden hour – sun behind you",
+        Style::GoldenFrontlit,
+        "Sun-lit at sunset: a gentle lift, the warm cast eased, orange skin brought back to natural",
+    ),
     ("natural", "Natural", Style::Natural, "Corrects: exposure from the faces, the colour tamed, the people a little lifted"),
 ];
 
@@ -417,7 +435,10 @@ mod tests {
         assert!(save_in(&p, "club", &e, &[Tool::Light]).is_err());
         favourite_in(&p, "Lift", true).unwrap();
         let names: Vec<String> = list_in(&p).into_iter().map(|i| i.name).collect();
-        assert_eq!(names, ["Club", "Club soft", "Natural", "Lift", "Warm"]);
+        assert_eq!(
+            names,
+            ["Club", "Club soft", "Golden hour", "Golden hour – into the sun", "Golden hour – sun behind you", "Natural", "Lift", "Warm"]
+        );
         rename_in(&p, "warm", "Golden").unwrap();
         assert!(find_in(&p, "golden").is_some() && find_in(&p, "Warm").is_none());
         assert!(rename_in(&p, "Golden", "lift").is_err(), "taken");

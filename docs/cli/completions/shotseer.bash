@@ -6250,7 +6250,7 @@ _shotseer() {
                     return 0
                     ;;
                 --style)
-                    COMPREPLY=($(compgen -W "natural club club-soft" -- "${cur}"))
+                    COMPREPLY=($(compgen -W "natural club club-soft golden-hour golden-backlit golden-frontlit" -- "${cur}"))
                     return 0
                     ;;
                 --reason)

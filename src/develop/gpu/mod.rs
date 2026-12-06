@@ -282,6 +282,8 @@ pub fn uniforms(e: &Edit, src: &Source) -> Plan {
     put("psat", &[e.purple_sat / 100.0]);
     put("plum", &[e.purple_lum / 100.0]);
     put("slum", &[e.skin_lum / 100.0]);
+    put("ssat", &[e.skin_sat / 100.0]);
+    put("shue", &[e.skin_hue / 100.0]);
     // Process 3's presence: the Pop grid is also Sheen's backdrop, so it's built for either.
     let on = p.pop_radius > 0.0;
     let (pop, sheen) = (if on { e.pop / 100.0 } else { 0.0 }, if on { e.sheen / 100.0 } else { 0.0 });
