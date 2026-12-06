@@ -131,6 +131,14 @@ async fn tile_menu(c: &mut Ctx) {
 /// fires no `pointerdown`: a tile must tell a click's focus from Tab's by `mousedown`.)
 async fn ctrl_click_after_the_menu(c: &mut Ctx) {
     let s = &c.s;
+    // Its own screen, its tiles drawn, and the menu opened and closed first (the step began on what
+    // tile_menu left, before its day's tiles had drawn).
+    open_last_day(s).await;
+    s.wait_js("document.querySelectorAll('#main .tile').length", 20, |v| v.as_u64().is_some_and(|n| n >= 2)).await;
+    s.context_click("#main .tile").await;
+    s.wait_js("!!document.querySelector('#context-menu')", 5, TRUE).await;
+    s.press("Escape").await;
+    s.wait_js("!!document.querySelector('#context-menu')", 5, |v| v == &json!(false)).await;
     let a = tag(s, "document.querySelectorAll('#main .tile')[0]", "menu-a").await;
     let b = tag(s, "document.querySelectorAll('#main .tile')[1]", "menu-b").await;
     s.click(&a).await;

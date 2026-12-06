@@ -165,7 +165,12 @@ pub(super) async fn edit_photo(s: &Session, k: usize) -> Value {
     open_last_day(s).await;
     s.wait_js(ANALYSED, 30, TRUE).await; // a burst found late collapses tiles: indexes hold once it's in
     open_tile(s, k, "edit").await;
-    dev_path(s).await
+    let path = dev_path(s).await;
+    // Its edit loaded: until then the panel is inert and a slider still shows its default, which a
+    // step reading "the slider shows the saved value" took for loaded (reset_from_the_photo_menu set
+    // exposure into the unloaded panel and nothing was saved).
+    s.wait_js("!document.querySelector('.develop')?.inert", 10, TRUE).await;
+    path
 }
 
 /// The same photo in the loupe (Edit off).
@@ -701,7 +706,7 @@ async fn paste_to_selection(c: &mut Ctx) {
     s.wait_js("!!document.querySelector('#develop-copy-box')", 5, TRUE).await;
     let ticked =
         s.js("return [...document.querySelectorAll('#develop-copy-box input')].filter(i => i.checked).map(i => i.dataset.tool)").await;
-    assert_eq!(ticked, json!(["profile", "light", "colour", "lens", "vignette", "straighten"]), "crop and dust start unticked");
+    assert_eq!(ticked, json!(["profile", "light", "colour", "lens", "vignette", "retouch", "straighten"]), "crop and dust start unticked");
     s.click("#develop-copy-go").await;
     let label = s
         .wait_js("document.querySelector('#develop-paste')?.textContent ?? ''", 5, |v| v.as_str().is_some_and(|t| t.contains("Paste to 3")))
