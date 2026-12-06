@@ -1097,7 +1097,8 @@ mod tests {
             }
         };
         let open = |img: &mut RgbImage| draw_eyes(img, 1.0);
-        let cases: [(&str, &dyn Fn(&mut RgbImage)); 3] = [("open eyes", &open), ("shut eyes", &shut), ("bare skin", &|_| {})];
+        type Paint<'a> = &'a dyn Fn(&mut RgbImage);
+        let cases: [(&str, Paint); 3] = [("open eyes", &open), ("shut eyes", &shut), ("bare skin", &|_| {})];
         for (what, draw) in cases {
             let mut img = skin_head();
             draw(&mut img);
