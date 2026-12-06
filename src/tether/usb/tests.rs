@@ -238,8 +238,11 @@ fn raw_jpeg_pairs_go_through_the_importer() {
     r.cam.add("h2", Some("DSC_0001.JPG"), &jpg);
     r.added("usb1", "h1");
     r.added("usb1", "h2");
-    imp.uploaded(r.file());
-    imp.uploaded(r.file());
+    // Both received before the importer hears of either: told of the RAW alone, it could file it
+    // before the JPEG landed on a slow machine (its pause is short), which isn't what's tested here.
+    let (first, second) = (r.file(), r.file());
+    imp.uploaded(first);
+    imp.uploaded(second);
     let b = batches.recv_timeout(Duration::from_secs(30)).unwrap();
     assert_eq!((b.imported, b.skipped, b.days.clone()), (1, 1, vec!["2026/2026-11-24".to_string()]), "{b:?}");
     let day = r.lib.join("2026/2026-11-24");
